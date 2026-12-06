@@ -43,13 +43,16 @@ function classes(v: GameView, spot: Spot, base: string): string {
     .join(' ');
 }
 
+/** Draws a piece's shape, or a mark in that shape, with the attributes it is given. */
+type Shape = (attributes: string) => string;
+
 /**
  * What goes under a piece: its own shape again, which the style sheet draws wider. A selected
  * piece gets a dark line round it. One its player can still pick up
  * gets the line and a shadow. Every other piece gets a fainter shadow,
  * closer in.
  */
-function underPiece(pieceClasses: string, shape: (attributes: string) => string): string {
+function underPiece(pieceClasses: string, shape: Shape): string {
   const names = pieceClasses.split(' ');
   const pickUp = names.includes('takeback');
   const shadow = shape(pickUp ? 'class="piece-shadow"' : 'class="piece-shadow settled"');
@@ -71,8 +74,9 @@ function productionToken(die: number, cx: number, cy: number, rolled: boolean): 
     }).join(' ');
     return `<polygon points="${points}"/>`;
   }).join('');
+  const kinds = `production-token${frequent ? ' frequent' : ''}${rolled ? ' rolled' : ''}`;
   return (
-    `<g class="production-token${frequent ? ' frequent' : ''}${rolled ? ' rolled' : ''}" role="img" aria-label="${label}">` +
+    `<g class="${kinds}" role="img" aria-label="${label}">` +
     `<title>${label}</title>` +
     `<rect class="die" x="${cx - 14}" y="${cy - 15}" width="28" height="30" rx="6"/>` +
     `<text class="die-text" x="${cx}" y="${cy + 2}">${die}</text>` +
@@ -80,187 +84,235 @@ function productionToken(die: number, cx: number, cy: number, rolled: boolean): 
   );
 }
 
+/**
+ * One tile: its land and its number, with the Raider on it or the outline of
+ * where the Raider would go. Their labels come back apart: they are drawn
+ * later, over the marks around pieces just placed, which would hide them.
+ */
+function tileSvg(v: GameView, i: number, rolledNumber: number | null): { tile: string; labels: string } {
+  const tile = v.tiles[i];
+  const [cx, cy] = px(...tilePoint(tile));
+  let drawn = `<g class="${classes(v, { kind: 'tile', index: i }, 'tile land')}" data-tile="${i}">`;
+  let labels = '';
+  drawn += `<polygon points="${hexPoints(tile, HEX - 1)}" fill="${TERRAIN[tile.terrain].color}"/>`;
+  if (tile.die !== null) drawn += productionToken(tile.die, cx, cy, tile.die === rolledNumber);
+  if (v.mustRaid && ui.raidDestination === i) {
+    drawn += `<g class="raider-preview"><polygon points="${hexPoints(tile, HEX - 5)}"/></g>`;
+    labels += `<g class="raider-preview"><text x="${cx}" y="${cy + 27}">Raider preview</text></g>`;
+  }
+  if (v.raider === i) {
+    drawn += `<polygon class="raider" points="${hexPoints(tile, HEX - 1)}"/>`;
+    labels += `<text class="raider-text" x="${cx}" y="${cy + 28}">Raider</text>`;
+  }
+  return { tile: `${drawn}</g>`, labels };
+}
+
+/** The marks around the pieces just placed, collected as the pieces are drawn. */
+interface RecentMarks {
+  /** Marks the piece at `key` ("link 12", "corner 30") if it was just placed. */
+  add: (key: string, shape: Shape) => void;
+  /** All the marks, lowest layer first. */
+  svg: () => string;
+}
+
+/**
+ * Each mark is the piece's own shape drawn wider, three times: a pulse that
+ * spreads as it lands, a dark edge, and a gold outline. All of one layer is
+ * drawn before the next, so the marks of an Outpost and its Path join into
+ * one. Each redraw picks the animations up where they were, on a clock that
+ * can't be set back.
+ */
+function recentMarks(): RecentMarks {
+  const now = performance.now();
+  const placed = new Map(
+    ui.recent.filter(r => now - r.placedAt < RECENT_MS).map(r => [`${r.kind} ${r.index}`, r.placedAt - now]),
+  );
+  const layers: Record<'ripple' | 'edge' | 'glow', string[]> = { ripple: [], edge: [], glow: [] };
+  return {
+    add(key, shape) {
+      const since = placed.get(key);
+      if (since === undefined) return;
+      const fadeStart = since + RECENT_MS - RECENT_FADE_MS;
+      const fade = `style="animation-duration:${RECENT_FADE_MS}ms;animation-delay:${fadeStart}ms"`;
+      layers.ripple.push(shape(`class="recent-ripple" style="animation-delay:${since}ms"`));
+      layers.edge.push(shape(`class="recent-edge" ${fade}`));
+      layers.glow.push(shape(`class="recent-glow" ${fade}`));
+    },
+    svg: () => [...layers.ripple, ...layers.edge, ...layers.glow].join(''),
+  };
+}
+
+/**
+ * An edge's hit area, up to 32 units wide to make it easy to click. It tapers
+ * to a point at each junction along the bisector with the neighbouring edges,
+ * so no two edges' areas overlap and a click always goes to the nearest edge.
+ * Corners render above it.
+ */
+function edgeHitPoints(x1: number, y1: number, x2: number, y2: number): string {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const ux = (x2 - x1) / length;
+  const uy = (y2 - y1) / length;
+  const taper = 16 / Math.sqrt(3);
+  const nx = -uy * 16;
+  const ny = ux * 16;
+  const ax = x1 + ux * taper;
+  const ay = y1 + uy * taper;
+  const bx = x2 - ux * taper;
+  const by = y2 - uy * taper;
+  const hitCorners = [
+    [x1, y1],
+    [ax + nx, ay + ny],
+    [bx + nx, by + ny],
+    [x2, y2],
+    [bx - nx, by - ny],
+    [ax - nx, ay - ny],
+  ];
+  return hitCorners
+    .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(' ');
+}
+
+/** One edge: its hit area, and the Path on it or the mark of where one could go. */
+function linkSvg(v: GameView, i: number, marks: RecentMarks): string {
+  const link = v.links[i];
+  const [x1, y1] = px(v.corners[link.a].x, v.corners[link.a].y);
+  const [x2, y2] = px(v.corners[link.b].x, v.corners[link.b].y);
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  // Keep a visible Path clear of its junctions without shrinking its hit
+  // area. Allow for each building's silhouette, its border, and the rounded
+  // road cap. A free corner an Outpost can go on shows a dot, which the Path or
+  // its mark stops short of.
+  const clearance = (index: number) => {
+    const corner = v.corners[index];
+    if (corner.owner !== null) return corner.town ? 21 : 18;
+    return moveFor(v, { kind: 'corner', index }) ? 13 : 7;
+  };
+  const startInset = clearance(link.a);
+  const endInset = clearance(link.b);
+  const ux = (x2 - x1) / length;
+  const uy = (y2 - y1) / length;
+  const line =
+    `x1="${(x1 + ux * startInset).toFixed(1)}" y1="${(y1 + uy * startInset).toFixed(1)}" ` +
+    `x2="${(x2 - ux * endInset).toFixed(1)}" y2="${(y2 - uy * endInset).toFixed(1)}"`;
+  const lineShape: Shape = attributes => `<line ${attributes} ${line}/>`;
+  const owned = link.owner !== null;
+  marks.add(`link ${i}`, lineShape);
+  const linkClasses = classes(v, { kind: 'link', index: i }, owned ? 'link owned' : 'link');
+  const drawn = owned
+    ? underPiece(linkClasses, lineShape) +
+      `<line class="road-edge" ${line}/>` +
+      `<line class="road" ${line} stroke="${PLAYER_COLORS[v.players[link.owner!].color]}"/>`
+    : `<line class="placement-outline" ${line}/><line class="mark" ${line}/>`;
+  return (
+    `<g class="${linkClasses}" data-link="${i}">` +
+    `<polygon class="edge-hit" points="${edgeHitPoints(x1, y1, x2, y2)}"/>` +
+    drawn +
+    '</g>'
+  );
+}
+
+/**
+ * One Trading Post: its badge, out to sea, and a line to each of its two
+ * corners. Returns the badge's opposite corners too, for the board to make
+ * room for.
+ */
+function postSvg(v: GameView, post: GameView['posts'][number]): { post: string; reach: [number, number][] } {
+  const a = v.corners[post.corners[0]];
+  const b = v.corners[post.corners[1]];
+  const [ax, ay] = px(a.x, a.y);
+  const [bx, by] = px(b.x, b.y);
+  const cx = (ax + bx) / 2;
+  const cy = (ay + by) / 2;
+  // Push the badge straight out from the coast edge (not radially from the
+  // board centre), so it sits between its two corners and both connectors
+  // show as a V.
+  const edge = Math.hypot(bx - ax, by - ay);
+  let nx = (ay - by) / edge;
+  let ny = (bx - ax) / edge;
+  if (nx * cx + ny * cy < 0) {
+    nx = -nx;
+    ny = -ny;
+  }
+  const x = cx + nx * 46;
+  const y = cy + ny * 46;
+  const label = post.resource ? `2:1 ${post.resource}` : '3:1 any';
+  const connectors = [a, b].map(corner => {
+    const [tx, ty] = px(corner.x, corner.y);
+    return `<line class="post-connector" x1="${tx}" y1="${ty}" x2="${x}" y2="${y}"/>`;
+  });
+  return {
+    post:
+      `<g class="post">${connectors.join('')}` +
+      `<rect class="post-badge" x="${x - 33}" y="${y - 10}" width="66" height="20" rx="6"/>` +
+      `<text x="${x}" y="${y + 3.5}" text-anchor="middle">${label}</text></g>`,
+    reach: [[x - 33, y - 10], [x + 33, y + 10]],
+  };
+}
+
+/**
+ * One corner: its hit area, and the Outpost or Town on it or the dot where
+ * one could go. A free corner is a generous target unless it is `tight`: then
+ * it shrinks to its own dot, which ends just short of where a Path's line
+ * begins.
+ */
+function cornerSvg(v: GameView, i: number, tight: boolean, marks: RecentMarks): string {
+  const corner = v.corners[i];
+  const [cx, cy] = px(corner.x, corner.y);
+  const x = cx.toFixed(1);
+  const y = cy.toFixed(1);
+  const silhouette = corner.town
+    ? `M${cx - 11},${cy + 9} v-11 l11,-9 l11,9 v11 z`
+    : `M${cx - 9},${cy + 7} l9,-15 l9,15 z`;
+  const pieceShape: Shape = attributes => `<path ${attributes} d="${silhouette}"/>`;
+  if (corner.owner !== null) marks.add(`corner ${i}`, pieceShape);
+  const cornerClasses = classes(v, { kind: 'corner', index: i }, corner.owner === null ? 'corner' : 'corner owned');
+  let drawn = `<g class="${cornerClasses}" data-corner="${i}">`;
+  const post = v.posts.find(post => post.corners.includes(i));
+  if (post) {
+    const rate = post.resource ? `2 ${post.resource}` : '3 of any one resource';
+    drawn += `<title>Trading Post: ${rate} for 1 other resource. Build an Outpost or Town here to use it.</title>`;
+  }
+  drawn += `<circle class="hit" cx="${x}" cy="${y}" r="${tight ? 6 : 17}"/>`;
+  if (corner.owner === null) {
+    drawn += `<circle class="mark" cx="${x}" cy="${y}" r="5"/>`;
+  } else {
+    const color = PLAYER_COLORS[v.players[corner.owner].color];
+    drawn += `${underPiece(cornerClasses, pieceShape)}<path class="piece" fill="${color}" d="${silhouette}"/>`;
+  }
+  return `${drawn}</g>`;
+}
+
+/**
+ * The whole board, in layers from the bottom up: the tiles, the marks around
+ * pieces just placed and the Raider's labels, the edges and their Paths, the
+ * Trading Posts, and last the corners, so Outposts sit on top of Paths.
+ */
 export function boardSvg(v: GameView, label = 'Game board'): string {
-  const parts: string[] = [];
-  // Fit the board and all Trading Post labels, leaving a small safe margin.
-  const bounds = v.corners.map(c => px(c.x, c.y));
   // The number on the dice in the turn panel, marked on its tiles while the dice show it.
   const rolledNumber = v.phase === 'play' && v.rolled ? v.rolled[0] + v.rolled[1] : null;
-  // The Raider's labels go over the marks around pieces just placed, which would hide them.
-  const raiderLabels: string[] = [];
-
-  v.tiles.forEach((tile, i) => {
-    const [cx, cy] = px(...tilePoint(tile));
-    parts.push(`<g class="${classes(v, { kind: 'tile', index: i }, 'tile land')}" data-tile="${i}">`);
-    parts.push(`<polygon points="${hexPoints(tile, HEX - 1)}" fill="${TERRAIN[tile.terrain].color}"/>`);
-    if (tile.die !== null) parts.push(productionToken(tile.die, cx, cy, tile.die === rolledNumber));
-    if (v.mustRaid && ui.raidDestination === i) {
-      parts.push(`<g class="raider-preview"><polygon points="${hexPoints(tile, HEX - 5)}"/></g>`);
-      raiderLabels.push(`<g class="raider-preview"><text x="${cx}" y="${cy + 27}">Raider preview</text></g>`);
-    }
-    if (v.raider === i) {
-      parts.push(`<polygon class="raider" points="${hexPoints(tile, HEX - 1)}"/>`);
-      raiderLabels.push(`<text class="raider-text" x="${cx}" y="${cy + 28}">Raider</text>`);
-    }
-    parts.push('</g>');
-  });
+  const tiles = v.tiles.map((_, i) => tileSvg(v, i, rolledNumber));
+  const marks = recentMarks();
 
   // Corners whose Paths need the room: a wide corner target would cover their visible ends.
   const crowded = new Set<number>();
   const roadEnds = new Set<number>();
-
-  // Marks around the pieces just placed go over the tiles and under every
-  // piece and target. Each is the piece's own shape drawn wider, three times:
-  // a pulse that spreads as it lands, a dark edge, and a gold outline. All of
-  // one layer is drawn before the next, so the marks of an Outpost and its
-  // Path join into one. Each redraw picks the animations up where they were,
-  // on a clock that can't be set back.
-  const now = performance.now();
-  const halos = new Map(
-    ui.recent.filter(r => now - r.placedAt < RECENT_MS).map(r => [`${r.kind} ${r.index}`, r.placedAt - now]),
-  );
-  const underPieces = parts.length;
-  const haloLayers: Record<'ripple' | 'edge' | 'glow', string[]> = { ripple: [], edge: [], glow: [] };
-  const halo = (key: string, shape: (attributes: string) => string) => {
-    const since = halos.get(key);
-    if (since === undefined) return;
-    const fadeStart = since + RECENT_MS - RECENT_FADE_MS;
-    const fade = `style="animation-duration:${RECENT_FADE_MS}ms;animation-delay:${fadeStart}ms"`;
-    haloLayers.ripple.push(shape(`class="recent-ripple" style="animation-delay:${since}ms"`));
-    haloLayers.edge.push(shape(`class="recent-edge" ${fade}`));
-    haloLayers.glow.push(shape(`class="recent-glow" ${fade}`));
-  };
-
-  // Keep visible Paths clear of junctions without shrinking their hit areas.
-  v.links.forEach((link, i) => {
+  const links = v.links.map((link, i) => {
     if (moveFor(v, { kind: 'link', index: i })) crowded.add(link.a).add(link.b);
     if (link.owner !== null) roadEnds.add(link.a).add(link.b);
-    const [x1, y1] = px(v.corners[link.a].x, v.corners[link.a].y);
-    const [x2, y2] = px(v.corners[link.b].x, v.corners[link.b].y);
-    const length = Math.hypot(x2 - x1, y2 - y1);
-    // Allow for each building's silhouette, its border, and the rounded road
-    // cap. A free corner an Outpost can go on shows a dot, which the Path or
-    // its mark stops short of.
-    const clearance = (index: number) => {
-      const corner = v.corners[index];
-      if (corner.owner !== null) return corner.town ? 21 : 18;
-      return moveFor(v, { kind: 'corner', index }) ? 13 : 7;
-    };
-    const startInset = clearance(link.a);
-    const endInset = clearance(link.b);
-    const ux = (x2 - x1) / length;
-    const uy = (y2 - y1) / length;
-    const line =
-      `x1="${(x1 + ux * startInset).toFixed(1)}" y1="${(y1 + uy * startInset).toFixed(1)}" ` +
-      `x2="${(x2 - ux * endInset).toFixed(1)}" y2="${(y2 - uy * endInset).toFixed(1)}"`;
-    const lineShape = (attributes: string) => `<line ${attributes} ${line}/>`;
-    // A hit area up to 32 units wide makes edges easy to click. It tapers to a
-    // point at each junction along the bisector with the neighbouring edges,
-    // so no two edges' areas overlap and a click always goes to the nearest
-    // edge. Corners render above it.
-    const taper = 16 / Math.sqrt(3);
-    const nx = -uy * 16;
-    const ny = ux * 16;
-    const ax = x1 + ux * taper;
-    const ay = y1 + uy * taper;
-    const bx = x2 - ux * taper;
-    const by = y2 - uy * taper;
-    const hitCorners = [
-      [x1, y1],
-      [ax + nx, ay + ny],
-      [bx + nx, by + ny],
-      [x2, y2],
-      [bx - nx, by - ny],
-      [ax - nx, ay - ny],
-    ];
-    const hitPoints = hitCorners
-      .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
-      .join(' ');
-    const owned = link.owner !== null;
-    halo(`link ${i}`, lineShape);
-    const linkClasses = classes(v, { kind: 'link', index: i }, owned ? 'link owned' : 'link');
-    const drawn = owned
-      ? underPiece(linkClasses, lineShape) +
-        `<line class="road-edge" ${line}/>` +
-        `<line class="road" ${line} stroke="${PLAYER_COLORS[v.players[link.owner!].color]}"/>`
-      : `<line class="placement-outline" ${line}/><line class="mark" ${line}/>`;
-    parts.push(
-      `<g class="${linkClasses}" data-link="${i}">` +
-        `<polygon class="edge-hit" points="${hitPoints}"/>` +
-        drawn +
-        '</g>',
-    );
+    return linkSvg(v, i, marks);
   });
 
-  // Each post connects to its two eligible intersections, behind the pieces.
-  v.posts.forEach(post => {
-    const a = v.corners[post.corners[0]];
-    const b = v.corners[post.corners[1]];
-    const [ax, ay] = px(a.x, a.y);
-    const [bx, by] = px(b.x, b.y);
-    const cx = (ax + bx) / 2;
-    const cy = (ay + by) / 2;
-    // Push the badge straight out from the coast edge (not radially from the
-    // board centre), so it sits between its two corners and both connectors
-    // show as a V.
-    const edge = Math.hypot(bx - ax, by - ay);
-    let nx = (ay - by) / edge;
-    let ny = (bx - ax) / edge;
-    if (nx * cx + ny * cy < 0) {
-      nx = -nx;
-      ny = -ny;
-    }
-    const x = cx + nx * 46;
-    const y = cy + ny * 46;
-    bounds.push([x - 33, y - 10], [x + 33, y + 10]);
-    const label = post.resource ? `2:1 ${post.resource}` : '3:1 any';
-    parts.push(`<g class="post">`);
-    for (const corner of [a, b]) {
-      const [tx, ty] = px(corner.x, corner.y);
-      parts.push(`<line class="post-connector" x1="${tx}" y1="${ty}" x2="${x}" y2="${y}"/>`);
-    }
-    parts.push(
-      `<rect class="post-badge" x="${x - 33}" y="${y - 10}" width="66" height="20" rx="6"/>` +
-        `<text x="${x}" y="${y + 3.5}" text-anchor="middle">${label}</text></g>`,
-    );
-  });
+  const posts = v.posts.map(post => postSvg(v, post));
 
-  // Corners last, so Outposts sit on top of Paths.
-  v.corners.forEach((corner, i) => {
-    const [cx, cy] = px(corner.x, corner.y);
-    const x = cx.toFixed(1);
-    const y = cy.toFixed(1);
-    const silhouette = corner.town
-      ? `M${cx - 11},${cy + 9} v-11 l11,-9 l11,9 v11 z`
-      : `M${cx - 9},${cy + 7} l9,-15 l9,15 z`;
-    const pieceShape = (attributes: string) => `<path ${attributes} d="${silhouette}"/>`;
-    if (corner.owner !== null) halo(`corner ${i}`, pieceShape);
-    const cornerClasses = classes(v, { kind: 'corner', index: i }, corner.owner === null ? 'corner' : 'corner owned');
-    parts.push(`<g class="${cornerClasses}" data-corner="${i}">`);
-    const post = v.posts.find(post => post.corners.includes(i));
-    if (post) {
-      const rate = post.resource ? `2 ${post.resource}` : '3 of any one resource';
-      parts.push(
-        `<title>Trading Post: ${rate} for 1 other resource. Build an Outpost or Town here to use it.</title>`,
-      );
-    }
-    // A free corner is a generous target unless a Path beside it is what the
-    // player is after: then it shrinks to its own dot, which ends just short
-    // of where the Path's line begins.
+  // A free corner's target shrinks when a Path beside it is what the player is after.
+  const corners = v.corners.map((corner, i) => {
     const tight = corner.owner === null &&
-      (crowded.has(i) || roadEnds.has(i) && !moveFor(v, { kind: 'corner', index: i }));
-    parts.push(`<circle class="hit" cx="${x}" cy="${y}" r="${tight ? 6 : 17}"/>`);
-    if (corner.owner === null) {
-      parts.push(`<circle class="mark" cx="${x}" cy="${y}" r="5"/>`);
-    } else {
-      const color = PLAYER_COLORS[v.players[corner.owner].color];
-      parts.push(`${underPiece(cornerClasses, pieceShape)}<path class="piece" fill="${color}" d="${silhouette}"/>`);
-    }
-    parts.push('</g>');
+      (crowded.has(i) || (roadEnds.has(i) && !moveFor(v, { kind: 'corner', index: i })));
+    return cornerSvg(v, i, tight, marks);
   });
 
-  parts.splice(underPieces, 0, ...haloLayers.ripple, ...haloLayers.edge, ...haloLayers.glow, ...raiderLabels);
-
+  // Fit the board and all Trading Post labels, leaving a small safe margin.
+  const bounds = [...v.corners.map(c => px(c.x, c.y)), ...posts.flatMap(p => p.reach)];
   const left = Math.min(...bounds.map(([x]) => x)) - 14;
   const top = Math.min(...bounds.map(([, y]) => y)) - 14;
   const width = Math.max(...bounds.map(([x]) => x)) + 14 - left;
@@ -268,9 +320,18 @@ export function boardSvg(v: GameView, label = 'Game board'): string {
   // Blurs a settled piece's shadow. The region is the whole board, in board
   // units: one sized to each shape would have no width under an upright Path
   // and draw nothing.
+  const region = `x="${left}" y="${top}" width="${width}" height="${height}"`;
   const blur =
-    `<defs><filter id="settled-shadow" filterUnits="userSpaceOnUse" x="${left}" y="${top}" width="${width}" height="${height}">` +
+    `<defs><filter id="settled-shadow" filterUnits="userSpaceOnUse" ${region}>` +
     '<feGaussianBlur stdDeviation="1.2"/></filter></defs>';
   const frame = `class="board" viewBox="${left} ${top} ${width} ${height}" role="img" aria-label="${label}"`;
-  return `<svg ${frame}>${blur}${parts.join('')}</svg>`;
+  const layers = [
+    ...tiles.map(t => t.tile),
+    marks.svg(),
+    ...tiles.map(t => t.labels),
+    ...links,
+    ...posts.map(p => p.post),
+    ...corners,
+  ];
+  return `<svg ${frame}>${blur}${layers.join('')}</svg>`;
 }
