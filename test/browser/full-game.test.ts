@@ -18,7 +18,10 @@ import { mkdirSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { type Browser, type BrowserContext, type Locator, type Page, chromium } from 'playwright';
 import { testServer } from '../../scripts/test-server.mjs';
-import { type GameView, CARD_NAMES, PIECE_LIMITS, RESOURCES, WIN_POINTS, piecesLeft } from '../../shared/game.ts';
+import {
+  type GameView, type PieceKind,
+  CARD_NAMES, PIECE_LIMITS, RESOURCES, WIN_POINTS, piecesLeft,
+} from '../../shared/game.ts';
 import { applyPatch } from '../../shared/patch.ts';
 import { movedSpots } from '../../web/src/recent-pieces.ts';
 import { offerShortfalls, offersMoved } from '../../web/src/trade.ts';
@@ -238,8 +241,7 @@ async function checkPages(): Promise<void> {
       names: view.players.map(player => player.name),
       points: view.players.map(player => player.points),
       hand: RESOURCES.map(resource => view.hand[resource]),
-      toPlace: (Object.keys(PIECE_LIMITS) as (keyof typeof PIECE_LIMITS)[])
-        .map(kind => piecesLeft(view, view.you, kind)),
+      toPlace: (Object.keys(PIECE_LIMITS) as PieceKind[]).map(kind => piecesLeft(view, view.you, kind)),
       outposts: view.corners.filter(corner => corner.owner !== null).length,
       paths: view.links.filter(link => link.owner !== null).length,
       trouble: [],

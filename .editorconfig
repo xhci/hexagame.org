@@ -1,0 +1,14 @@
+# How the files here are laid out, for editors that read this.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# A line of code stops at 120 columns, unless it is one string that can't be broken.
+[*.{ts,mjs,mts,css}]
+max_line_length = 120

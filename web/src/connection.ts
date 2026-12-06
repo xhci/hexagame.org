@@ -1,3 +1,7 @@
+// The page's way into a game and its connection to it: a place in the
+// server's waiting line (queue.ts), then one WebSocket, and the retries when
+// either is refused or dropped.
+
 import { QueueClient, QueueRequestError } from './queue.ts';
 import { backoff } from './backoff.ts';
 import { GAME_IDLE, JOIN_TIMEOUT, TRY_AGAIN_LATER } from '../../shared/admission.ts';

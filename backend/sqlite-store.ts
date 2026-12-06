@@ -182,8 +182,8 @@ function rename(object: Record<string, unknown>, names: Record<string, string>):
  * them. Every game saved under either has `freeConnections`, which tells an
  * old game, and each rename acts only on a key that is there. Its log lines
  * take the current words too. A game is deleted 6 hours after its last save
- * (8), so this can go once every game has been saved by a release that
- * writes the current names.
+ * (IDLE_TTL_SECONDS), so this can go once every game has been saved by a
+ * release that writes the current names.
  */
 function withNewNames<T extends GameState | Saved>(saved: T): T {
   const game = saved as Record<string, any>;

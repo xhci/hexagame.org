@@ -1,3 +1,6 @@
+// Which pieces the other players have just placed, for the board to mark, and
+// which spots a move has just changed.
+
 import type { GameView } from '../../shared/game.ts';
 
 /** How long another player's new piece stays marked on the board. The fade is part of it. */

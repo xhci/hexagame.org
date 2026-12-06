@@ -21,7 +21,7 @@
 
 import {
   type Action, type CardKind, type GameState, type GameView, type Hand, type Offer, type OfferRecord, type Resource,
-  HAND_LIMIT, OFFER_TTL_MS, OUTPOST_COST, PATH_COST, PROGRESS_COST,
+  FORCE_MIN, HAND_LIMIT, OFFER_TTL_MS, OUTPOST_COST, PATHWAY_MIN, PATH_COST, PROGRESS_COST,
   RESOURCES, SUPPLY_EACH, TOWN_COST, WIN_POINTS, YIELD,
   awaitsAnswer, canBuildLink, cornerOpen, emptyHand, handSize, hasPiece, hasResources,
   longestPathway, raidVictims, supplyRate, tradingOpen, trailsFrom,
@@ -471,7 +471,7 @@ class Table {
     if (v.pathwayHolder === this.me) return false;
     const others = Math.max(0, ...v.players.map((p, i) => (i === this.me ? 0 : p.pathway)));
     const longer = this.pathwayWith(link);
-    return longer >= 5 && longer > others;
+    return longer >= PATHWAY_MIN && longer > others;
   }
 
   /** What one more Path on this edge does for Longest Pathway, in Points-ish. */
@@ -485,7 +485,7 @@ class Table {
     const longer = this.pathwayWith(link);
     if (longer <= mine) return 0;
     // Taking the tile is worth two Points; keeping it ahead of a rival nearly as much.
-    if (v.pathwayHolder !== this.me && longer >= 5 && longer > others) return 40;
+    if (v.pathwayHolder !== this.me && longer >= PATHWAY_MIN && longer > others) return 40;
     if (v.pathwayHolder === this.me) return longer <= others + 1 ? 15 : 0;
     return longer >= 4 ? this.style.pathwayStep : 0;
   }
@@ -500,7 +500,7 @@ class Table {
     if (v.forceHolder === this.me) return false;
     const held = v.progressCards.filter(c => c.kind === 'cavalry' && !c.revealed).length;
     const rival = Math.max(0, ...v.players.map((p, i) => (i === this.me ? 0 : p.cavalry)));
-    return v.players[this.me].cavalry + held + more >= Math.max(3, rival + 1);
+    return v.players[this.me].cavalry + held + more >= Math.max(FORCE_MIN, rival + 1);
   }
 }
 
@@ -511,7 +511,7 @@ class Table {
 function goals(t: Table): { goals: Goal[]; corners: number[]; paths: number[]; link?: number } {
   const v = t.v, me = t.me;
   const out: Goal[] = [];
-  const close = t.points >= WIN_POINTS - 2 ? 1.5 : 1;
+  const close = t.points >= LEADER_POINTS ? 1.5 : 1;
   const outposts = v.corners.map((c, i) => (c.owner === me && !c.town ? i : -1)).filter(i => i >= 0);
   if (outposts.length && hasPiece(v, me, 'town')) {
     const corner = best(outposts, i => t.yieldAt(i))!;
@@ -624,7 +624,8 @@ function mayWinWith(t: Table, p: number, gets: Cost, gives: Cost): boolean {
   if (short <= 1 && [OUTPOST_COST, TOWN_COST, PROGRESS_COST].some(helps)) return true;
   // Two Points: a Path that takes Longest Pathway, or two builds.
   const others = Math.max(0, ...v.players.map((x, i) => (i === p ? 0 : x.pathway)));
-  if (v.pathwayHolder !== p && them.pathway + 1 >= 5 && them.pathway + 1 > others && helps(PATH_COST)) return true;
+  const longer = them.pathway + 1;
+  if (v.pathwayHolder !== p && longer >= PATHWAY_MIN && longer > others && helps(PATH_COST)) return true;
   return cards >= sum(PROGRESS_COST) + sum(OUTPOST_COST) && [OUTPOST_COST, TOWN_COST, PROGRESS_COST].some(helps);
 }
 
@@ -698,7 +699,8 @@ function cardToPlay(t: Table, plan: Goal[], paths: number[], rolled: boolean): A
   const cavalry = playable('cavalry');
   if (cavalry >= 0) {
     const rival = Math.max(0, ...v.players.map((p, i) => (i === me ? 0 : p.cavalry)));
-    const force = v.forceHolder !== me && v.players[me].cavalry + 1 >= 3 && v.players[me].cavalry + 1 > rival;
+    const played = v.players[me].cavalry + 1;
+    const force = v.forceHolder !== me && played >= FORCE_MIN && played > rival;
     const blocked = v.raider !== null &&
       v.corners.some(c => c.owner === me && c.tiles.includes(v.raider!)) &&
       pips(v.tiles[v.raider].die) >= 3;

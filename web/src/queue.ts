@@ -1,3 +1,7 @@
+// The page's place in the server's waiting line (backend/queue.ts): it takes
+// a ticket, asks now and then how far the ticket is from the front, and gives
+// it back when the page stops waiting.
+
 import {
   LINE_CHECK_FAR_MS, LINE_CHECK_NEAR_MS, LINE_NEAR_FRONT,
   type LineKind, type LineStatus,
@@ -80,10 +84,10 @@ export class QueueClient<T> {
   async enter(kind: LineKind, message: T, seat?: Attempt<T>['seat'], game?: string): Promise<void> {
     this.cancel();
     const attempt: Attempt<T> = {
-      // A return's seat says which game it is in, so a return can't go without.
       kind,
       message,
       seat,
+      // A return's seat says which game it is in, so a return can't go without.
       game: game ?? seat?.gameId,
       ticket: '',
       position: 0,

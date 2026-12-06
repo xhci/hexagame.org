@@ -1,11 +1,21 @@
+// What the page works out about trades for itself: what the offer form
+// allows, which supply trade to suggest, what is wrong with an offer, and
+// when the offers on the page have changed.
+
 import {
-  RESOURCES, awaitsAnswer, handSize, tradingOpen, hasResources, supplyRate,
+  RESOURCES, SUPPLY_EACH, awaitsAnswer, handSize, tradingOpen, hasResources, supplyRate,
   type GameView, type Offer, type Hand, type Resource,
 } from '../../shared/game.ts';
 
 export { tradingOpen } from '../../shared/game.ts';
 
-/** Request limits are fixed, independent of supply counts and opponents' hands. */
+/**
+ * The most of one resource an offer may ask for: all of it there is. The limit
+ * is fixed, whatever the supply and the other players' hands hold just now.
+ */
+const MOST_WANTED = SUPPLY_EACH;
+
+/** How many of a resource the offer form lets the player give, or ask for. */
 export function tradeAmountLimit(
   v: GameView,
   side: 'give' | 'want',
@@ -14,7 +24,7 @@ export function tradeAmountLimit(
   want: Hand,
 ): number {
   if (side === 'give') return want[resource] ? 0 : v.hand[resource];
-  return give[resource] ? 0 : 19;
+  return give[resource] ? 0 : MOST_WANTED;
 }
 
 /**
@@ -32,8 +42,8 @@ export function tradeProblem(v: GameView, give: Hand, want: Hand): string {
   if (!RESOURCES.some(r => give[r]) || !RESOURCES.some(r => want[r])) {
     return 'Pick what you’ll give and what you want.';
   }
-  if (RESOURCES.some(r => !Number.isInteger(want[r]) || want[r] < 0 || want[r] > 19)) {
-    return 'Request between 0 and 19 of each resource.';
+  if (RESOURCES.some(r => !Number.isInteger(want[r]) || want[r] < 0 || want[r] > MOST_WANTED)) {
+    return `Request between 0 and ${MOST_WANTED} of each resource.`;
   }
   return '';
 }

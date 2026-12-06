@@ -1,3 +1,6 @@
+// What to tell a player whose cards another player has just taken, or who has
+// just taken another's.
+
 import { RESOURCES, describeBundle, emptyHand, type GameView } from '../../shared/game.ts';
 
 /**
