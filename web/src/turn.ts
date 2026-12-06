@@ -12,12 +12,25 @@ import { offerNeedsYou, tradingOpen } from './trade.ts';
 /** What is happening in the turn, as the turn panel's second line says it. */
 function turnStep(v: GameView): string {
   const mine = v.active === v.you;
-  return v.phase === 'setup' ? setupStepName(v)
-    : v.discards.some(Boolean) ? (v.discards[v.you] ? `Discard ${v.discards[v.you]} cards` : 'Waiting for discards')
-    : v.mustRaid ? (mine ? 'Move the Raider' : 'Moving the Raider')
-    : v.freePaths ? (mine ? `Place ${v.freePaths} free Path${v.freePaths === 1 ? '' : 's'}` : 'Placing free Paths')
-    : !v.rolled ? (mine ? 'Roll dice' : 'About to roll')
-    : 'Action phase';
+  return v.phase === 'setup'
+    ? setupStepName(v)
+    : v.discards.some(Boolean)
+      ? v.discards[v.you]
+        ? `Discard ${v.discards[v.you]} cards`
+        : 'Waiting for discards'
+      : v.mustRaid
+        ? mine
+          ? 'Move the Raider'
+          : 'Moving the Raider'
+        : v.freePaths
+          ? mine
+            ? `Place ${v.freePaths} free Path${v.freePaths === 1 ? '' : 's'}`
+            : 'Placing free Paths'
+          : !v.rolled
+            ? mine
+              ? 'Roll dice'
+              : 'About to roll'
+            : 'Action phase';
 }
 
 /** The turn panel's two lines: whose turn it is, and what is happening in it. Each fits on one line. */
@@ -137,8 +150,7 @@ function playAgain(v: GameView, connected: boolean): string {
   const label = ui.playAgainAsked ? 'Opening a lobby…' : connected ? 'Play again' : 'Reconnecting…';
   const disabled = ui.playAgainAsked || !connected ? 'disabled' : '';
   return (
-    `<div class="play-again"><button class="primary" data-act="playAgain" ${disabled}>${label}</button></div>` +
-    refused
+    `<div class="play-again"><button class="primary" data-act="playAgain" ${disabled}>${label}</button></div>` + refused
   );
 }
 
@@ -165,12 +177,15 @@ export function coverCard(v: GameView): string {
   }
   const offers = v.phase === 'play' ? v.offers.filter(o => offerNeedsYou(v, o)) : [];
   // The offer's number tells a new offer from the one it replaced, whose bar would run on (render).
-  const waits = offers.map(o => {
-    const what = o.from === v.you
-      ? `<b>${andList(o.accepted!.map(playerName))}</b> accepted your offer`
-      : `<b>${playerName(o.from)}</b> offers you a trade`;
-    return `<li data-offer="${o.id}">${what}${offerTimer(o)}</li>`;
-  }).join('');
+  const waits = offers
+    .map(o => {
+      const what =
+        o.from === v.you
+          ? `<b>${andList(o.accepted!.map(playerName))}</b> accepted your offer`
+          : `<b>${playerName(o.from)}</b> offers you a trade`;
+      return `<li data-offer="${o.id}">${what}${offerTimer(o)}</li>`;
+    })
+    .join('');
   const waiting = waits ? `<ul class="cover-waits">${waits}</ul>` : '';
   const blocking = v.phase === 'play' && !!v.discards[v.you];
   const needsYou = blocking || offers.length > 0 || (v.phase !== 'over' && v.active === v.you);

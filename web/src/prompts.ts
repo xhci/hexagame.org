@@ -65,20 +65,23 @@ export function setupPrompt(v: GameView): string {
   if (v.phase !== 'setup') return '';
   const round = v.setupStep < v.players.length ? 1 : 2;
   if (v.active !== v.you) {
-    const rule = round === 1
-      ? 'Each player places an Outpost and a Path beside it. Round 2 goes in reverse order.'
-      : 'Reverse order. An Outpost placed in this round gives its player a card from each tile beside it.';
+    const rule =
+      round === 1
+        ? 'Each player places an Outpost and a Path beside it. Round 2 goes in reverse order.'
+        : 'Reverse order. An Outpost placed in this round gives its player a card from each tile beside it.';
     return prompt('setup', `Setup · round ${round} of 2`, `<p>${rule}</p>`, 'plain');
   }
-  const firstPiece = round === 1
-    ? 'Both starting pieces are free, and you can move them until you end your turn.'
-    : 'You get a card from each tile beside it.';
-  const how = typeof v.setupLink === 'number'
-    ? 'Happy with both? Press End turn. To move a piece, click it on the board; ' +
-      'picking up the Outpost takes its Path too.'
-    : v.setupCorner !== null
-      ? 'Click a highlighted edge beside your new Outpost. To move the Outpost, click it to pick it up.'
-      : `Click a highlighted corner on the board. ${firstPiece}`;
+  const firstPiece =
+    round === 1
+      ? 'Both starting pieces are free, and you can move them until you end your turn.'
+      : 'You get a card from each tile beside it.';
+  const how =
+    typeof v.setupLink === 'number'
+      ? 'Happy with both? Press End turn. To move a piece, click it on the board; ' +
+        'picking up the Outpost takes its Path too.'
+      : v.setupCorner !== null
+        ? 'Click a highlighted edge beside your new Outpost. To move the Outpost, click it to pick it up.'
+        : `Click a highlighted corner on the board. ${firstPiece}`;
   const body =
     `<p>${how}</p>` +
     `<p class="prompt-note">Setup · round ${round} of 2${round === 2 ? ' · reverse order' : ''}</p>` +
@@ -127,8 +130,7 @@ export function discardPrompt(v: GameView): string {
       `${options}</select></label>`
     );
   }).join('');
-  const button =
-    `<button class="primary" data-act="discard" ${progress.valid ? '' : 'disabled'}>Discard ${required} cards</button>`;
+  const button = `<button class="primary" data-act="discard" ${progress.valid ? '' : 'disabled'}>Discard ${required} cards</button>`;
   const body = `<p role="alert">A 7 was rolled. Return ${required} cards to the supply.</p>
     <div class="qtys">${amounts}</div>
     <p id="discard-progress" role="status" aria-live="polite">${progress.text}</p>

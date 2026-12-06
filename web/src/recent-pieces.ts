@@ -28,8 +28,10 @@ export function recentPieces(recent: RecentPiece[], previous: Pieces | null, nex
     const place = kind === 'corner' ? v.corners[index] : v.links[index];
     return place && place.owner !== null ? `${place.owner}${'town' in place && place.town ? ' town' : ''}` : null;
   };
-  const marked = recent.filter(({ kind, index, placedAt }) =>
-    now - placedAt < RECENT_MS && piece(previous, kind, index) === piece(next, kind, index));
+  const marked = recent.filter(
+    ({ kind, index, placedAt }) =>
+      now - placedAt < RECENT_MS && piece(previous, kind, index) === piece(next, kind, index),
+  );
   for (const kind of ['corner', 'link'] as const) {
     (kind === 'corner' ? next.corners : next.links).forEach(({ owner }, index) => {
       if (owner === null || owner === next.you) return;
@@ -51,9 +53,8 @@ export function movedSpots(previous: Pieces | null, next: Pieces): string[] {
   if (!previous || previous.id !== next.id) return [];
   return [
     ...next.corners.flatMap((corner, i) =>
-      corner.owner !== previous.corners[i]?.owner || corner.town !== previous.corners[i]?.town
-        ? [`corner ${i}`]
-        : []),
-    ...next.links.flatMap((link, i) => link.owner !== previous.links[i]?.owner ? [`link ${i}`] : []),
+      corner.owner !== previous.corners[i]?.owner || corner.town !== previous.corners[i]?.town ? [`corner ${i}`] : [],
+    ),
+    ...next.links.flatMap((link, i) => (link.owner !== previous.links[i]?.owner ? [`link ${i}`] : [])),
   ];
 }

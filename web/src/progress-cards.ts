@@ -65,10 +65,11 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
   const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
   const unplayable = reason ? `disabled title="${reason}"` : '';
-  const play = v.phase === 'play'
-    ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ` +
-      `${unplayable}>Play</button>`
-    : '';
+  const play =
+    v.phase === 'play'
+      ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ` +
+        `${unplayable}>Play</button>`
+      : '';
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
     `<details data-card-toggle="${kind}" ${ui.collapsedCards.has(kind) ? '' : 'open'}>` +
@@ -130,9 +131,10 @@ function cardChoices(v: GameView): string {
   const card = v.progressCards[ui.selectedCard];
   if (card?.kind !== 'seizure' && card?.kind !== 'discovery') return '';
   const pickers = ui.discoveryChoices.map((_, index) => discoveryPicker(v, index)).join('');
-  const choices = card.kind === 'seizure'
-    ? `<label>Choose one resource type<select data-draft="seizure">${resourceOptions(draft.seizure)}</select></label>`
-    : `<p>Choose two resources from the supply.</p><div class="discovery-choices">${pickers}</div>`;
+  const choices =
+    card.kind === 'seizure'
+      ? `<label>Choose one resource type<select data-draft="seizure">${resourceOptions(draft.seizure)}</select></label>`
+      : `<p>Choose two resources from the supply.</p><div class="discovery-choices">${pickers}</div>`;
   const validChoice = card.kind !== 'discovery' || discoveryValid(v);
   return (
     `<div class="trade-form card-options"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
@@ -149,13 +151,17 @@ export function progressPanel(v: GameView): string {
   const free = myTurn && tradingOpen(v);
   const unplayed = v.progressCards.filter(c => !c.revealed);
   // Why no Action Card can be played just now. It is the same for every card, so it is said once.
-  const blocked = !myTurn ? 'Playable on your turn'
-    : v.actionPlayed ? 'You already played an Action Card this turn'
-    : !clear ? 'Finish the pending action first'
-    : '';
+  const blocked = !myTurn
+    ? 'Playable on your turn'
+    : v.actionPlayed
+      ? 'You already played an Action Card this turn'
+      : !clear
+        ? 'Finish the pending action first'
+        : '';
   // One card for each kind in hand, Achievement Cards last.
-  const unplayedKinds = [...new Set(unplayed.map(c => c.kind))]
-    .sort((a, b) => Number(a === 'achievement') - Number(b === 'achievement'));
+  const unplayedKinds = [...new Set(unplayed.map(c => c.kind))].sort(
+    (a, b) => Number(a === 'achievement') - Number(b === 'achievement'),
+  );
   const sayBlocked = blocked && v.phase === 'play' && unplayedKinds.some(kind => kind !== 'achievement');
   const canDraw = free && v.deckCount && hasResources(v.hand, PROGRESS_COST);
   return [

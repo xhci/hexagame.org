@@ -26,12 +26,16 @@ function lineText(connection: ConnectionClient): string {
   const line = connection.line;
   if (!line?.position) return '';
   const place = `You’re number ${line.position} in line`;
-  const goal = line.kind === 'return' ? 'to get back into your game'
-    : line.kind === 'join' ? 'to join this game'
-    : 'to start a game';
-  const every = line.checkAgainMs >= LINE_CHECK_FAR_MS
-    ? 'about once a minute'
-    : `about every ${Math.round(line.checkAgainMs / 1000)} seconds`;
+  const goal =
+    line.kind === 'return'
+      ? 'to get back into your game'
+      : line.kind === 'join'
+        ? 'to join this game'
+        : 'to start a game';
+  const every =
+    line.checkAgainMs >= LINE_CHECK_FAR_MS
+      ? 'about once a minute'
+      : `about every ${Math.round(line.checkAgainMs / 1000)} seconds`;
   return `${place} ${goal}. You’ll get in automatically. Keep this page open. Your place in line updates ${every}.`;
 }
 
@@ -52,9 +56,11 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
   let status = '';
   let disabled = false;
   if (connection.busy) {
-    status = inLine ? lineText(connection)
-      : connection.refusal ? `${turnedAwayText(connection)} Retrying…`
-      : 'Connecting to the server…';
+    status = inLine
+      ? lineText(connection)
+      : connection.refusal
+        ? `${turnedAwayText(connection)} Retrying…`
+        : 'Connecting to the server…';
     disabled = true;
     button = 'Waiting…';
   } else if (act === 'create' && ui.creatingPaused) {
@@ -66,9 +72,11 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
       'Get in line and you’ll join as soon as there’s room.';
     button = 'Get in line';
   }
-  const under = status ? `<p class="form-status" role="status">${esc(status)}</p>`
-    : hint ? `<p class="form-hint">${hint}</p>`
-    : '';
+  const under = status
+    ? `<p class="form-status" role="status">${esc(status)}</p>`
+    : hint
+      ? `<p class="form-hint">${hint}</p>`
+      : '';
   // Not once connected: a submission already sent may still be acted on.
   const canLeave = connection.phase === 'waiting' || connection.phase === 'retrying';
   const leave = canLeave
@@ -157,9 +165,11 @@ export function invitePage(connection: ConnectionClient): string {
 
 /** While a page that holds a seat, or a rejoin link, gets back into its game. */
 export function rejoiningCard(connection: ConnectionClient): string {
-  const text = connection.line?.position ? `The server is full right now. ${esc(lineText(connection))}`
-    : connection.refusal ? `${turnedAwayText(connection)} You’ll rejoin your game as soon as there’s room…`
-    : 'Rejoining your game…';
+  const text = connection.line?.position
+    ? `The server is full right now. ${esc(lineText(connection))}`
+    : connection.refusal
+      ? `${turnedAwayText(connection)} You’ll rejoin your game as soon as there’s room…`
+      : 'Rejoining your game…';
   return `<div class="card"><p>${text}</p></div>`;
 }
 
@@ -168,9 +178,12 @@ export function expiredCard(how: 'idle' | 'finished' | 'unknown'): string {
   const hours = IDLE_TTL_SECONDS / 3600;
   const idle = `${hours} hour${hours === 1 ? '' : 's'} with no moves`;
   const finished = `${FINISHED_TTL_SECONDS / 60} minutes after someone wins`;
-  const why = how === 'finished' ? `Finished games are cleared ${finished}.`
-    : how === 'idle' ? `Games are cleared after ${idle}, and this one sat idle too long.`
-    : `Games are cleared ${finished}, or after ${idle}.`;
+  const why =
+    how === 'finished'
+      ? `Finished games are cleared ${finished}.`
+      : how === 'idle'
+        ? `Games are cleared after ${idle}, and this one sat idle too long.`
+        : `Games are cleared ${finished}, or after ${idle}.`;
   return (
     `<div class="card expired" role="alert"><h2>This game has expired</h2><p>${esc(why)}</p>` +
     `<a class="button primary" href="${location.pathname}">Start a new game</a></div>`

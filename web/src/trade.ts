@@ -3,8 +3,17 @@
 // when the offers on the page have changed.
 
 import {
-  RESOURCES, SUPPLY_EACH, awaitsAnswer, handSize, tradingOpen, hasResources, supplyRate,
-  type GameView, type Offer, type Hand, type Resource,
+  RESOURCES,
+  SUPPLY_EACH,
+  awaitsAnswer,
+  handSize,
+  tradingOpen,
+  hasResources,
+  supplyRate,
+  type GameView,
+  type Offer,
+  type Hand,
+  type Resource,
 } from '../../shared/game.ts';
 
 export { tradingOpen } from '../../shared/game.ts';
@@ -58,10 +67,11 @@ export function normalizeSupplyTrade(v: GameView, rate: number, trade: SupplyTra
   const eligible = RESOURCES.filter(resource => supplyRate(v, v.you, resource) === rate);
   if (!eligible.length) return trade;
   const give = eligible.includes(trade.give) ? trade.give : eligible[0];
-  const get = trade.get !== give
-    ? trade.get
-    : RESOURCES.find(resource => resource !== give && v.supply[resource] > 0) ??
-      RESOURCES.find(resource => resource !== give)!;
+  const get =
+    trade.get !== give
+      ? trade.get
+      : (RESOURCES.find(resource => resource !== give && v.supply[resource] > 0) ??
+        RESOURCES.find(resource => resource !== give)!);
   return { give, get };
 }
 
@@ -119,9 +129,11 @@ export function offerNews(previous: GameView | null, next: GameView): boolean {
  */
 export function offersMoved(previous: GameView | null, next: GameView): boolean {
   if (!previous) return false;
-  const key = (v: GameView) => v.offers
-    .map(o =>
-      `${o.id}:${awaitsAnswer(v, o, v.you)}:${!!o.accepted?.includes(v.you)}:${offerShortfalls(v, o).join('|')}`)
-    .join();
+  const key = (v: GameView) =>
+    v.offers
+      .map(
+        o => `${o.id}:${awaitsAnswer(v, o, v.you)}:${!!o.accepted?.includes(v.you)}:${offerShortfalls(v, o).join('|')}`,
+      )
+      .join();
   return key(previous) !== key(next);
 }

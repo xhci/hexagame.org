@@ -10,9 +10,9 @@ import type { LineStatus } from '../shared/admission.ts';
 function line(overrides: Partial<QueueOptions> = {}) {
   const world = { now: 0, connections: 0, from: new Map<string, number>(), limits: { create: 2, join: 3, return: 4 } };
   const queue = new AdmissionQueue({
-    limit: (kind) => world.limits[kind],
+    limit: kind => world.limits[kind],
     connections: () => world.connections,
-    connectionsFrom: (address) => world.from.get(address) ?? 0,
+    connectionsFrom: address => world.from.get(address) ?? 0,
     maxPerAddress: 10,
     reservationMs: 20_000,
     staleMs: 90_000,

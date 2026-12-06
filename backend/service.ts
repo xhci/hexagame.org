@@ -165,7 +165,7 @@ const secret = () => randomBytes(16).toString('hex');
  * for a link that lives a few hours).
  */
 function newGameId(mark: string): string {
-  return mark + Array.from(randomBytes(GAME_ID_RANDOM), (b) => PROCESS_MARKS[b % PROCESS_MARKS.length]).join('');
+  return mark + Array.from(randomBytes(GAME_ID_RANDOM), b => PROCESS_MARKS[b % PROCESS_MARKS.length]).join('');
 }
 
 function expiry(state: GameState, now: number): number {
@@ -295,7 +295,7 @@ export class GameService {
     const seat = this.seatOf(connectionId);
     const token = secret();
     let lobby = null as GameState | null;
-    const { before, state } = this.update(seat.gameId, now, (game) => {
+    const { before, state } = this.update(seat.gameId, now, game => {
       if (game.phase !== 'over') throw new GameError(GAME_NOT_OVER);
       // Checked and set in this one update, so two clicks never open two
       // lobbies. The later click changes nothing: its page is told of
@@ -327,7 +327,7 @@ export class GameService {
         // Its ID was taken, or the save failed: this game forgets the
         // lobby, and the player is back at it.
         if (!saved) {
-          this.update(seat.gameId, now, (game) => {
+          this.update(seat.gameId, now, game => {
             delete game.nextGame;
             delete game.players[seat.player].nextToken;
             game.players[seat.player].conn = connectionId;
@@ -369,14 +369,14 @@ export class GameService {
     let player = -1;
     let added = false;
     let displaced: string | null = null;
-    const { before, state } = this.update(gameId, now, (game) => {
+    const { before, state } = this.update(gameId, now, game => {
       // A known token reclaims its seat; otherwise take a new one.
-      player = token ? game.players.findIndex((p) => p.token === token) : -1;
+      player = token ? game.players.findIndex(p => p.token === token) : -1;
       const held = this.seats.get(connectionId);
       if (player < 0 && rejoin) {
         // A rejoin link someone copied for an away player, opened in any
         // browser. It never takes a seat from a player who is here.
-        player = game.players.findIndex((p) => p.rejoin === rejoin);
+        player = game.players.findIndex(p => p.rejoin === rejoin);
         if (player < 0 || game.players[player].conn !== null) throw new GameError(REJOIN_GONE);
         // A new token, so the browser the player left can't take the
         // seat back, unless this is that browser: holding the token
@@ -586,7 +586,7 @@ export class GameService {
     }
     // No bot moved. One waiting for answers to its own offer looks again
     // soon, to take it back; anything else waits for the next change to the game.
-    if (state.phase === 'play' && state.offers.some((o) => state.players[o.from].bot)) {
+    if (state.phase === 'play' && state.offers.some(o => state.players[o.from].bot)) {
       this.botsDue.set(gameId, ms + BOT_WAIT_MS);
     }
   }
@@ -613,7 +613,7 @@ export class GameService {
   private reseat(gameId: string, state: GameState): void {
     for (const [connectionId, seat] of this.seats) {
       if (seat.gameId !== gameId) continue;
-      const player = state.players.findIndex((p) => p.conn === connectionId);
+      const player = state.players.findIndex(p => p.conn === connectionId);
       if (player < 0 || player === seat.player) continue;
       seat.player = player;
       this.synced.delete(connectionId);
@@ -622,7 +622,7 @@ export class GameService {
 
   /** Whether `token` holds a seat in game `gameId`, for players asking to wait in line to return to it. */
   holdsSeat(gameId: string, token: string, now: number): boolean {
-    return !!token && !!this.store.getGame(gameId, now)?.players.some((p) => p.token === token);
+    return !!token && !!this.store.getGame(gameId, now)?.players.some(p => p.token === token);
   }
 
   /**
@@ -630,7 +630,7 @@ export class GameService {
    * `gameId`, for a rejoin link waiting in line.
    */
   canRejoin(gameId: string, rejoin: string, now: number): boolean {
-    return !!rejoin && !!this.load(gameId, now)?.players.some((p) => p.rejoin === rejoin && p.conn === null);
+    return !!rejoin && !!this.load(gameId, now)?.players.some(p => p.rejoin === rejoin && p.conn === null);
   }
 
   /**
@@ -669,13 +669,7 @@ export class GameService {
    * Makes a game in the lobby phase with this connection in its one seat, and
    * saves it. Throws if no free ID turns up.
    */
-  private newLobby(
-    connectionId: string,
-    name: string,
-    token: string,
-    numbers: NumberLayout,
-    now: number,
-  ): GameState {
+  private newLobby(connectionId: string, name: string, token: string, numbers: NumberLayout, now: number): GameState {
     // Collisions are astronomically unlikely, but retrying is free.
     for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
       const state = this.lobbyFor(connectionId, name, token, numbers);

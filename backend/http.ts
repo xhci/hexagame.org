@@ -98,15 +98,7 @@ async function handleQueue(
   url: URL,
   dependencies: HttpDependencies,
 ): Promise<void> {
-  const {
-    queue,
-    queueRequests,
-    ticketRequests,
-    holdsSeat,
-    canRejoin,
-    release,
-    elsewhere = () => false,
-  } = dependencies;
+  const { queue, queueRequests, ticketRequests, holdsSeat, canRejoin, release, elsewhere = () => false } = dependencies;
   const address = clientAddress(request);
   const tooMany = () =>
     json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });

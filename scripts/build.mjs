@@ -61,9 +61,12 @@ writeFileSync('web/dist/index.html', withRelease(readFileSync('web/dist/index.ht
 for (const name of readdirSync('web/dist')) {
   const identity = readFileSync(`web/dist/${name}`);
   writeFileSync(`web/dist/${name}.gz`, gzipSync(identity, { level: 9 }));
-  writeFileSync(`web/dist/${name}.br`, brotliCompressSync(identity, {
-    params: { [constants.BROTLI_PARAM_SIZE_HINT]: identity.length },
-  }));
+  writeFileSync(
+    `web/dist/${name}.br`,
+    brotliCompressSync(identity, {
+      params: { [constants.BROTLI_PARAM_SIZE_HINT]: identity.length },
+    }),
+  );
 }
 console.log(`Built web/dist (release ${release})`);
 

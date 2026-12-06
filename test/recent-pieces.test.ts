@@ -31,7 +31,8 @@ test("the other players' new Outposts, Paths and Towns are marked, and a player'
 });
 
 test('a mark keeps its time through later updates and ends after RECENT_MS', () => {
-  const s = started(), empty = seen(s, 1);
+  const s = started(),
+    empty = seen(s, 1);
   s.corners[3].owner = 0;
   const one = seen(s, 1);
   const marks = recentPieces([], empty, one, 1000);
@@ -41,14 +42,14 @@ test('a mark keeps its time through later updates and ends after RECENT_MS', () 
     { kind: 'corner', index: 3, placedAt: 1000 },
     { kind: 'corner', index: 9, placedAt: 1000 + RECENT_MS - 1 },
   ]);
-  assert.deepEqual(
-    recentPieces(marks, one, two, 1000 + RECENT_MS),
-    [{ kind: 'corner', index: 9, placedAt: 1000 + RECENT_MS }],
-  );
+  assert.deepEqual(recentPieces(marks, one, two, 1000 + RECENT_MS), [
+    { kind: 'corner', index: 9, placedAt: 1000 + RECENT_MS },
+  ]);
 });
 
 test('a piece that comes off the board, or goes back to an Outpost, has no mark', () => {
-  const s = started(), empty = seen(s, 1);
+  const s = started(),
+    empty = seen(s, 1);
   s.corners[3].owner = 0;
   const placed = seen(s, 1);
   const marks = recentPieces([], empty, placed, 1000);
@@ -63,7 +64,8 @@ test('a piece that comes off the board, or goes back to an Outpost, has no mark'
 test('a page load, the start of the game, another game and another seat mark nothing; an unchanged view keeps its marks', () => {
   const lobby = newGame('recent');
   for (const name of ['A', 'B', 'C']) addPlayer(lobby, name, name);
-  const s = started(), empty = seen(s, 1);
+  const s = started(),
+    empty = seen(s, 1);
   assert.deepEqual(recentPieces([], seen(lobby, 1), empty, 1000), []);
   s.corners[3].owner = 0;
   const placed = seen(s, 1);
@@ -75,7 +77,8 @@ test('a page load, the start of the game, another game and another seat mark not
 });
 
 test('the places where a piece came or went are found, a Town and a Town turned back included', () => {
-  const s = started(), empty = seen(s, 0);
+  const s = started(),
+    empty = seen(s, 0);
   s.corners[3].owner = 0;
   s.links[5].owner = 0;
   const built = seen(s, 0);

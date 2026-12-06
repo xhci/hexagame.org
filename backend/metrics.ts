@@ -31,7 +31,7 @@ export interface Metric {
 export function forProcess(metrics: Metric[], process: number): Metric[] {
   return [
     ...metrics,
-    ...metrics.map((metric) => ({ ...metric, dimensions: { ...metric.dimensions, Process: String(process) } })),
+    ...metrics.map(metric => ({ ...metric, dimensions: { ...metric.dimensions, Process: String(process) } })),
   ];
 }
 
@@ -92,8 +92,7 @@ export function sign(
   const signature = hmac(key, toSign).toString('hex');
   return {
     ...headers,
-    authorization:
-      `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${names}, Signature=${signature}`,
+    authorization: `AWS4-HMAC-SHA256 Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${names}, Signature=${signature}`,
   };
 }
 

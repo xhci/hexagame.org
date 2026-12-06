@@ -29,7 +29,8 @@ async function fixture(t: TestContext) {
   const entered: unknown[][] = [];
   const deleted: string[] = [];
   const errors: unknown[] = [];
-  let allowRequests = true, ticketsTaken = 0;
+  let allowRequests = true,
+    ticketsTaken = 0;
   const dependencies: HttpDependencies = {
     assets: loadSite(directory),
     queue: {
@@ -37,8 +38,10 @@ async function fixture(t: TestContext) {
         entered.push(args);
         return { ticket, position: 1, checkAgainMs: 15_000 };
       },
-      check: id => id === ticket ? { ticket, go: true, reservedForMs: 20_000 } : null,
-      leave: id => { deleted.push(id); },
+      check: id => (id === ticket ? { ticket, go: true, reservedForMs: 20_000 } : null),
+      leave: id => {
+        deleted.push(id);
+      },
     },
     queueRequests: { take: () => allowRequests },
     ticketRequests: {
@@ -51,7 +54,9 @@ async function fixture(t: TestContext) {
     holdsSeat: (gameId, token) => gameId === 'game' && token === 'secret',
     canRejoin: (gameId, rejoin) => gameId === 'game' && rejoin === 'code',
     status: () => ({ creating: false, joining: true }),
-    onError: error => { errors.push(error); },
+    onError: error => {
+      errors.push(error);
+    },
   };
   const server = createServer(createHttpHandler(dependencies));
   t.after(async () => {
@@ -83,7 +88,9 @@ async function fixture(t: TestContext) {
     deleted,
     dependencies,
     errors,
-    pauseRequests: () => { allowRequests = false; },
+    pauseRequests: () => {
+      allowRequests = false;
+    },
     ticketsTaken: () => ticketsTaken,
   };
 }
@@ -95,7 +102,10 @@ test('static routes preserve compression, conditional caching, HEAD, and securit
   assert.deepEqual(plain.body, f.content);
   assert.equal(plain.headers['cache-control'], 'no-cache');
   assert.ok(plain.headers['content-security-policy']);
-  for (const [encoding, compress] of [['gzip', gzipSync], ['br', brotliCompressSync]] as const) {
+  for (const [encoding, compress] of [
+    ['gzip', gzipSync],
+    ['br', brotliCompressSync],
+  ] as const) {
     const encoded = await f.send('/index.html', 'GET', { 'accept-encoding': encoding });
     assert.equal(encoded.headers['content-encoding'], encoding);
     assert.deepEqual(encoded.body, compress(f.content));
@@ -173,9 +183,13 @@ test('queue routes validate returns, poll and release tickets, and enforce origi
 
 test('HTTP failures are contained for both synchronous routes and awaited queue requests', async t => {
   const f = await fixture(t);
-  f.dependencies.status = () => { throw new Error('status failed'); };
+  f.dependencies.status = () => {
+    throw new Error('status failed');
+  };
   assert.equal((await f.send('/status')).status, 500);
-  f.dependencies.holdsSeat = () => { throw new Error('store failed'); };
+  f.dependencies.holdsSeat = () => {
+    throw new Error('store failed');
+  };
   assert.equal((await f.send('/queue?kind=return', 'POST', {}, '{"gameId":"game","token":"secret"}')).status, 500);
   assert.equal(f.errors.length, 2);
   assert.equal((await f.send('/healthz')).status, 200);
@@ -184,7 +198,7 @@ test('HTTP failures are contained for both synchronous routes and awaited queue 
 test('the answer to taking a ticket says which release the server serves, and nothing else does', async t => {
   const f = await fixture(t);
   const take = async () => JSON.parse((await f.send('/queue?kind=create', 'POST')).body.toString());
-  assert.equal('release' in await take(), false, 'a site that names no release');
+  assert.equal('release' in (await take()), false, 'a site that names no release');
   f.dependencies.release = 'bbb222';
   assert.deepEqual(await take(), { ticket: f.ticket, position: 1, checkAgainMs: 15_000, release: 'bbb222' });
   assert.equal('release' in JSON.parse((await f.send(`/queue/${f.ticket}`)).body.toString()), false);
@@ -196,7 +210,11 @@ test('the server reads its release from the index.html it serves', t => {
   const directory = mkdtempSync(join(tmpdir(), 'hexagame-release-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const write = (html: string) => {
-    for (const [suffix, pack] of [['', (b: Buffer) => b], ['.gz', gzipSync], ['.br', brotliCompressSync]] as const) {
+    for (const [suffix, pack] of [
+      ['', (b: Buffer) => b],
+      ['.gz', gzipSync],
+      ['.br', brotliCompressSync],
+    ] as const) {
       writeFileSync(join(directory, `index.html${suffix}`), pack(Buffer.from(html)));
     }
   };
@@ -250,10 +268,11 @@ test('a ticket from any process has the form of one, and one from before tickets
 test("a request about another process's game is told to try again or to reload, and never that the game is gone", async t => {
   const f = await fixture(t);
   // As the second of two processes: games marked `a` are the other's.
-  f.dependencies.elsewhere = (gameId) => gameId.startsWith('a') && gameId.length === 11;
+  f.dependencies.elsewhere = gameId => gameId.startsWith('a') && gameId.length === 11;
   f.dependencies.holdsSeat = () => false;
   f.dependencies.canRejoin = () => false;
-  const theirs = 'ak7m2p9xwtz', ours = 'bk7m2p9xwtz';
+  const theirs = 'ak7m2p9xwtz',
+    ours = 'bk7m2p9xwtz';
   const post = async (path: string, body?: object) => {
     const response = await f.send(
       path,
@@ -279,11 +298,14 @@ test("a request about another process's game is told to try again or to reload, 
   }
   // A page from before requests named their game was sent to any process: only loading the
   // page again helps.
-  for (const body of [{ gameId: theirs, token: 'secret' }, { gameId: theirs, rejoin: 'code' }]) {
-    assert.deepEqual(
-      await post('/queue?kind=return', body),
-      { status: 409, error: 'This page is out of date. Reload it to carry on.' },
-    );
+  for (const body of [
+    { gameId: theirs, token: 'secret' },
+    { gameId: theirs, rejoin: 'code' },
+  ]) {
+    assert.deepEqual(await post('/queue?kind=return', body), {
+      status: 409,
+      error: 'This page is out of date. Reload it to carry on.',
+    });
   }
   assert.deepEqual(f.entered, [], 'no ticket is given for a game that is not here');
   assert.equal(f.ticketsTaken(), 0, "and none of it counts against the address's tickets");

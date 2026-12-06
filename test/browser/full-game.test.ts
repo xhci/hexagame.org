@@ -19,8 +19,13 @@ import { after, before, test } from 'node:test';
 import { type Browser, type BrowserContext, type Locator, type Page, chromium } from 'playwright';
 import { testServer } from '../../scripts/test-server.mjs';
 import {
-  type GameView, type PieceKind,
-  CARD_NAMES, PIECE_LIMITS, RESOURCES, WIN_POINTS, piecesLeft,
+  type GameView,
+  type PieceKind,
+  CARD_NAMES,
+  PIECE_LIMITS,
+  RESOURCES,
+  WIN_POINTS,
+  piecesLeft,
 } from '../../shared/game.ts';
 import { applyPatch } from '../../shared/patch.ts';
 import { movedSpots } from '../../web/src/recent-pieces.ts';
@@ -102,7 +107,7 @@ async function openSeat({ name, viewport }: (typeof SEATS)[number]): Promise<Sea
   // is noted here as well, in the same step in which the page handles it, so
   // whatever has been read from this list is already on the screen.
   await context.addInitScript(() => {
-    const frames: string[] = (window as any).__frames = [];
+    const frames: string[] = ((window as any).__frames = []);
     const Native = window.WebSocket;
     window.WebSocket = class extends Native {
       constructor(url: string | URL, protocols?: string | string[]) {
@@ -127,11 +132,12 @@ async function sync(seat: Seat): Promise<void> {
   for (const frame of frames) {
     const message = JSON.parse(frame);
     if (message.type === 'error') refusals.push(`${seat.name}: ${message.message}`);
-    const next: GameView | null = message.type === 'state'
-      ? message.state
-      : message.type === 'update' && message.changes && seat.view
-        ? applyPatch(seat.view, message.changes)
-        : seat.view;
+    const next: GameView | null =
+      message.type === 'state'
+        ? message.state
+        : message.type === 'update' && message.changes && seat.view
+          ? applyPatch(seat.view, message.changes)
+          : seat.view;
     if (next !== seat.view && offersMoved(seat.view, next!)) seat.offersMovedAt = Date.now();
     if (next !== seat.view) {
       for (const spot of movedSpots(seat.view, next!)) seat.spotsMovedAt.set(spot, Date.now());
@@ -175,8 +181,8 @@ let redNotes = 0;
 async function checkRedNotes(): Promise<void> {
   for (const seat of seats) {
     const view = seat.view!;
-    const red = await seat.page.evaluate(
-      () => Array.from(document.querySelectorAll('.offer-note.shortfall'), note => note.textContent!).sort(),
+    const red = await seat.page.evaluate(() =>
+      Array.from(document.querySelectorAll('.offer-note.shortfall'), note => note.textContent!).sort(),
     );
     assert.deepEqual(
       red,
@@ -203,8 +209,7 @@ async function clickSpot(player: number, kind: 'corner' | 'link', index: number)
 }
 
 /** A corner, an edge or a tile of the board. The click lands on its middle. */
-const spot = (page: Page, kind: 'corner' | 'link' | 'tile', index: number) =>
-  page.locator(`[data-${kind}="${index}"]`);
+const spot = (page: Page, kind: 'corner' | 'link' | 'tile', index: number) => page.locator(`[data-${kind}="${index}"]`);
 
 const button = (within: Page | Locator, name: string | RegExp) => within.getByRole('button', { name, exact: true });
 
@@ -235,18 +240,22 @@ async function checkPages(): Promise<void> {
   for (const seat of seats) {
     const view = seat.view!;
     const active = view.players[view.active ?? view.winner!];
-    assert.deepEqual(await shown(seat.page), {
-      title: `${seat.name} · Hexagame`,
-      turn: view.phase === 'over' ? null : view.active === view.you ? 'Your turn' : `${active.name}’s turn`,
-      names: view.players.map(player => player.name),
-      points: view.players.map(player => player.points),
-      hand: RESOURCES.map(resource => view.hand[resource]),
-      toPlace: (Object.keys(PIECE_LIMITS) as PieceKind[]).map(kind => piecesLeft(view, view.you, kind)),
-      outposts: view.corners.filter(corner => corner.owner !== null).length,
-      paths: view.links.filter(link => link.owner !== null).length,
-      trouble: [],
-      overflows: false,
-    }, `${seat.name}'s page after ${moves} moves`);
+    assert.deepEqual(
+      await shown(seat.page),
+      {
+        title: `${seat.name} · Hexagame`,
+        turn: view.phase === 'over' ? null : view.active === view.you ? 'Your turn' : `${active.name}’s turn`,
+        names: view.players.map(player => player.name),
+        points: view.players.map(player => player.points),
+        hand: RESOURCES.map(resource => view.hand[resource]),
+        toPlace: (Object.keys(PIECE_LIMITS) as PieceKind[]).map(kind => piecesLeft(view, view.you, kind)),
+        outposts: view.corners.filter(corner => corner.owner !== null).length,
+        paths: view.links.filter(link => link.owner !== null).length,
+        trouble: [],
+        overflows: false,
+      },
+      `${seat.name}'s page after ${moves} moves`,
+    );
   }
 }
 
@@ -264,47 +273,53 @@ const table: Table = {
     await checkPages();
   },
 
-  discard: (player, cards) => move(player, 'the discard', async page => {
-    for (const resource of RESOURCES) {
-      if (cards[resource]) await page.getByLabel(`${resource} to discard`).selectOption(String(cards[resource]));
-    }
-    await button(page, /^Discard \d+ cards$/).click();
-  }),
+  discard: (player, cards) =>
+    move(player, 'the discard', async page => {
+      for (const resource of RESOURCES) {
+        if (cards[resource]) await page.getByLabel(`${resource} to discard`).selectOption(String(cards[resource]));
+      }
+      await button(page, /^Discard \d+ cards$/).click();
+    }),
 
-  moveRaider: (player, tile, victim) => move(player, 'the Raider moved', async page => {
-    await spot(page, 'tile', tile).click();
-    if (victim !== undefined) await page.locator('#victim').selectOption(String(victim));
-    await button(page, victim === undefined ? 'Move the Raider' : 'Move and steal').click();
-  }),
+  moveRaider: (player, tile, victim) =>
+    move(player, 'the Raider moved', async page => {
+      await spot(page, 'tile', tile).click();
+      if (victim !== undefined) await page.locator('#victim').selectOption(String(victim));
+      await button(page, victim === undefined ? 'Move the Raider' : 'Move and steal').click();
+    }),
 
-  build: (player, step) => move(player, `the ${step.do}`, async page => {
-    // A click builds. One on an Outpost built this turn opens its panel instead,
-    // to choose between a Town and picking it up.
-    await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
-    const panel = page.locator('.selection-panel');
-    if (step.do === 'upgrade' && await panel.count()) await button(panel, 'Upgrade to Town').click();
-  }),
+  build: (player, step) =>
+    move(player, `the ${step.do}`, async page => {
+      // A click builds. One on an Outpost built this turn opens its panel instead,
+      // to choose between a Town and picking it up.
+      await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
+      const panel = page.locator('.selection-panel');
+      if (step.do === 'upgrade' && (await panel.count())) await button(panel, 'Upgrade to Town').click();
+    }),
 
-  pickUp: (player, step) => move(player, `the ${step.do} picked up`, async page => {
-    // A click on a piece placed this turn picks it up, or turns a Town back
-    // into an Outpost. One on an Outpost that could also become a Town opens
-    // its panel instead.
-    await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
-    const panel = page.locator('.selection-panel');
-    if (await panel.count()) await button(panel, 'Pick up Outpost').click();
-  }),
+  pickUp: (player, step) =>
+    move(player, `the ${step.do} picked up`, async page => {
+      // A click on a piece placed this turn picks it up, or turns a Town back
+      // into an Outpost. One on an Outpost that could also become a Town opens
+      // its panel instead.
+      await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
+      const panel = page.locator('.selection-panel');
+      if (await panel.count()) await button(panel, 'Pick up Outpost').click();
+    }),
 
-  supply: (player, { rate, give, get }) => move(player, 'the supply trade', async page => {
-    await page.getByLabel(`Give resource at ${rate}:1`).selectOption(give);
-    await page.getByLabel(`Receive resource at ${rate}:1`).selectOption(get);
-    await button(page, `Trade ${rate} ${give} for 1 ${get}`).click();
-  }),
+  supply: (player, { rate, give, get }) =>
+    move(player, 'the supply trade', async page => {
+      await page.getByLabel(`Give resource at ${rate}:1`).selectOption(give);
+      await page.getByLabel(`Receive resource at ${rate}:1`).selectOption(get);
+      await button(page, `Trade ${rate} ${give} for 1 ${get}`).click();
+    }),
 
-  offer: (player, give, want) => move(player, 'the offer', async page => {
-    await page.getByLabel(`Give ${give}`, { exact: true }).selectOption('1');
-    await page.getByLabel(`Request ${want}`, { exact: true }).selectOption('1');
-    await button(page, 'Post offer').click();
-  }),
+  offer: (player, give, want) =>
+    move(player, 'the offer', async page => {
+      await page.getByLabel(`Give ${give}`, { exact: true }).selectOption('1');
+      await page.getByLabel(`Request ${want}`, { exact: true }).selectOption('1');
+      await button(page, 'Post offer').click();
+    }),
 
   async withdraw(player) {
     await offersSettled(player);
@@ -313,10 +328,8 @@ const table: Table = {
 
   async answer(player, _offer, accept) {
     await offersSettled(player);
-    await move(
-      player,
-      'the answer',
-      page => button(page.locator('.trade-prompt'), accept ? 'Accept' : 'Reject').click(),
+    await move(player, 'the answer', page =>
+      button(page.locator('.trade-prompt'), accept ? 'Accept' : 'Reject').click(),
     );
   },
 
@@ -327,19 +340,20 @@ const table: Table = {
 
   buyCard: player => move(player, 'the Progress Card', page => button(page, /^Draw card · \d+ left$/).click()),
 
-  playCard: (player, { kind, resource, resources }) => move(player, `the ${CARD_NAMES[kind]} played`, async page => {
-    await button(page, `Play ${CARD_NAMES[kind]}`).click();
-    if (kind === 'cavalry' || kind === 'freePaths') return;
-    const options = page.locator('.card-options');
-    if (kind === 'seizure') await options.getByLabel('Choose one resource type').selectOption(resource);
-    else {
-      for (const [slot, chosen] of resources.entries()) {
-        await options.locator('.resource-picker > summary').nth(slot).click();
-        await options.locator(`[data-slot="${slot}"][data-resource="${chosen}"]`).click();
+  playCard: (player, { kind, resource, resources }) =>
+    move(player, `the ${CARD_NAMES[kind]} played`, async page => {
+      await button(page, `Play ${CARD_NAMES[kind]}`).click();
+      if (kind === 'cavalry' || kind === 'freePaths') return;
+      const options = page.locator('.card-options');
+      if (kind === 'seizure') await options.getByLabel('Choose one resource type').selectOption(resource);
+      else {
+        for (const [slot, chosen] of resources.entries()) {
+          await options.locator('.resource-picker > summary').nth(slot).click();
+          await options.locator(`[data-slot="${slot}"][data-resource="${chosen}"]`).click();
+        }
       }
-    }
-    await button(options, 'Play').click();
-  }),
+      await button(options, 'Play').click();
+    }),
 };
 
 /**
@@ -419,7 +433,10 @@ test('three players in three browsers play a whole game against the built server
       assert.equal(await seat.page.locator('.turn-controls').count(), 0);
     }
     // The game had each kind of step, so each was made on a page.
-    assert.deepEqual(STEPS.filter(step => !played.steps[step]), []);
+    assert.deepEqual(
+      STEPS.filter(step => !played.steps[step]),
+      [],
+    );
     assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
     assert.deepEqual(pageErrors, [], 'a page logged an error');
     assert.deepEqual(refusals, [], 'the server refused a move');

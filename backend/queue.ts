@@ -26,7 +26,12 @@
 
 import { randomBytes } from 'node:crypto';
 import {
-  LINE_CHECK_FAR_MS, LINE_CHECK_NEAR_MS, LINE_KINDS, LINE_NEAR_FRONT, type LineKind, type LineStatus,
+  LINE_CHECK_FAR_MS,
+  LINE_CHECK_NEAR_MS,
+  LINE_KINDS,
+  LINE_NEAR_FRONT,
+  type LineKind,
+  type LineStatus,
 } from '../shared/admission.ts';
 import { LINE_MAX_LENGTH, RESERVATION_MS, STALE_TICKET_MS } from './limits.ts';
 import { PROCESS_MARKS } from './process.ts';
@@ -179,10 +184,10 @@ export class AdmissionQueue {
       state: admitted
         ? { phase: 'reserved', until: this.options.now() + this.options.reservationMs }
         : {
-          phase: 'waiting',
-          position: 1 +
-            LINE_KINDS.slice(0, LINE_KINDS.indexOf(kind) + 1).reduce((sum, k) => sum + this.lines[k].queued, 0),
-        },
+            phase: 'waiting',
+            position:
+              1 + LINE_KINDS.slice(0, LINE_KINDS.indexOf(kind) + 1).reduce((sum, k) => sum + this.lines[k].queued, 0),
+          },
     };
     this.lines[kind].tickets.set(ticket.id, ticket);
     this.count(ticket, 1);
@@ -332,9 +337,7 @@ export class AdmissionQueue {
     for (const kind of LINE_KINDS) {
       for (const ticket of this.lines[kind].tickets.values()) {
         const state = ticket.state;
-        const stale = state.phase === 'reserved'
-          ? state.until < now
-          : now - ticket.seenAt > this.options.staleMs;
+        const stale = state.phase === 'reserved' ? state.until < now : now - ticket.seenAt > this.options.staleMs;
         if (stale) {
           this.drop(ticket);
         } else if (state.phase === 'held' && state.until < now) {
@@ -367,10 +370,7 @@ export class AdmissionQueue {
   }
 
   private updatePolling(now: number): void {
-    while (
-      this.admittedHead < this.admittedAt.length &&
-      now - this.admittedAt[this.admittedHead] > PACE_WINDOW_MS
-    ) {
+    while (this.admittedHead < this.admittedAt.length && now - this.admittedAt[this.admittedHead] > PACE_WINDOW_MS) {
       this.admittedHead++;
     }
     if (this.admittedHead > 1024 && this.admittedHead * 2 > this.admittedAt.length) {
@@ -378,7 +378,7 @@ export class AdmissionQueue {
       this.admittedHead = 0;
     }
     const admitted = this.admittedAt.length - this.admittedHead;
-    this.reach = Math.ceil(admitted * NEAR_FRONT_MINUTES * 60_000 / PACE_WINDOW_MS);
+    this.reach = Math.ceil((admitted * NEAR_FRONT_MINUTES * 60_000) / PACE_WINDOW_MS);
     // A paused kind moves only once connections fall below its resume level,
     // so the pace of the kinds ahead of it says little about when it will.
     const used = this.options.connections() + this.reserved;

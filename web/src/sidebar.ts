@@ -84,10 +84,7 @@ function describeSpot(v: GameView, { kind, index }: Spot): SpotFacts {
     const resource = YIELD[tile.terrain];
     return {
       title: TERRAIN[tile.terrain].name,
-      facts: [
-        resource ? `yields ${resource} on a ${tile.die}` : 'yields nothing',
-        v.raider === index ? 'Raider' : '',
-      ],
+      facts: [resource ? `yields ${resource} on a ${tile.die}` : 'yields nothing', v.raider === index ? 'Raider' : ''],
     };
   }
   if (kind === 'link') {
@@ -101,9 +98,7 @@ function describeSpot(v: GameView, { kind, index }: Spot): SpotFacts {
   const post = v.posts.find(post => post.corners.includes(index));
   const rate = post?.resource ? `2 ${post.resource}` : '3 of any one resource';
   return {
-    title: corner.owner === null
-      ? 'Tile corner'
-      : `${corner.town ? 'Town' : 'Outpost'} of ${ownerOf(corner.owner)}`,
+    title: corner.owner === null ? 'Tile corner' : `${corner.town ? 'Town' : 'Outpost'} of ${ownerOf(corner.owner)}`,
     production: cornerProduction(v, index),
     facts: [
       post ? `Trading Post: trade ${rate} for 1 other resource with your Outpost or Town here` : '',
@@ -115,16 +110,18 @@ function describeSpot(v: GameView, { kind, index }: Spot): SpotFacts {
 /** The resources a corner's tiles yield, each with the rolls that pay it. */
 function cornerProduction(v: GameView, index: number): string {
   const tiles = v.corners[index].tiles;
-  const yields = RESOURCES
-    .map(resource => ({
-      resource,
-      rolls: tiles.filter(t => YIELD[v.tiles[t].terrain] === resource).map(t => v.tiles[t].die),
-    }))
-    .filter(item => item.rolls.length);
+  const yields = RESOURCES.map(resource => ({
+    resource,
+    rolls: tiles.filter(t => YIELD[v.tiles[t].terrain] === resource).map(t => v.tiles[t].die),
+  })).filter(item => item.rolls.length);
   if (!yields.length) return '<p>No resource production.</p>';
-  const resources = yields.map(({ resource, rolls }) =>
-    `<span class="production-resource" style="--c:${RESOURCE_COLOR[resource]}"><i aria-hidden="true"></i>` +
-    `${resource}<strong>${rolls.join(', ')}</strong></span>`).join('');
+  const resources = yields
+    .map(
+      ({ resource, rolls }) =>
+        `<span class="production-resource" style="--c:${RESOURCE_COLOR[resource]}"><i aria-hidden="true"></i>` +
+        `${resource}<strong>${rolls.join(', ')}</strong></span>`,
+    )
+    .join('');
   return (
     '<div class="corner-production"><span class="production-label">Produces on rolls</span>' +
     `<div class="production-resources">${resources}</div></div>`
@@ -164,7 +161,10 @@ function selectionPanel(v: GameView): string {
   }
   return (
     `<section class="selection-panel"><h2>${title}</h2>${production}` +
-    facts.filter(Boolean).map(fact => `<p>${fact}</p>`).join('') +
+    facts
+      .filter(Boolean)
+      .map(fact => `<p>${fact}</p>`)
+      .join('') +
     build +
     pickUp +
     '</section>'
@@ -190,8 +190,10 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
   return RESOURCES.map(r => {
     const value = draft[side][r];
     const limit = tradeAmountLimit(v, side, r, draft.give, draft.want);
-    const options = Array.from({ length: limit + 1 }, (_, n) =>
-      `<option ${optionColors(r)} value="${n}" ${n === value ? 'selected' : ''}>${n}</option>`).join('');
+    const options = Array.from(
+      { length: limit + 1 },
+      (_, n) => `<option ${optionColors(r)} value="${n}" ${n === value ? 'selected' : ''}>${n}</option>`,
+    ).join('');
     // A number chosen earlier that can no longer be had stays, marked, until the player changes it.
     const stale = value > limit ? `<option value="${value}" selected disabled>${value} (unavailable)</option>` : '';
     return (
@@ -204,10 +206,11 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
 
 /** The form that offers a trade to the other players. */
 function playerTrades(v: GameView): string {
-  const context = v.active === v.you
-    ? ''
-    : `<p class="trade-context">It’s <b>${esc(v.players[v.turn].name)}</b>’s turn, ` +
-      'so you can only trade with them.</p>';
+  const context =
+    v.active === v.you
+      ? ''
+      : `<p class="trade-context">It’s <b>${esc(v.players[v.turn].name)}</b>’s turn, ` +
+        'so you can only trade with them.</p>';
   const problem = tradeProblem(v, draft.give, draft.want);
   const heads = RESOURCES.map(r => `<span class="trade-resource">${r}</span>`).join('');
   const shortfall = tradeShortfall(v, draft.give) ? ' class="shortfall"' : '';
@@ -230,12 +233,20 @@ function supplyOption(v: GameView, rate: number): string {
   if (!eligible.length) return '';
   const { give, get } = draft.supplyTrades[rate];
   const available = v.active === v.you && tradingOpen(v) && v.hand[give] >= rate && v.supply[get] > 0;
-  const giveOptions = eligible.map(r =>
-    `<option ${optionColors(r)} value="${r}" ${r === give ? 'selected' : ''} ${v.hand[r] < rate ? 'disabled' : ''}>` +
-    `${r} (${v.hand[r]} held)</option>`).join('');
-  const getOptions = RESOURCES.filter(r => r !== give).map(r =>
-    `<option ${optionColors(r)} value="${r}" ${r === get ? 'selected' : ''} ${v.supply[r] ? '' : 'disabled'}>` +
-    `${r}${v.supply[r] ? '' : ' (empty)'}</option>`).join('');
+  const giveOptions = eligible
+    .map(
+      r =>
+        `<option ${optionColors(r)} value="${r}" ${r === give ? 'selected' : ''} ${v.hand[r] < rate ? 'disabled' : ''}>` +
+        `${r} (${v.hand[r]} held)</option>`,
+    )
+    .join('');
+  const getOptions = RESOURCES.filter(r => r !== give)
+    .map(
+      r =>
+        `<option ${optionColors(r)} value="${r}" ${r === get ? 'selected' : ''} ${v.supply[r] ? '' : 'disabled'}>` +
+        `${r}${v.supply[r] ? '' : ' (empty)'}</option>`,
+    )
+    .join('');
   const select = (said: string, chosen: Resource, key: 'supplyGive' | 'supplyGet', options: string) =>
     `<select class="resource-select" style="--c:${RESOURCE_COLOR[chosen]}" aria-label="${said} resource at ${rate}:1"` +
     ` data-draft="${key}" data-resource="${rate}">${options}</select>`;
@@ -260,7 +271,10 @@ function supplyTrades(v: GameView): string {
 // ----------------------------------------------------------------- the log ---
 
 function gameLog(v: GameView): string {
-  const lines = [...v.log].reverse().map(line => `<li>${esc(line)}</li>`).join('');
+  const lines = [...v.log]
+    .reverse()
+    .map(line => `<li>${esc(line)}</li>`)
+    .join('');
   return (
     `<details class="compact-details log-panel" data-panel="log" ${ui.expandedPanels.has('log') ? 'open' : ''}>` +
     `<summary>Game log</summary><ol class="log">${lines}</ol></details>`

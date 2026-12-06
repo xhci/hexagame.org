@@ -44,8 +44,9 @@ function costsPanel(): string {
   const heads = RESOURCES.map(r => `<th scope="col">${r}</th>`).join('');
   const cell = (cost: Partial<Hand>, r: Resource) =>
     cost[r] ? `<td><i style="background:${RESOURCE_COLOR[r]}" aria-hidden="true"></i>${cost[r]}</td>` : '<td></td>';
-  const rows = COSTS.map(([name, cost]) =>
-    `<tr><th scope="row">${name}</th>${RESOURCES.map(r => cell(cost, r)).join('')}</tr>`).join('');
+  const rows = COSTS.map(
+    ([name, cost]) => `<tr><th scope="row">${name}</th>${RESOURCES.map(r => cell(cost, r)).join('')}</tr>`,
+  ).join('');
   return (
     '<section class="costs-panel" aria-label="Building costs"><h2>Building costs</h2>' +
     `<table><thead><tr><td></td>${heads}</tr></thead><tbody>${rows}</tbody></table></section>`
@@ -53,8 +54,9 @@ function costsPanel(): string {
 }
 
 function pointsPanel(): string {
-  const rows = POINTS.map(([name, points]) =>
-    `<div><dt>${name}</dt><dd>${points} ${points === 1 ? 'point' : 'points'}</dd></div>`).join('');
+  const rows = POINTS.map(
+    ([name, points]) => `<div><dt>${name}</dt><dd>${points} ${points === 1 ? 'point' : 'points'}</dd></div>`,
+  ).join('');
   return (
     `<section class="points-panel" aria-label="Points"><h2>Points</h2><dl>${rows}</dl>` +
     `<p>First to ${WIN_POINTS} on their own turn wins.</p></section>`

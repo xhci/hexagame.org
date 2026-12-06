@@ -2,7 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addPlayer, emptyHand, newGame, viewFor } from '../shared/game.ts';
 import {
-  offerNeedsYou, offerNews, offerShortfalls, offersMoved, tradeAmountLimit, tradeProblem, tradeShortfall,
+  offerNeedsYou,
+  offerNews,
+  offerShortfalls,
+  offersMoved,
+  tradeAmountLimit,
+  tradeProblem,
+  tradeShortfall,
 } from '../web/src/trade.ts';
 
 function fixture() {
@@ -59,8 +65,13 @@ test('UI blocks trading outside the Action Phase and during unresolved effects',
   const { tradingOpen } = await import('../web/src/trade.ts');
   const s = fixture();
   const blocked = [
-    { phase: 'lobby' as const }, { phase: 'setup' as const }, { phase: 'over' as const },
-    { rolled: null }, { mustRaid: true }, { discards: [0, 1, 0] }, { freePaths: 1 },
+    { phase: 'lobby' as const },
+    { phase: 'setup' as const },
+    { phase: 'over' as const },
+    { rolled: null },
+    { mustRaid: true },
+    { discards: [0, 1, 0] },
+    { freePaths: 1 },
   ];
   for (const change of blocked) {
     const v = { ...viewFor(s, 0), ...change };
@@ -98,12 +109,24 @@ test('the page is told which offers wait for its player, what is new, and when b
   const none = views();
   s.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: 1 }];
   const posted = views();
-  assert.deepEqual(posted.map(v => offerNeedsYou(v, v.offers[0])), [false, true, true]);
-  assert.deepEqual(posted.map((v, i) => offerNews(none[i], v)), [true, true, true]);
-  assert.deepEqual(posted.map((v, i) => offersMoved(none[i], v)), [true, true, true]);
+  assert.deepEqual(
+    posted.map(v => offerNeedsYou(v, v.offers[0])),
+    [false, true, true],
+  );
+  assert.deepEqual(
+    posted.map((v, i) => offerNews(none[i], v)),
+    [true, true, true],
+  );
+  assert.deepEqual(
+    posted.map((v, i) => offersMoved(none[i], v)),
+    [true, true, true],
+  );
   s.offers[0].accepted = [2];
   const accepted = views();
-  assert.deepEqual(accepted.map(v => offerNeedsYou(v, v.offers[0])), [true, true, false]);
+  assert.deepEqual(
+    accepted.map(v => offerNeedsYou(v, v.offers[0])),
+    [true, true, false],
+  );
   assert.deepEqual(
     accepted.map((v, i) => offerNews(posted[i], v)),
     [true, false, false],
@@ -117,18 +140,25 @@ test('the page is told which offers wait for its player, what is new, and when b
   assert.equal(offersMoved(accepted[0], accepted[0]), false);
   // An offer to the active player waits for them alone.
   s.offers = [{ id: 2, from: 1, give: { timber: 1 }, want: { clay: 1 }, expiresAt: 1 }];
-  assert.deepEqual(views().map(v => offerNeedsYou(v, v.offers[0])), [true, false, false]);
-  assert.deepEqual(views().map(v => offerNews(none[v.you], v)), [true, true, false]);
+  assert.deepEqual(
+    views().map(v => offerNeedsYou(v, v.offers[0])),
+    [true, false, false],
+  );
+  assert.deepEqual(
+    views().map(v => offerNews(none[v.you], v)),
+    [true, true, false],
+  );
 });
 
 test('an offer’s red notes say who lacks the cards it needs, and move its buttons', () => {
   const s = fixture();
   s.turn = 0;
   const view = (i: number) => structuredClone(viewFor(s, i));
-  const notes = () => [0, 1, 2].map(i => {
-    const v = view(i);
-    return offerShortfalls(v, v.offers[0]);
-  });
+  const notes = () =>
+    [0, 1, 2].map(i => {
+      const v = view(i);
+      return offerShortfalls(v, v.offers[0]);
+    });
   const lack = 'You don’t have the cards this asks for.';
   const gone = 'You no longer have all you offered.';
   // A's offer: B holds no rock, and says nothing more once it has rejected.

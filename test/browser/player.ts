@@ -8,9 +8,24 @@
 // trade toward whichever of those is nearest.
 
 import {
-  type CardKind, type GameView, type Hand, type Offer, type Resource,
-  OUTPOST_COST, PATH_COST, PROGRESS_COST, RESOURCES, TOWN_COST, YIELD,
-  canBuildLink, canBuildOutpost, cornerOpen, hasPiece, hasResources, raidVictims, supplyRate,
+  type CardKind,
+  type GameView,
+  type Hand,
+  type Offer,
+  type Resource,
+  OUTPOST_COST,
+  PATH_COST,
+  PROGRESS_COST,
+  RESOURCES,
+  TOWN_COST,
+  YIELD,
+  canBuildLink,
+  canBuildOutpost,
+  cornerOpen,
+  hasPiece,
+  hasResources,
+  raidVictims,
+  supplyRate,
 } from '../../shared/game.ts';
 
 export type Step =
@@ -21,12 +36,12 @@ export type Step =
   | { do: 'offer'; give: Resource; want: Resource }
   | { do: 'buyCard' }
   | {
-    do: 'playCard';
-    card: number;
-    kind: Exclude<CardKind, 'achievement'>;
-    resource: Resource;
-    resources: [Resource, Resource];
-  }
+      do: 'playCard';
+      card: number;
+      kind: Exclude<CardKind, 'achievement'>;
+      resource: Resource;
+      resources: [Resource, Resource];
+    }
   | { do: 'end' };
 
 /** How many of the 36 rolls give a number. */
@@ -40,7 +55,8 @@ function worth(v: GameView, corner: number): number {
 
 /** The first of `items` with the highest score: the same view always gives the same choice. */
 function best<T>(items: T[], score: (item: T) => number): T | undefined {
-  let top: T | undefined, topScore = -Infinity;
+  let top: T | undefined,
+    topScore = -Infinity;
   for (const item of items) {
     const s = score(item);
     if (s > topScore) {
@@ -90,7 +106,10 @@ function pathToward(v: GameView, me: number, candidates: number[]): number | und
 
 /** Where to put the starting Outpost. */
 export function setupCorner(v: GameView): number {
-  return best(indices(v.corners.length).filter(i => cornerOpen(v, i)), i => worth(v, i))!;
+  return best(
+    indices(v.corners.length).filter(i => cornerOpen(v, i)),
+    i => worth(v, i),
+  )!;
 }
 
 /** Which edge beside the starting Outpost gets its Path. */
@@ -121,9 +140,7 @@ export function raid(v: GameView): { tile: number; victim?: number } {
   const tile = best(
     indices(v.tiles.length).filter(t => t !== v.raider),
     t =>
-      (mine(t) ? -1000 : 0) +
-      Math.max(0, ...robbable(t).map(p => 10 * v.players[p].points)) +
-      chances(v.tiles[t].die),
+      (mine(t) ? -1000 : 0) + Math.max(0, ...robbable(t).map(p => 10 * v.players[p].points)) + chances(v.tiles[t].die),
   )!;
   const victims = raidVictims(v, tile, me);
   return { tile, victim: best(victims, p => (v.players[p].cards > 0 ? 100 : 0) + v.players[p].points) };
@@ -134,7 +151,10 @@ export function accepts(v: GameView, offer: Offer): boolean {
   return hasResources(v.hand, offer.want);
 }
 
-interface Goal { cost: Partial<Hand>; missing: number }
+interface Goal {
+  cost: Partial<Hand>;
+  missing: number;
+}
 
 /**
  * What the player is saving for: the nearest of a Town, an Outpost, and a Path
@@ -197,9 +217,15 @@ export function nextStep(v: GameView, mayOffer: boolean): Step {
   if (v.deckCount && RESOURCES.every(r => !progress[r] || spare(r) >= progress[r])) return { do: 'buyCard' };
   if (saving?.missing) {
     const get = wanted.find(r => need(r) > 0 && v.supply[r] > 0);
-    const give = best(RESOURCES.filter(r => spare(r) >= supplyRate(v, me, r)), r => spare(r) - supplyRate(v, me, r));
+    const give = best(
+      RESOURCES.filter(r => spare(r) >= supplyRate(v, me, r)),
+      r => spare(r) - supplyRate(v, me, r),
+    );
     if (get && give) return { do: 'supply', rate: supplyRate(v, me, give), give, get };
-    const extra = best(RESOURCES.filter(r => spare(r) >= 1 && !need(r)), spare);
+    const extra = best(
+      RESOURCES.filter(r => spare(r) >= 1 && !need(r)),
+      spare,
+    );
     if (mayOffer && extra && wanted[0] && need(wanted[0])) return { do: 'offer', give: extra, want: wanted[0] };
   }
   return { do: 'end' };

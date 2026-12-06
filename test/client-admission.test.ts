@@ -5,8 +5,15 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { TRY_AGAIN_LATER, GAME_IDLE, JOIN_TIMEOUT, type LineStatus } from '../shared/admission.ts';
 import {
-  GAME_GONE, MAX_PLAYERS, REJOIN_GONE, RESOURCES,
-  addPlayer, applyAction, cornerOpen, newGame, viewFor,
+  GAME_GONE,
+  MAX_PLAYERS,
+  REJOIN_GONE,
+  RESOURCES,
+  addPlayer,
+  applyAction,
+  cornerOpen,
+  newGame,
+  viewFor,
 } from '../shared/game.ts';
 import { seededDice } from '../backend/dice.ts';
 import { diff } from '../shared/patch.ts';
@@ -27,7 +34,7 @@ const flush = () => new Promise<void>(resolve => setImmediate(resolve));
  * address; a create has none yet. Every page here is at `#g=game`.
  */
 const ticketFor = (kind: 'create' | 'join' | 'return') =>
-  (kind === 'create' ? '/queue?kind=create' : `/queue?kind=${kind}&game=game`);
+  kind === 'create' ? '/queue?kind=create' : `/queue?kind=${kind}&game=game`;
 
 function browser(
   kind: 'create' | 'join' | 'return' | 'rejoin' = 'create',
@@ -53,7 +60,9 @@ function browser(
   const narrow = {
     matches: false,
     changed: () => {},
-    addEventListener(_: string, listener: () => void) { narrow.changed = listener; },
+    addEventListener(_: string, listener: () => void) {
+      narrow.changed = listener;
+    },
   };
   const storage = new Map<string, string>(
     saved.browser ?? (kind === 'return' ? [['hexagame:token:game', 'secret']] : []),
@@ -67,7 +76,10 @@ function browser(
   const timers = new Map<number, { at: number; run: () => void }>();
   /** The page's clock stands still at the time it was loaded, until a test moves it on. */
   const loaded = Date.now();
-  let time = 0, nextTimer = 0, skipped = 0, reloads = 0;
+  let time = 0,
+    nextTimer = 0,
+    skipped = 0,
+    reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
   const app = {
@@ -113,9 +125,8 @@ function browser(
     activeElement: null,
     visibilityState: visible ? 'visible' : 'hidden',
     addEventListener: (name: string, listener: (event: any) => void) => documentListeners.set(name, listener),
-    querySelector: (selector: string) => (
-      release.page && selector === 'meta[name="hexagame-release"]' ? { content: release.page } : null
-    ),
+    querySelector: (selector: string) =>
+      release.page && selector === 'meta[name="hexagame-release"]' ? { content: release.page } : null,
   };
   const context = createContext({
     URLSearchParams,
@@ -129,7 +140,9 @@ function browser(
       hash,
       pathname: '/',
       origin: 'http://localhost',
-      reload: () => { reloads++; },
+      reload: () => {
+        reloads++;
+      },
     },
     history: { replaceState: (_: unknown, __: string, url: string) => urls.push(url) },
     localStorage: {
@@ -145,7 +158,11 @@ function browser(
       },
       removeItem: (key: string) => tabStorage.delete(key),
     },
-    FormData: class { get() { return 'Ada'; } },
+    FormData: class {
+      get() {
+        return 'Ada';
+      }
+    },
     matchMedia: () => narrow,
     WebSocket: Socket,
     setTimeout,
@@ -165,17 +182,13 @@ function browser(
       const status = asksStatus ? 200 : queueHttpStatus;
       if (status === 0) throw new TypeError('Load failed'); // Safari's wording for an unreachable server
       // As the server does: only the answer to taking a ticket says the release.
-      const taken = init?.method === 'POST' && release.server
-        ? { ...queueStatus, release: release.server }
-        : queueStatus;
+      const taken =
+        init?.method === 'POST' && release.server ? { ...queueStatus, release: release.server } : queueStatus;
       return {
         ok: status === 200,
         status,
-        json: async () => asksStatus
-          ? { creating: true, joining: true }
-          : status === 200
-            ? taken
-            : { error: 'Queue request refused.' },
+        json: async () =>
+          asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: 'Queue request refused.' },
       };
     },
   });
@@ -189,23 +202,37 @@ function browser(
     next[1].run();
   }
   return {
-    app, sockets, requests, bodies, storage, tabStorage, urls, opened,
+    app,
+    sockets,
+    requests,
+    bodies,
+    storage,
+    tabStorage,
+    urls,
+    opened,
     /** How many times the page has reloaded itself. */
-    get reloads() { return reloads; },
-    waitInLine() { queueStatus = { ticket: 'ticket', position: 1, checkAgainMs: 15_000 }; },
+    get reloads() {
+      return reloads;
+    },
+    waitInLine() {
+      queueStatus = { ticket: 'ticket', position: 1, checkAgainMs: 15_000 };
+    },
     /** Answers queue requests with this HTTP status, or fails them as unreachable with 0. */
-    failQueue(status: number) { queueHttpStatus = status; },
+    failQueue(status: number) {
+      queueHttpStatus = status;
+    },
     /** Clicks a spot on the board. */
     tap(kind: 'corner' | 'link' | 'tile', index: number) {
       listeners.get('click')!({
         target: {
-          closest: (selector: string) => selector.includes('[data-corner]')
-            ? { dataset: { [kind]: String(index) } }
-            : null,
+          closest: (selector: string) =>
+            selector.includes('[data-corner]') ? { dataset: { [kind]: String(index) } } : null,
         },
       });
     },
-    leavePage() { listeners.get('pagehide')!({ persisted: false }); },
+    leavePage() {
+      listeners.get('pagehide')!({ persisted: false });
+    },
     /** The tab goes out of view, as when another tab is chosen, or comes back into it. */
     look(to: 'away' | 'back') {
       document.visibilityState = to === 'away' ? 'hidden' : 'visible';
@@ -220,7 +247,9 @@ function browser(
     /** The time by the page's clock. */
     now: () => loaded + skipped,
     /** Moves the page's clock on, without running timers. */
-    later(ms: number) { skipped += ms; },
+    later(ms: number) {
+      skipped += ms;
+    },
     /** Runs the next timer and returns how long it waited. */
     async step(): Promise<number> {
       const started = time;
@@ -235,11 +264,14 @@ function browser(
     /** Clicks a `data-act` button and returns it, to be clicked again. */
     async click(
       act: string,
-      button: { dataset: Record<string, string>; disabled: boolean; textContent: string } =
-        { dataset: { act }, disabled: false, textContent: '' },
+      button: { dataset: Record<string, string>; disabled: boolean; textContent: string } = {
+        dataset: { act },
+        disabled: false,
+        textContent: '',
+      },
     ) {
       listeners.get('click')!({
-        target: { closest: (selector: string) => selector === 'button[data-act]' ? button : null },
+        target: { closest: (selector: string) => (selector === 'button[data-act]' ? button : null) },
       });
       await flush();
       return button;
@@ -250,7 +282,8 @@ function browser(
       await flush();
     },
     async retry(): Promise<number> {
-      const started = time, count = sockets.length;
+      const started = time,
+        count = sockets.length;
       for (let i = 0; i < 20 && sockets.length === count; i++) {
         nextTimerRuns();
         await flush();
@@ -547,7 +580,10 @@ test('a rejoin link from another browser returns through the line, then keeps th
 });
 
 /** The browser holds Ada's seat in the game. */
-const adaSeat: [string, string][] = [['hexagame:token:game', 'secret'], ['hexagame:name:game', 'Ada']];
+const adaSeat: [string, string][] = [
+  ['hexagame:token:game', 'secret'],
+  ['hexagame:name:game', 'Ada'],
+];
 
 test('a rejoin link where the browser holds another seat takes the linked seat, kept to this tab', async () => {
   const page = browser('return', '#g=game&r=code', { browser: adaSeat });
@@ -621,7 +657,11 @@ test('a tab=new address whose code the browser didn’t issue, or already spent,
 test('an expired game takes every seat the browser and the tab held in it', async () => {
   const page = browser('return', '#g=game', {
     browser: [...adaSeat, ['hexagame:newtabs:game', 'i']],
-    tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'bo'], ['hexagame:name:game', 'Bo']],
+    tab: [
+      ['hexagame:tab:game', '1'],
+      ['hexagame:token:game', 'bo'],
+      ['hexagame:name:game', 'Bo'],
+    ],
   });
   await flush();
   page.sockets[0].open();
@@ -636,7 +676,10 @@ test('an expired game takes every seat the browser and the tab held in it', asyn
 test('a tab for another player joins with a name and keeps its seat to itself', async () => {
   const page = browser('join', '#g=game&tab=new&n=i', {
     browser: [...adaSeat, ['hexagame:name', 'Ada Lovelace'], ['hexagame:newtabs:game', 'other i']],
-    tab: [['hexagame:token:game', 'inherited'], ['hexagame:name', 'Ada Lovelace']],
+    tab: [
+      ['hexagame:token:game', 'inherited'],
+      ['hexagame:name', 'Ada Lovelace'],
+    ],
   });
   assert.equal(page.tabStorage.has('hexagame:token:game'), false, 'a seat copied from the opener is dropped');
   assert.equal(page.tabStorage.get('hexagame:tab:game'), '1');
@@ -667,7 +710,10 @@ test('a tab for another player joins with a name and keeps its seat to itself', 
 test('a tab that holds its own seat returns to it, not to the browser’s', async () => {
   const page = browser('return', '#g=game', {
     browser: adaSeat,
-    tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'bo']],
+    tab: [
+      ['hexagame:tab:game', '1'],
+      ['hexagame:token:game', 'bo'],
+    ],
   });
   await flush();
   assert.deepEqual(JSON.parse(page.bodies[0]!), { gameId: 'game', token: 'bo' });
@@ -769,9 +815,10 @@ test('the lobby boxes the seats a game needs to start, and says how many bots wo
    * and the start button's words.
    */
   const parts = (html: string) => {
-    const [, label, needed, optional] = html.match(
-      /<div class="needed[^"]*"[^>]*><p class="needed-label"[^>]*>(.*?)<\/p><ul class="players">(.*?)<\/ul><\/div><ul class="players optional">(.*?)<\/ul>/s,
-    ) ?? assert.fail('no box of needed seats');
+    const [, label, needed, optional] =
+      html.match(
+        /<div class="needed[^"]*"[^>]*><p class="needed-label"[^>]*>(.*?)<\/p><ul class="players">(.*?)<\/ul><\/div><ul class="players optional">(.*?)<\/ul>/s,
+      ) ?? assert.fail('no box of needed seats');
     const count = (list: string) => list.match(/<li/g)?.length ?? 0;
     const open = (list: string) => list.match(/class="open-seat"/g)?.length ?? 0;
     return {
@@ -785,23 +832,39 @@ test('the lobby boxes the seats a game needs to start, and says how many bots wo
   };
 
   assert.deepEqual(parts(show()), {
-    ready: false, label: '3 needed to start', needed: [3, 2], optional: [1, 1, 1],
-    hint: 'Just you? Add 2 bots to start, or invite others.', start: 'Needs 2 more players to start',
+    ready: false,
+    label: '3 needed to start',
+    needed: [3, 2],
+    optional: [1, 1, 1],
+    hint: 'Just you? Add 2 bots to start, or invite others.',
+    start: 'Needs 2 more players to start',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: false, label: '3 needed to start', needed: [3, 1], optional: [1, 1, 1],
-    hint: 'Just you? Add a bot to start, or invite others.', start: 'Needs 1 more player to start',
+    ready: false,
+    label: '3 needed to start',
+    needed: [3, 1],
+    optional: [1, 1, 1],
+    hint: 'Just you? Add a bot to start, or invite others.',
+    start: 'Needs 1 more player to start',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: true, label: 'Ready to start', needed: [3, 0], optional: [1, 1, 1],
-    hint: 'One seat is still open, for a person or a bot.', start: 'Start game',
+    ready: true,
+    label: 'Ready to start',
+    needed: [3, 0],
+    optional: [1, 1, 1],
+    hint: 'One seat is still open, for a person or a bot.',
+    start: 'Start game',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: true, label: 'Ready to start', needed: [3, 0], optional: [1, 0, 0],
-    hint: 'Every seat is taken. A person can take a bot’s.', start: 'Start game',
+    ready: true,
+    label: 'Ready to start',
+    needed: [3, 0],
+    optional: [1, 0, 0],
+    hint: 'Every seat is taken. A person can take a bot’s.',
+    start: 'Start game',
   });
 
   // Two people still need a third; with three, bots aren't needed, and the line says why.
@@ -881,7 +944,9 @@ async function tablePage() {
       parts.set(selector, {
         scrollTop: 0,
         // Scrolling to a prompt or card moves the column it is in.
-        scrollIntoView: () => { part('.sidebars')!.scrollTop = 777; },
+        scrollIntoView: () => {
+          part('.sidebars')!.scrollTop = 777;
+        },
         focus() {},
         // A side column moves with .sidebars, which is the one that scrolls in a medium window.
         getBoundingClientRect: () => {
@@ -897,7 +962,7 @@ async function tablePage() {
     if (at < 0) return null;
     const column = part(at < html.indexOf('class="personal-sidebar"') ? '.public-sidebar' : '.personal-sidebar');
     return {
-      closest: (outer: string) => outer === 'aside' ? column : part(outer),
+      closest: (outer: string) => (outer === 'aside' ? column : part(outer)),
       getBoundingClientRect: () => {
         const top = column.getBoundingClientRect().top + 50 - column.scrollTop;
         return { top, bottom: top + 100 };
@@ -909,10 +974,12 @@ async function tablePage() {
   const socket = page.sockets[0];
   socket.open();
   page.joined(socket);
-  let seq = 0, last: ReturnType<typeof viewFor> | null = null;
+  let seq = 0,
+    last: ReturnType<typeof viewFor> | null = null;
   const seen = (state: ReturnType<typeof newGame>, you: number) => (last = structuredClone(viewFor(state, you)));
   return {
-    page, socket,
+    page,
+    socket,
     show: (state: ReturnType<typeof newGame>, you = 0) =>
       socket.receive({ type: 'state', seq: ++seq, state: seen(state, you) }),
     /**
@@ -923,7 +990,9 @@ async function tablePage() {
       const before = last;
       socket.receive({ type: 'update', seq: ++seq, event, changes: diff(before, seen(state, you)) ?? undefined });
     },
-    scroll: (selector: string, top: number) => { part(selector)!.scrollTop = top; },
+    scroll: (selector: string, top: number) => {
+      part(selector)!.scrollTop = top;
+    },
     top: (selector: string) => part(selector)!.scrollTop,
   };
 }
@@ -1024,17 +1093,18 @@ test('a player is shown their next setup step, and the others are left where the
 test('the reference cards are in the shared column, or above the log where there is no left column', async () => {
   const table = await tablePage();
   table.show(startedGame('game'));
-  const order = () => [
-    'class="personal-sidebar"',
-    'aria-label="Shared supply"',
-    'aria-label="Building costs"',
-    'aria-label="Points"',
-    'class="compact-details log-panel"',
-  ].map(mark => {
-    const html = table.page.app.innerHTML;
-    assert.equal(html.split(mark).length, 2, `${mark} is on the page once`);
-    return html.indexOf(mark);
-  });
+  const order = () =>
+    [
+      'class="personal-sidebar"',
+      'aria-label="Shared supply"',
+      'aria-label="Building costs"',
+      'aria-label="Points"',
+      'class="compact-details log-panel"',
+    ].map(mark => {
+      const html = table.page.app.innerHTML;
+      assert.equal(html.split(mark).length, 2, `${mark} is on the page once`);
+      return html.indexOf(mark);
+    });
   const sorted = (places: number[]) => places.every((at, i) => i === 0 || places[i - 1] < at);
   const [personal, ...cards] = order();
   assert.ok(sorted([...cards.slice(0, 3), personal]), 'in a wide window, the shared column has them');
@@ -1053,9 +1123,10 @@ test('a double-click that places a setup piece does not pick it up again', async
   const game = startedGame('game');
   const first = viewFor(game, 0).active!;
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent
-    .map((m: { action: string }) => m.action)
-    .filter((a: string) => ['place', 'link', 'pickup'].includes(a));
+  const sent = () =>
+    table.page.sockets[0].sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['place', 'link', 'pickup'].includes(a));
   table.show(game, first);
   const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
   const link = game.links.findIndex(l => l.a === corner || l.b === corner);
@@ -1088,8 +1159,10 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   // Built on an earlier turn.
   Object.assign(game, { builds: [], beforeBuilds: null });
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent
-    .filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   const link = game.links.findIndex(l => l.owner === null && (l.a === outpost || l.b === outpost));
   table.page.tap('link', link);
@@ -1134,8 +1207,10 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   const outpost = buildOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent
-    .filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', outpost);
   assert.match(html(), /class="selection-panel"/, 'an Outpost built this turn, with the cards for a Town');
@@ -1180,8 +1255,10 @@ test('in play, a double-click that picks a piece up does not put it back', async
   const link = game.links.findIndex(l => l.owner === null && (l.a === outpost || l.b === outpost));
   applyAction(game, 0, { action: 'link', link }, () => 0.5);
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent
-    .filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
 
   table.page.tap('link', link);
@@ -1210,7 +1287,10 @@ test('in play, a double-click that picks a piece up does not put it back', async
   table.page.tap('corner', outpost);
   assert.deepEqual(
     sent().slice(-2),
-    [{ action: 'upgrade', corner: outpost }, { action: 'pickup', corner: outpost }],
+    [
+      { action: 'upgrade', corner: outpost },
+      { action: 'pickup', corner: outpost },
+    ],
     'the Town stays turned back',
   );
 });
@@ -1222,8 +1302,10 @@ test('in play, a double-click that builds an Outpost does not open its panel, th
   const corner = roomForOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent
-    .filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', corner);
   applyAction(game, 0, { action: 'build', corner }, () => 0.5);
@@ -1244,8 +1326,10 @@ test('in play, a second click waits for the answer to the first, not for whateve
   const corner = roomForOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent
-    .filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', corner);
   // Bo's offer reaches the server just before the Outpost does.
@@ -1273,27 +1357,28 @@ test('the turn panel says whose turn it is, then the step', async () => {
       change,
     );
     table.show(game);
-    const [, title, step] =
-      /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(table.page.app.innerHTML)!;
+    const [, title, step] = /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(
+      table.page.app.innerHTML,
+    )!;
     return [title.replace(/<[^>]+>/g, ''), step];
   };
   assert.deepEqual(lines({}), ['Your turn', 'Roll dice']);
   assert.deepEqual(lines({ rolled: [2, 3] }), ['Your turn', 'Action phase']);
   assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true }), ['Your turn', 'Move the Raider']);
   assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), ['Your turn', 'Discard 3 cards']);
-  assert.deepEqual(
-    lines({ rolled: [3, 4], mustRaid: true, discards: [0, 2, 0] }),
-    ['Your turn', 'Waiting for discards'],
-  );
+  assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true, discards: [0, 2, 0] }), [
+    'Your turn',
+    'Waiting for discards',
+  ]);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 2 }), ['Your turn', 'Place 2 free Paths']);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 1 }), ['Your turn', 'Place 1 free Path']);
   assert.deepEqual(lines({ turn: 1 }), ['Bo’s turn', 'About to roll']);
   assert.deepEqual(lines({ turn: 1, rolled: [2, 3] }), ['Bo’s turn', 'Action phase']);
   assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true }), ['Bo’s turn', 'Moving the Raider']);
-  assert.deepEqual(
-    lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }),
-    ['Bo’s turn', 'Discard 3 cards'],
-  );
+  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), [
+    'Bo’s turn',
+    'Discard 3 cards',
+  ]);
   assert.deepEqual(lines({ turn: 1, rolled: [2, 3], freePaths: 2 }), ['Bo’s turn', 'Placing free Paths']);
 });
 
@@ -1373,8 +1458,10 @@ test('only a spot a click acts on takes the click, and shows a hand', async () =
   const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
   game.corners[corner].owner = 0;
   const html = () => table.page.app.innerHTML;
-  const clickable = () => [...html().matchAll(/class="([^"]*\bclickable\b[^"]*)" data-(tile|corner|link)="(\d+)"/g)]
-    .map(([, , kind, index]) => `${kind} ${index}`);
+  const clickable = () =>
+    [...html().matchAll(/class="([^"]*\bclickable\b[^"]*)" data-(tile|corner|link)="(\d+)"/g)].map(
+      ([, , kind, index]) => `${kind} ${index}`,
+    );
   const tapped = (kind: 'corner' | 'link' | 'tile', index: number) => {
     table.page.tap(kind, index);
     return /class="[^"]*\bselected\b[^"]*" data-/.test(html());
@@ -1470,9 +1557,8 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
     disabled: false,
     textContent: '',
   });
-  const sent = () => socket.sent
-    .filter((m: { action: string }) => m.action === 'reject')
-    .map((m: { offer: number }) => m.offer);
+  const sent = () =>
+    socket.sent.filter((m: { action: string }) => m.action === 'reject').map((m: { offer: number }) => m.offer);
   show(1);
   assert.match(page.app.innerHTML, /data-act="reject"/);
   await page.click('reject', reject(first));
@@ -1506,14 +1592,16 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   game.players[0].hand.clay = 1;
   game.players[1].hand.timber = 1;
   const show = (n: number, seat: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, seat) });
-  const press = (act: string, data: Record<string, string> = {}) => page.click(act, {
-    dataset: { act, offer: String(game.offers[0].id), ...data },
-    disabled: false,
-    textContent: '',
-  });
-  const sent = () => socket.sent
-    .map((m: { action: string }) => m.action)
-    .filter((a: string) => ['accept', 'reject', 'trade', 'cancelOffer'].includes(a));
+  const press = (act: string, data: Record<string, string> = {}) =>
+    page.click(act, {
+      dataset: { act, offer: String(game.offers[0].id), ...data },
+      disabled: false,
+      textContent: '',
+    });
+  const sent = () =>
+    socket.sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['accept', 'reject', 'trade', 'cancelOffer'].includes(a));
   show(1, 1);
   applyAction(game, 0, { action: 'offer', give: { clay: 1 }, want: { timber: 1 } }, Math.random);
   show(2, 1);
@@ -1536,10 +1624,11 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   assert.match(page.app.innerHTML, /Waiting…/);
   assert.match(page.app.innerHTML, /Reject all/);
   await press('trade', { player: '1' });
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(socket.sent.at(-1))),
-    { action: 'trade', offer: game.offers[0].id, player: 1 },
-  );
+  assert.deepEqual(JSON.parse(JSON.stringify(socket.sent.at(-1))), {
+    action: 'trade',
+    offer: game.offers[0].id,
+    player: 1,
+  });
 });
 
 test('a spent rejoin link ends with the server’s message, from the line or from the game', async () => {
@@ -1619,7 +1708,10 @@ for (const kind of ['create', 'join'] as const) {
       { page: 'bbb222', server: 'bbb222' },
     );
     await flush();
-    assert.deepEqual(again.requests.filter(url => url.startsWith('/queue')), []);
+    assert.deepEqual(
+      again.requests.filter(url => url.startsWith('/queue')),
+      [],
+    );
   });
 }
 
@@ -1673,8 +1765,9 @@ test("a server that names the page's own release, or none, leaves the page alone
 });
 
 test('a create or join left over from a reload is dropped when it is old, or for another game', async () => {
-  const stash = (intent: object, at = Date.now()): [string, string][] =>
-    [['hexagame:resume', JSON.stringify({ at, intent })]];
+  const stash = (intent: object, at = Date.now()): [string, string][] => [
+    ['hexagame:resume', JSON.stringify({ at, intent })],
+  ];
   const create = { kind: 'create', message: { action: 'create', name: 'Ada' } };
   const cases: ['create' | 'join', [string, string][]][] = [
     ['create', stash(create, Date.now() - 5 * 60_000)],
@@ -1686,7 +1779,11 @@ test('a create or join left over from a reload is dropped when it is old, or for
   for (const [kind, tab] of cases) {
     const page = browser(kind, undefined, { tab });
     await flush();
-    assert.deepEqual(page.requests.filter(url => url.startsWith('/queue')), [], JSON.stringify(tab));
+    assert.deepEqual(
+      page.requests.filter(url => url.startsWith('/queue')),
+      [],
+      JSON.stringify(tab),
+    );
     assert.equal(page.sockets.length, 0);
     assert.equal(page.tabStorage.has('hexagame:resume'), false, 'and is not kept');
     assert.match(page.app.innerHTML, kind === 'create' ? /Create game/ : /Join game/);
@@ -1698,12 +1795,18 @@ test('a create or join left over from a reload is dropped when it is old, or for
 test('a join, a return and a rejoin name their game in the address, and a create names none', async () => {
   const create = browser('create');
   await create.submit();
-  assert.deepEqual(create.requests.filter(url => url.startsWith('/queue')), ['/queue?kind=create']);
+  assert.deepEqual(
+    create.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=create'],
+  );
   assert.equal(create.bodies[create.requests.indexOf('/queue?kind=create')], undefined);
 
   const join = browser('join', '#g=k7m2p9xwtz');
   await join.submit();
-  assert.deepEqual(join.requests.filter(url => url.startsWith('/queue')), ['/queue?kind=join&game=k7m2p9xwtz']);
+  assert.deepEqual(
+    join.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=join&game=k7m2p9xwtz'],
+  );
 
   const back = browser('return', '#g=k7m2p9xwtz', { browser: [['hexagame:token:k7m2p9xwtz', 'secret']] });
   await flush();
@@ -1846,7 +1949,14 @@ async function bosTab() {
 /** What the cover must never show: the hand, the cards, the board, the log or the trade forms. */
 function assertNothingPrivate(html: string): void {
   for (const part of [
-    /Your resources/, /Progress Cards/, /class="board"/, /Game log/, /Player trades/, /Supply trades/, /rock/, /held/,
+    /Your resources/,
+    /Progress Cards/,
+    /class="board"/,
+    /Game log/,
+    /Player trades/,
+    /Supply trades/,
+    /rock/,
+    /held/,
   ]) {
     assert.doesNotMatch(html, part);
   }
@@ -2003,7 +2113,13 @@ test('a shared tab that loads, out of view or in view, is covered, and keeps the
     const page = browser(
       'return',
       '#g=game',
-      { browser: adaSeat, tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'tokenBo']] },
+      {
+        browser: adaSeat,
+        tab: [
+          ['hexagame:tab:game', '1'],
+          ['hexagame:token:game', 'tokenBo'],
+        ],
+      },
       {},
       visible,
     );
@@ -2107,7 +2223,8 @@ test('an update that changes nothing on the cover leaves it on the page, offer b
   game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 30_000 }];
   show(game);
   page.look('away');
-  let html = page.app.innerHTML, draws = 0;
+  let html = page.app.innerHTML,
+    draws = 0;
   Object.defineProperty(page.app, 'innerHTML', {
     get: () => html,
     set: (next: string) => {

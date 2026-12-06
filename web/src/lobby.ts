@@ -43,8 +43,7 @@ function seat(v: GameView, i: number): string {
  * they are all taken; the others are marked optional.
  */
 function seats(v: GameView): string {
-  const rows = (from: number, to: number) =>
-    Array.from({ length: to - from }, (_, k) => seat(v, from + k)).join('');
+  const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, k) => seat(v, from + k)).join('');
   const ready = v.players.length >= MIN_PLAYERS;
   const label = ready ? `${CHECK}Ready to start` : `${MIN_PLAYERS} needed to start`;
   return (
@@ -65,11 +64,15 @@ function addBot(v: GameView): string {
   const open = MAX_PLAYERS - v.players.length;
   const people = peopleIn(v);
   const who = people === 1 ? 'Just you? ' : people === 2 ? 'Two of you? ' : '';
-  const note = people >= BOT_PEOPLE_LIMIT ? `Bots fill in when fewer than ${BOT_PEOPLE_LIMIT} people are playing.`
-    // Full with fewer than BOT_PEOPLE_LIMIT people means bots hold seats, and a person who comes takes one.
-    : open <= 0 ? 'Every seat is taken. A person can take a bot’s.'
-    : missing > 0 ? `${who}Add ${missing === 1 ? 'a bot' : `${missing} bots`} to start, or invite others.`
-    : `${open === 1 ? 'One seat is' : `${open} seats are`} still open, for a person or a bot.`;
+  const note =
+    people >= BOT_PEOPLE_LIMIT
+      ? `Bots fill in when fewer than ${BOT_PEOPLE_LIMIT} people are playing.`
+      : // Full with fewer than BOT_PEOPLE_LIMIT people means bots hold seats, and a person who comes takes one.
+        open <= 0
+        ? 'Every seat is taken. A person can take a bot’s.'
+        : missing > 0
+          ? `${who}Add ${missing === 1 ? 'a bot' : `${missing} bots`} to start, or invite others.`
+          : `${open === 1 ? 'One seat is' : `${open} seats are`} still open, for a person or a bot.`;
   const act = botProblem(v) ? 'disabled' : 'data-act="addBot"';
   return `<div class="add-bot"><p class="hint">${note}</p><button class="secondary" ${act}>+ Add a bot</button></div>`;
 }

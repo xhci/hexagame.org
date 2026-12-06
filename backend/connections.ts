@@ -92,7 +92,7 @@ export function upgradeHandler(wss: WebSocketServer, path: string, redeem: (requ
     if (pathname !== path) return refuse(socket, 400, 'Bad Request');
     // A plain refusal, not a close code: another site's page is owed no explanation.
     if (!sameOrigin(request)) return refuse(socket, 403, 'Forbidden');
-    wss.handleUpgrade(request, socket, head, (ws) => {
+    wss.handleUpgrade(request, socket, head, ws => {
       // Only once the handshake has succeeded: a ticket spent on one that
       // fails would lose its holder their place in line.
       if (!redeem(request)) return turnAway(ws, TRY_AGAIN_LATER, 'Admission ticket required');
@@ -142,10 +142,12 @@ export function addressKey(address: string): string {
   const [head, tail] = bare.split('::');
   const front = head ? head.split(':') : [];
   const back = tail === undefined ? [] : tail ? tail.split(':') : [];
-  const groups = tail === undefined
-    ? front
-    : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
-  return `${groups.slice(0, 3).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/48`;
+  const groups =
+    tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return `${groups
+    .slice(0, 3)
+    .map(g => (parseInt(g, 16) || 0).toString(16))
+    .join(':')}::/48`;
 }
 
 /** How many admitted connections each client address has. */

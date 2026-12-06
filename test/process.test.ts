@@ -4,8 +4,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  databasePathFor, elsewhere, isTicket, markOf, MAX_PROCESSES, ONE_PROCESS, portFor, PROCESS_MARKS,
-  processOfGame, readProcesses, takesNewGames,
+  databasePathFor,
+  elsewhere,
+  isTicket,
+  markOf,
+  MAX_PROCESSES,
+  ONE_PROCESS,
+  portFor,
+  PROCESS_MARKS,
+  processOfGame,
+  readProcesses,
+  takesNewGames,
 } from '../backend/process.ts';
 import { AdmissionQueue } from '../backend/queue.ts';
 
@@ -70,7 +79,14 @@ test('a game ID says which process made it', () => {
   assert.equal(processOfGame('bbbbbbbbbb'), 0, 'its first character is not a mark');
   // Not an ID this server writes: no process made it.
   for (const junk of [
-    '', 'game', 'Ak7m2p9xwtz', 'ak7m2p9xwt1', 'ak7m2p9xwtl', 'ak7m2p9xwtzz', 'ak7m2p9xwt ', 'a/7m2p9xwtz',
+    '',
+    'game',
+    'Ak7m2p9xwtz',
+    'ak7m2p9xwt1',
+    'ak7m2p9xwtl',
+    'ak7m2p9xwtzz',
+    'ak7m2p9xwt ',
+    'a/7m2p9xwtz',
   ]) {
     assert.equal(processOfGame(junk), null, JSON.stringify(junk));
   }
@@ -106,13 +122,14 @@ test('a ticket is a mark and 32 hex digits, and the line gives them out with its
     assert.equal(isTicket(not), false, not);
   }
 
-  const line = (mark?: string) => new AdmissionQueue({
-    limit: () => 10,
-    connections: () => 0,
-    connectionsFrom: () => 0,
-    maxPerAddress: 50,
-    mark,
-  });
+  const line = (mark?: string) =>
+    new AdmissionQueue({
+      limit: () => 10,
+      connections: () => 0,
+      connectionsFrom: () => 0,
+      maxPerAddress: 50,
+      mark,
+    });
   const taken = (queue: AdmissionQueue) => (queue.enter('create', '192.0.2.1') as { ticket: string }).ticket;
   assert.match(taken(line()), /^a[0-9a-f]{32}$/);
   const third = line('c');

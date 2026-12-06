@@ -7,7 +7,7 @@ import { FALLBACK_SEED, sampleState, sampleView } from '../web/src/sample-board.
  * Seeds the test tries: a spread of them, the same on every run, as the page picks any;
  * and the one it falls back on.
  */
-const SEEDS = [...Array.from({ length: 300 }, (_, i) => (Math.imul(i + 1, 2654435761) >>> 0)), FALLBACK_SEED];
+const SEEDS = [...Array.from({ length: 300 }, (_, i) => Math.imul(i + 1, 2654435761) >>> 0), FALLBACK_SEED];
 
 test('the landing page’s board is a position a game could reach, whatever the seed', () => {
   for (const seed of SEEDS) {
@@ -42,7 +42,10 @@ function checkPosition(seed: number) {
     for (let grew = true; grew;) {
       grew = false;
       for (const l of mine) {
-        for (const [from, to] of [[l.a, l.b], [l.b, l.a]]) {
+        for (const [from, to] of [
+          [l.a, l.b],
+          [l.b, l.a],
+        ]) {
           if (reached.has(from) && !reached.has(to) && [null, p].includes(s.corners[from].owner)) {
             reached.add(to);
             grew = true;
@@ -54,7 +57,10 @@ function checkPosition(seed: number) {
       assert.ok(reached.has(l.a) && reached.has(l.b), `a Path of player ${p} between corners ${l.a} and ${l.b}`);
     }
   }
-  assert.ok(s.corners.some(c => c.town), 'a Town is on the board');
+  assert.ok(
+    s.corners.some(c => c.town),
+    'a Town is on the board',
+  );
   assert.ok(s.raider !== null && s.tiles[s.raider].die !== null, 'the Raider has left the Barren Land');
   // Random numbers: the usual 18, no 6 or 8 beside another.
   assert.equal(s.numbers, 'random');

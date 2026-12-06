@@ -40,29 +40,14 @@ import { releaseAction } from '../../shared/release.ts';
 import logo from '../favicon.svg' with { type: 'text' };
 import { boardSvg } from './board-svg.ts';
 import { type ConnectionIntent, ConnectionClient } from './connection.ts';
-import {
-  expiredCard,
-  fatalCard,
-  idleCard,
-  invitePage,
-  landingPage,
-  movedAwayCard,
-  rejoiningCard,
-} from './front.ts';
+import { expiredCard, fatalCard, idleCard, invitePage, landingPage, movedAwayCard, rejoiningCard } from './front.ts';
 import { esc } from './html.ts';
 import { inviteLink, rejoinLink } from './links.ts';
 import { lobbyCard } from './lobby.ts';
 import { asksFirst, canTakeBack, clickable, moveFor } from './moves.ts';
 import { playersPanel } from './players-panel.ts';
 import { discoveryBundle, discoveryValid, progressPanel } from './progress-cards.ts';
-import {
-  discardLimit,
-  discardProgress,
-  discardPrompt,
-  raiderPrompt,
-  setupPrompt,
-  tradePrompt,
-} from './prompts.ts';
+import { discardLimit, discardProgress, discardPrompt, raiderPrompt, setupPrompt, tradePrompt } from './prompts.ts';
 import { QueueRequestError } from './queue.ts';
 import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { referenceCards } from './reference-cards.ts';
@@ -204,7 +189,7 @@ function trackResourceGains(previous: GameView | null, next: GameView): void {
 function checkLostMoves(next: GameView): void {
   const { view, lostMoves } = ui;
   const moves = next.moves ?? 0;
-  const seen = Math.max(Number(load(movesKey(next.id))) || 0, view?.id === next.id ? view.moves ?? 0 : 0);
+  const seen = Math.max(Number(load(movesKey(next.id))) || 0, view?.id === next.id ? (view.moves ?? 0) : 0);
   if (moves < seen) {
     const lost = seen - moves;
     ui.lostMoves = {
@@ -245,15 +230,15 @@ function receive(next: GameView, answer: boolean): void {
   const previousProgress = previous && previous.id === next.id ? previous.progressCards.length : null;
   const warning = resourceWarning(previous, next);
   const step = setupStep(next);
-  ui.news = warning ? '.resource-loss'
-    : step && step !== setupStep(previous) ? '.setup-prompt'
-    : offerNews(previous, next) ? '.trade-prompt'
-    : '';
+  ui.news = warning
+    ? '.resource-loss'
+    : step && step !== setupStep(previous)
+      ? '.setup-prompt'
+      : offerNews(previous, next)
+        ? '.trade-prompt'
+        : '';
   const turnMoved =
-    !previous ||
-    previous.id !== next.id ||
-    previous.you !== next.you ||
-    previous.active !== next.active;
+    !previous || previous.id !== next.id || previous.you !== next.you || previous.active !== next.active;
   if (warning) ui.theftMessage = warning;
   else if (turnMoved) ui.theftMessage = '';
   trackResourceGains(previous, next);
@@ -469,7 +454,7 @@ const connection = new ConnectionClient({
   },
   release: reloadForRelease,
   failed: attemptFailed,
-  idle: (intent) => {
+  idle: intent => {
     ui.idleReturn = intent;
     ui.notice = '';
   },
@@ -477,7 +462,7 @@ const connection = new ConnectionClient({
 });
 
 // A page in the back-forward cache may return, so it keeps its attempt.
-window.addEventListener('pagehide', (event) => {
+window.addEventListener('pagehide', event => {
   if (!event.persisted) connection.stop(true);
 });
 
@@ -655,7 +640,7 @@ document.addEventListener('visibilitychange', () => {
  * that back once the table is rebuilt.
  */
 function keepScroll(): () => void {
-  const kept = SCROLLERS.flatMap((selector) => {
+  const kept = SCROLLERS.flatMap(selector => {
     const part = app.querySelector<HTMLElement>(selector);
     return part?.scrollTop ? [{ selector, top: part.scrollTop }] : [];
   });
@@ -699,10 +684,13 @@ const withoutTimers = (html: string) => html.replace(/<span class="offer-timer"[
 function connectionStatus(): string {
   if (!connection.busy) return '';
   const position = connection.line?.position;
-  const text = position ? `in line: #${position}`
-    : connection.refusal === 'full' ? 'server full, retrying…'
-    : connection.refusal ? 'too many connections, retrying…'
-    : 'connecting…';
+  const text = position
+    ? `in line: #${position}`
+    : connection.refusal === 'full'
+      ? 'server full, retrying…'
+      : connection.refusal
+        ? 'too many connections, retrying…'
+        : 'connecting…';
   return `<span class="conn">${text}</span>`;
 }
 
@@ -768,7 +756,7 @@ function render(): void {
   const table = gameOpen ? `${view.id}/${view.you}` : '';
   if (table !== ui.tableShown) ui.coveredScroll = null;
   // Out from under the cover, the table is scrolled as it was when the cover went on.
-  const restoreScroll = table && table === ui.tableShown && !coverOn ? ui.coveredScroll ?? keepScroll() : null;
+  const restoreScroll = table && table === ui.tableShown && !coverOn ? (ui.coveredScroll ?? keepScroll()) : null;
   if (!coverOn) ui.coveredScroll = null;
   ui.tableShown = table;
   app.classList.toggle('game-open', gameOpen);
@@ -881,36 +869,41 @@ function selectLink(input: HTMLInputElement | null): void {
   input?.select();
 }
 
-app.addEventListener('toggle', (event) => {
-  const details = event.target as HTMLDetailsElement;
-  if (!details.isConnected) return;
-  const cardKind = details.dataset.cardToggle;
-  if (cardKind) {
-    if (details.open) ui.collapsedCards.delete(cardKind);
-    else ui.collapsedCards.add(cardKind);
-    save(collapsedCardsKey, [...ui.collapsedCards].join(','));
-    return;
-  }
-  const panel = details.dataset.panel;
-  if (!panel) return;
-  if (details.open) ui.expandedPanels.add(panel);
-  else ui.expandedPanels.delete(panel);
-}, true);
+app.addEventListener(
+  'toggle',
+  event => {
+    const details = event.target as HTMLDetailsElement;
+    if (!details.isConnected) return;
+    const cardKind = details.dataset.cardToggle;
+    if (cardKind) {
+      if (details.open) ui.collapsedCards.delete(cardKind);
+      else ui.collapsedCards.add(cardKind);
+      save(collapsedCardsKey, [...ui.collapsedCards].join(','));
+      return;
+    }
+    const panel = details.dataset.panel;
+    if (!panel) return;
+    if (details.open) ui.expandedPanels.add(panel);
+    else ui.expandedPanels.delete(panel);
+  },
+  true,
+);
 
-app.addEventListener('submit', (event) => {
+app.addEventListener('submit', event => {
   event.preventDefault();
   const form = event.target as HTMLFormElement;
   const name = (new FormData(form).get('name') as string).trim();
   save(formNameKey, name, seatStore());
   if (connection.phase !== 'idle') return;
-  const intent: ConnectionIntent = form.dataset.form === 'join'
-    ? { kind: 'join', message: { action: 'join', gameId: ui.gameId, name } }
-    : { kind: 'create', message: { action: 'create', name } };
+  const intent: ConnectionIntent =
+    form.dataset.form === 'join'
+      ? { kind: 'join', message: { action: 'join', gameId: ui.gameId, name } }
+      : { kind: 'create', message: { action: 'create', name } };
   ui.notice = '';
   connection.start(intent);
 });
 
-app.addEventListener('input', (event) => {
+app.addEventListener('input', event => {
   const input = event.target as HTMLInputElement | HTMLSelectElement;
   const key = input.dataset.draft;
   const { view } = ui;
@@ -918,9 +911,10 @@ app.addEventListener('input', (event) => {
     const resource = input.dataset.resource as Resource;
     let limit = 99;
     if (view) {
-      limit = key === 'discard'
-        ? discardLimit(view, resource)
-        : tradeAmountLimit(view, key, resource, draft.give, draft.want);
+      limit =
+        key === 'discard'
+          ? discardLimit(view, resource)
+          : tradeAmountLimit(view, key, resource, draft.give, draft.want);
     }
     draft[key][resource] = Math.max(0, Math.min(limit, Math.floor(Number(input.value)) || 0));
     if (key !== 'discard' || view) render();
@@ -951,10 +945,7 @@ function clickSpot(spot: Spot): void {
     return;
   }
   const movingRaider =
-    view.phase === 'play' &&
-    view.active === view.you &&
-    view.mustRaid &&
-    !view.discards.some(Boolean);
+    view.phase === 'play' && view.active === view.you && view.mustRaid && !view.discards.some(Boolean);
   if (movingRaider && kind === 'tile') {
     if (ui.pendingRaid || index === view.raider) return;
     ui.raidDestination = index;
@@ -1060,7 +1051,7 @@ function press(button: HTMLButtonElement): void {
     case 'removeBot':
       // A double-click must not add a second bot, or remove the bot that moves
       // up into this seat. The next render brings the buttons back.
-      app.querySelectorAll<HTMLButtonElement>('[data-act="addBot"], [data-act="removeBot"]').forEach((b) => {
+      app.querySelectorAll<HTMLButtonElement>('[data-act="addBot"], [data-act="removeBot"]').forEach(b => {
         b.disabled = true;
       });
       say(act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player: Number(button.dataset.player) });
@@ -1079,7 +1070,7 @@ function press(button: HTMLButtonElement): void {
       say({ action: act });
       // Nor may the numbers change once the start is sent: the server would
       // refuse it after the start.
-      app.querySelectorAll<HTMLButtonElement>('[data-act="numbers"]').forEach((choice) => {
+      app.querySelectorAll<HTMLButtonElement>('[data-act="numbers"]').forEach(choice => {
         choice.disabled = true;
       });
       return;
@@ -1226,7 +1217,7 @@ function press(button: HTMLButtonElement): void {
   }
 }
 
-app.addEventListener('click', (event) => {
+app.addEventListener('click', event => {
   const target = event.target as Element;
   if (target.closest('[data-reload]')) return location.reload();
   // Corners and edges sit on top of tiles, so the most specific element wins.

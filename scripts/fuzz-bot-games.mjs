@@ -146,17 +146,19 @@ function shown(path) {
 
 /** The first line of the output that says what failed, or else the signal the run died by. */
 function firstError(output, signal) {
-  const lines = output.split('\n').map((line) => line.trim());
-  const failing = lines.findIndex((line) => line.startsWith('✖ failing tests'));
+  const lines = output.split('\n').map(line => line.trim());
+  const failing = lines.findIndex(line => line.startsWith('✖ failing tests'));
   const from = failing >= 0 ? lines.slice(failing) : lines;
-  return from.find((line) => /Error|refused|Expected|assert/i.test(line)) ??
-    from.find((line) => line.startsWith('✖')) ??
-    (signal ? `died by ${signal}` : 'no message');
+  return (
+    from.find(line => /Error|refused|Expected|assert/i.test(line)) ??
+    from.find(line => line.startsWith('✖')) ??
+    (signal ? `died by ${signal}` : 'no message')
+  );
 }
 
 /** Plays the test once with this seed, and settles when it is done. */
 function play(seed) {
-  return new Promise((done) => {
+  return new Promise(done => {
     const child = spawn(process.execPath, ['--test', '--test-name-pattern', TEST_NAME, TEST_FILE], {
       cwd: root,
       env: { ...process.env, BOT_GAMES_SEED: String(seed), BOT_GAMES_NUMBERS: options.numbers },
@@ -169,8 +171,12 @@ function play(seed) {
     });
     running.add(child);
     let output = '';
-    child.stdout.on('data', (chunk) => { output += chunk; });
-    child.stderr.on('data', (chunk) => { output += chunk; });
+    child.stdout.on('data', chunk => {
+      output += chunk;
+    });
+    child.stderr.on('data', chunk => {
+      output += chunk;
+    });
     let hung = false;
     const timer = setTimeout(() => {
       hung = true;

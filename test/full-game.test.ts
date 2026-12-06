@@ -2,8 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seededDice } from '../backend/dice.ts';
 import {
-  type Action, type GameState, type NumberLayout,
-  WIN_POINTS, addPlayer, applyAction, newGame, points, viewFor,
+  type Action,
+  type GameState,
+  type NumberLayout,
+  WIN_POINTS,
+  addPlayer,
+  applyAction,
+  newGame,
+  points,
+  viewFor,
 } from '../shared/game.ts';
 import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './browser/game.ts';
 
@@ -28,21 +35,24 @@ function rulesTable(seed: number, numbers: NumberLayout = 'standard'): { table: 
     roll: player => act(player, { action: 'roll' }),
     endTurn: player => act(player, { action: 'end' }),
     discard: (player, resources) => act(player, { action: 'discard', resources }),
-    moveRaider: (player, tile, victim) => act(player, {
-      action: 'raider',
-      tile,
-      ...(victim === undefined ? {} : { victim }),
-    }),
-    build: (player, step) => act(
-      player,
-      step.do === 'path'
-        ? { action: 'link', link: step.link }
-        : { action: step.do === 'outpost' ? 'build' : 'upgrade', corner: step.corner },
-    ),
-    pickUp: (player, step) => act(
-      player,
-      step.do === 'path' ? { action: 'pickup', link: step.link } : { action: 'pickup', corner: step.corner },
-    ),
+    moveRaider: (player, tile, victim) =>
+      act(player, {
+        action: 'raider',
+        tile,
+        ...(victim === undefined ? {} : { victim }),
+      }),
+    build: (player, step) =>
+      act(
+        player,
+        step.do === 'path'
+          ? { action: 'link', link: step.link }
+          : { action: step.do === 'outpost' ? 'build' : 'upgrade', corner: step.corner },
+      ),
+    pickUp: (player, step) =>
+      act(
+        player,
+        step.do === 'path' ? { action: 'pickup', link: step.link } : { action: 'pickup', corner: step.corner },
+      ),
     supply: (player, { give, get }) => act(player, { action: 'supply', give, get }),
     offer: (player, give, want) => act(player, { action: 'offer', give: { [give]: 1 }, want: { [want]: 1 } }),
     withdraw: player => act(player, { action: 'cancelOffer' }),
@@ -51,12 +61,13 @@ function rulesTable(seed: number, numbers: NumberLayout = 'standard'): { table: 
     buyCard: player => act(player, { action: 'buyProgress' }),
     // What the page sends: the resource for a Resource Seizure, and one each of two for a
     // Resource Discovery.
-    playCard: (player, { card, kind, resource, resources }) => act(player, {
-      action: 'playCard',
-      card,
-      ...(kind === 'seizure' ? { resource } : {}),
-      ...(kind === 'discovery' ? { resources: { [resources[0]]: 1, [resources[1]]: 1 } } : {}),
-    }),
+    playCard: (player, { card, kind, resource, resources }) =>
+      act(player, {
+        action: 'playCard',
+        card,
+        ...(kind === 'seizure' ? { resource } : {}),
+        ...(kind === 'discovery' ? { resources: { [resources[0]]: 1, [resources[1]]: 1 } } : {}),
+      }),
   };
   return { table, game };
 }
@@ -87,7 +98,8 @@ test('the browser test’s seed gives a game with every kind of step', async () 
   if (!missing(played).length) return;
   // A change to the rules or to the players has changed the game. Name seeds that still have it
   // all, shortest game first.
-  const others: Played[] = [], seeds = new Map<Played, number>();
+  const others: Played[] = [],
+    seeds = new Map<Played, number>();
   for (let seed = 1; seed <= 400; seed++) {
     const other = await playGame(rulesTable(seed).table);
     if (!missing(other).length) {
@@ -101,8 +113,8 @@ test('the browser test’s seed gives a game with every kind of step', async () 
     .map(other => `${seeds.get(other)} (${other.turns} turns)`);
   assert.fail(
     `With seed ${SEED} the game no longer has: ${missing(played).join(', ')}. ` +
-    (suggestions.length
-      ? `Set SEED in test/browser/game.ts to one of: ${suggestions.join(', ')}.`
-      : 'No seed from 1 to 400 has them all.'),
+      (suggestions.length
+        ? `Set SEED in test/browser/game.ts to one of: ${suggestions.join(', ')}.`
+        : 'No seed from 1 to 400 has them all.'),
   );
 });

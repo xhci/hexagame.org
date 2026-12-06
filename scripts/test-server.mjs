@@ -12,7 +12,7 @@ export const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 export async function until(predicate, timeout = 10_000, description = 'condition') {
   const deadline = Date.now() + timeout;
-  while (!await predicate()) {
+  while (!(await predicate())) {
     if (Date.now() >= deadline) throw new Error(`Timed out waiting for ${description}`);
     await sleep(50);
   }
@@ -44,12 +44,20 @@ export async function testServer(env = {}) {
         env: { ...process.env, ...env, HOST: '127.0.0.1', PORT: String(port), DATABASE_PATH: database },
         stdio: ['ignore', 'pipe', 'pipe'],
       });
-      child.stdout.on('data', chunk => { output += chunk; });
-      child.stderr.on('data', chunk => { output += chunk; });
-      await until(() => {
-        if (child.exitCode !== null) throw new Error(`Server exited: ${output}`);
-        return output.includes('Hexagame: http://');
-      }, 10_000, 'server startup');
+      child.stdout.on('data', chunk => {
+        output += chunk;
+      });
+      child.stderr.on('data', chunk => {
+        output += chunk;
+      });
+      await until(
+        () => {
+          if (child.exitCode !== null) throw new Error(`Server exited: ${output}`);
+          return output.includes('Hexagame: http://');
+        },
+        10_000,
+        'server startup',
+      );
     },
     async stop() {
       if (!child || child.exitCode !== null) return;

@@ -40,7 +40,7 @@ function apply(): void {
 apply();
 systemDark.addEventListener('change', apply);
 // A choice made in another tab applies here too.
-addEventListener('storage', (event) => {
+addEventListener('storage', event => {
   if (event.key !== KEY && event.key !== null) return;
   choice = stored();
   apply();

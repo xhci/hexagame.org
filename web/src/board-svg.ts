@@ -167,9 +167,7 @@ function edgeHitPoints(x1: number, y1: number, x2: number, y2: number): string {
     [bx - nx, by - ny],
     [ax - nx, ay - ny],
   ];
-  return hitCorners
-    .map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`)
-    .join(' ');
+  return hitCorners.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 }
 
 /** One edge: its hit area, and the Path on it or the mark of where one could go. */
@@ -245,7 +243,10 @@ function postSvg(v: GameView, post: GameView['posts'][number]): { post: string; 
       `<g class="post">${connectors.join('')}` +
       `<rect class="post-badge" x="${x - 33}" y="${y - 10}" width="66" height="20" rx="6"/>` +
       `<text x="${x}" y="${y + 3.5}" text-anchor="middle">${label}</text></g>`,
-    reach: [[x - 33, y - 10], [x + 33, y + 10]],
+    reach: [
+      [x - 33, y - 10],
+      [x + 33, y + 10],
+    ],
   };
 }
 
@@ -306,8 +307,8 @@ export function boardSvg(v: GameView, label = 'Game board'): string {
 
   // A free corner's target shrinks when a Path beside it is what the player is after.
   const corners = v.corners.map((corner, i) => {
-    const tight = corner.owner === null &&
-      (crowded.has(i) || (roadEnds.has(i) && !moveFor(v, { kind: 'corner', index: i })));
+    const tight =
+      corner.owner === null && (crowded.has(i) || (roadEnds.has(i) && !moveFor(v, { kind: 'corner', index: i })));
     return cornerSvg(v, i, tight, marks);
   });
 

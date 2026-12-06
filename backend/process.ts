@@ -121,7 +121,5 @@ export function databasePathFor(path: string, processes: Processes): string {
   if (processes.own === 0 || path === ':memory:') return path;
   const dot = path.lastIndexOf('.');
   const slash = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-  return dot > slash + 1
-    ? `${path.slice(0, dot)}-${processes.own}${path.slice(dot)}`
-    : `${path}-${processes.own}`;
+  return dot > slash + 1 ? `${path.slice(0, dot)}-${processes.own}${path.slice(dot)}` : `${path}-${processes.own}`;
 }

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { contentSecurityPolicy, pageHeaders } from '../backend/headers.ts';
 
 const directives = (policy: string) =>
-  Object.fromEntries(policy.split('; ').map((d) => [d.split(' ')[0], d.split(' ').slice(1)]));
+  Object.fromEntries(policy.split('; ').map(d => [d.split(' ')[0], d.split(' ').slice(1)]));
 
 test('the policy runs only our own script and lets no site frame the game', () => {
   const policy = directives(contentSecurityPolicy('www.example.com'));
@@ -14,14 +14,16 @@ test('the policy runs only our own script and lets no site frame the game', () =
 });
 
 test('connections are allowed to this server only, its WebSocket named for older browsers', () => {
-  assert.deepEqual(
-    directives(contentSecurityPolicy('www.example.com'))['connect-src'],
-    ["'self'", 'ws://www.example.com', 'wss://www.example.com'],
-  );
-  assert.deepEqual(
-    directives(contentSecurityPolicy('localhost:8787'))['connect-src'],
-    ["'self'", 'ws://localhost:8787', 'wss://localhost:8787'],
-  );
+  assert.deepEqual(directives(contentSecurityPolicy('www.example.com'))['connect-src'], [
+    "'self'",
+    'ws://www.example.com',
+    'wss://www.example.com',
+  ]);
+  assert.deepEqual(directives(contentSecurityPolicy('localhost:8787'))['connect-src'], [
+    "'self'",
+    'ws://localhost:8787',
+    'wss://localhost:8787',
+  ]);
 });
 
 test('a Host header that is not a plain host name never reaches the policy', () => {

@@ -155,12 +155,19 @@ function move(from: Hand, to: Hand, bundle: Partial<Hand>): void {
 
 /** "2 clay, 1 rock", for the log and for refusals. */
 export function describeBundle(bundle: Partial<Hand>): string {
-  return RESOURCES.filter(r => bundle[r]).map(r => `${bundle[r]} ${r}`).join(', ') || 'nothing';
+  return (
+    RESOURCES.filter(r => bundle[r])
+      .map(r => `${bundle[r]} ${r}`)
+      .join(', ') || 'nothing'
+  );
 }
 
 /** Resource amounts as a player sent them: checked, with the zeroes left out. */
 function parseBundle(raw: unknown): Partial<Hand> {
-  const wellFormed = raw && typeof raw === 'object' && !Array.isArray(raw) &&
+  const wellFormed =
+    raw &&
+    typeof raw === 'object' &&
+    !Array.isArray(raw) &&
     Object.keys(raw).every(key => RESOURCES.includes(key as Resource));
   if (!wellFormed) fail('Invalid resource amounts.');
   // No amount can be more than every card in the game.
@@ -328,7 +335,14 @@ function spiralCells(sixths: number): [number, number][] {
   for (const radius of [2, 1]) {
     let q = 0;
     let r = -radius;
-    for (const [dq, dr] of [[-1, 1], [0, 1], [1, 0], [1, -1], [0, -1], [-1, 0]]) {
+    for (const [dq, dr] of [
+      [-1, 1],
+      [0, 1],
+      [1, 0],
+      [1, -1],
+      [0, -1],
+      [-1, 0],
+    ]) {
       for (let i = 0; i < radius; i++) {
         cells.push([q, r]);
         q += dq;
@@ -417,7 +431,10 @@ function placePosts(tiles: Tile[], graph: { corners: Corner[]; links: Link[] }, 
 function shuffleNumbers(tiles: Tile[], rng: Rng): void {
   const land = tiles.filter(t => t.die !== null);
   for (let tries = 1; ; tries++) {
-    const dice = shuffle(land.map(t => t.die), rng);
+    const dice = shuffle(
+      land.map(t => t.die),
+      rng,
+    );
     land.forEach((t, i) => {
       t.die = dice[i];
     });
@@ -436,8 +453,10 @@ const otherEnd = (link: Link, corner: number): number => (link.a === corner ? li
 
 /** Whether an Outpost could stand here: the corner is empty, and so is every corner one edge away. */
 export function cornerOpen(graph: Graph, corner: number): boolean {
-  return graph.corners[corner]?.owner === null &&
-    graph.links.every(l => !touches(l, corner) || graph.corners[otherEnd(l, corner)].owner === null);
+  return (
+    graph.corners[corner]?.owner === null &&
+    graph.links.every(l => !touches(l, corner) || graph.corners[otherEnd(l, corner)].owner === null)
+  );
 }
 
 function touchesOwnLink(graph: Graph, corner: number, player: number): boolean {
@@ -735,9 +754,10 @@ export function trailsFrom(graph: Graph, player: number): Map<number, number> {
  * shown. With `hidden`, the Achievement Cards still in their hand count too.
  */
 export function points(state: GameState, player: number, hidden = false): number {
-  const pieces = state.corners.reduce((n, c) => n + (c.owner === player ? c.town ? 2 : 1 : 0), 0);
-  const achievements = state.players[player].progressCards
-    .filter(c => c.kind === 'achievement' && (hidden || c.revealed)).length;
+  const pieces = state.corners.reduce((n, c) => n + (c.owner === player ? (c.town ? 2 : 1) : 0), 0);
+  const achievements = state.players[player].progressCards.filter(
+    c => c.kind === 'achievement' && (hidden || c.revealed),
+  ).length;
   return pieces + (state.pathwayHolder === player ? 2 : 0) + (state.forceHolder === player ? 2 : 0) + achievements;
 }
 
@@ -1087,7 +1107,7 @@ export function expireOffers(state: GameState, now: number): boolean {
       continue;
     }
     const late = state.players.map((_, i) => i).filter(i => awaitsAnswer(state, offer, i));
-    if (late.length) offer.rejected = [...offer.rejected ?? [], ...late];
+    if (late.length) offer.rejected = [...(offer.rejected ?? []), ...late];
     delete offer.expiresAt;
   }
   return due.length > 0;
@@ -1109,7 +1129,7 @@ export function pickable(
   kind: 'corner' | 'link',
   index: number,
 ): boolean {
-  if (state.phase === 'setup') return index === (kind === 'corner' ? state.setupCorner : state.setupLink ?? null);
+  if (state.phase === 'setup') return index === (kind === 'corner' ? state.setupCorner : (state.setupLink ?? null));
   return state.phase === 'play' && findBuild(state.builds ?? [], kind, index) >= 0;
 }
 
@@ -1271,30 +1291,77 @@ function act(state: GameState, player: number, action: Action, rng: Rng, now: nu
   if (!state.players[player]) fail('You are not in this game.');
   if (state.phase === 'over') fail('The game is over.');
   switch (action.action) {
-    case 'color': chooseColor(state, player, action); break;
-    case 'numbers': chooseNumbers(state, action); break;
-    case 'addBot': seatBot(state, player); break;
-    case 'removeBot': removeBot(state, player, action); break;
-    case 'start': startGame(state, rng); break;
-    case 'place': placeStartingOutpost(state, player, action); break;
-    case 'roll': roll(state, player, rng); break;
-    case 'discard': discard(state, player, action); break;
-    case 'raider': moveRaider(state, player, action, rng); break;
-    case 'link': buildPath(state, player, action); break;
-    case 'build': buildOutpost(state, player, action); break;
-    case 'upgrade': upgradeToTown(state, player, action); break;
-    case 'pickup': pickUp(state, player, action); break;
-    case 'buyProgress': buyProgressCard(state, player); break;
-    case 'playCard': playProgressCard(state, player, action); break;
-    case 'reveal': revealToWin(state, player); break;
-    case 'end': endTurn(state, player); break;
-    case 'supply': tradeWithSupply(state, player, action); break;
-    case 'offer': makeOffer(state, player, action, now); break;
-    case 'cancelOffer': cancelOffer(state, player); break;
-    case 'accept': acceptOffer(state, player, action); break;
-    case 'reject': rejectOffer(state, player, action); break;
-    case 'trade': tradeWithPlayer(state, player, action); break;
-    default: fail('Unknown action.');
+    case 'color':
+      chooseColor(state, player, action);
+      break;
+    case 'numbers':
+      chooseNumbers(state, action);
+      break;
+    case 'addBot':
+      seatBot(state, player);
+      break;
+    case 'removeBot':
+      removeBot(state, player, action);
+      break;
+    case 'start':
+      startGame(state, rng);
+      break;
+    case 'place':
+      placeStartingOutpost(state, player, action);
+      break;
+    case 'roll':
+      roll(state, player, rng);
+      break;
+    case 'discard':
+      discard(state, player, action);
+      break;
+    case 'raider':
+      moveRaider(state, player, action, rng);
+      break;
+    case 'link':
+      buildPath(state, player, action);
+      break;
+    case 'build':
+      buildOutpost(state, player, action);
+      break;
+    case 'upgrade':
+      upgradeToTown(state, player, action);
+      break;
+    case 'pickup':
+      pickUp(state, player, action);
+      break;
+    case 'buyProgress':
+      buyProgressCard(state, player);
+      break;
+    case 'playCard':
+      playProgressCard(state, player, action);
+      break;
+    case 'reveal':
+      revealToWin(state, player);
+      break;
+    case 'end':
+      endTurn(state, player);
+      break;
+    case 'supply':
+      tradeWithSupply(state, player, action);
+      break;
+    case 'offer':
+      makeOffer(state, player, action, now);
+      break;
+    case 'cancelOffer':
+      cancelOffer(state, player);
+      break;
+    case 'accept':
+      acceptOffer(state, player, action);
+      break;
+    case 'reject':
+      rejectOffer(state, player, action);
+      break;
+    case 'trade':
+      tradeWithPlayer(state, player, action);
+      break;
+    default:
+      fail('Unknown action.');
   }
   checkWin(state);
 }
@@ -1355,7 +1422,7 @@ function startGame(state: GameState, rng: Rng): void {
     return dice[0] + dice[1];
   });
   const highest = Math.max(...totals);
-  const tied = totals.map((total, i) => total === highest ? i : -1).filter(i => i >= 0);
+  const tied = totals.map((total, i) => (total === highest ? i : -1)).filter(i => i >= 0);
   state.firstPlayer = tied[Math.floor(rng() * tied.length)];
   if (tied.length > 1) log(state, 'Highest-roll tie broken by a random draw.');
   state.turn = state.firstPlayer;
@@ -1409,7 +1476,7 @@ function roll(state: GameState, player: number, rng: Rng): void {
   const total = state.rolled[0] + state.rolled[1];
   log(state, `${me.name} rolled ${state.rolled[0]} + ${state.rolled[1]} = ${total}.`);
   if (total === 7) {
-    state.discards = state.players.map(p => handSize(p.hand) > HAND_LIMIT ? Math.floor(handSize(p.hand) / 2) : 0);
+    state.discards = state.players.map(p => (handSize(p.hand) > HAND_LIMIT ? Math.floor(handSize(p.hand) / 2) : 0));
     state.mustRaid = true;
     return;
   }
@@ -1435,7 +1502,7 @@ function distributeProduction(state: GameState, total: number): void {
     }
   }
   for (const resource of RESOURCES) {
-    const receivers = gains.map((gain, player) => gain[resource] ? player : -1).filter(player => player >= 0);
+    const receivers = gains.map((gain, player) => (gain[resource] ? player : -1)).filter(player => player >= 0);
     const demand = gains.reduce((sum, gain) => sum + gain[resource], 0);
     const left = state.supply[resource];
     if (demand > left && (receivers.length > 1 || !left)) {
@@ -1749,14 +1816,14 @@ function acceptOffer(state: GameState, player: number, action: ActionOf<'accept'
   if (!hasResources(state.players[player].hand, offer.want)) {
     fail('You don’t have the resources this offer asks for.');
   }
-  offer.accepted = [...offer.accepted ?? [], player];
+  offer.accepted = [...(offer.accepted ?? []), player];
   if (!awaitsAnyone(state, offer)) delete offer.expiresAt;
 }
 
 function rejectOffer(state: GameState, player: number, action: ActionOf<'reject'>): void {
   requireActionPhase(state);
   const offer = offerToAnswer(state, player, action.offer);
-  const rejected = [...offer.rejected ?? [], player];
+  const rejected = [...(offer.rejected ?? []), player];
   offer.rejected = rejected;
   // Someone who accepted may change their mind until the trade is made.
   if (offer.accepted) {
@@ -1837,7 +1904,7 @@ export function sharedView(state: GameState): SharedView {
       name: p.name,
       connected: p.conn !== null,
       bot: !!p.bot,
-      rejoin: p.conn === null ? p.rejoin ?? null : null,
+      rejoin: p.conn === null ? (p.rejoin ?? null) : null,
       cards: handSize(p.hand),
       points: points(state, i),
       pathway: pathways?.[i] ?? longestPathway(state, i),

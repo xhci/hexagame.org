@@ -23,7 +23,10 @@ test('robots.txt, sitemap.xml and the page name one site', () => {
   assert.ok(site, 'index.html has a canonical address: a site, and nothing after it');
   const sitemaps = [...read('web/robots.txt').matchAll(/^Sitemap: (\S+)$/gm)].map(m => m[1]);
   assert.deepEqual(sitemaps, [`${site}sitemap.xml`]);
-  assert.deepEqual([...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]), [site]);
+  assert.deepEqual(
+    [...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]),
+    [site],
+  );
   const page = read('web/index.html');
   assert.deepEqual(tagValues(page, 'rel', 'canonical', 'href'), [site]);
   assert.deepEqual(tagValues(page, 'property', 'og:url', 'content'), [site]);

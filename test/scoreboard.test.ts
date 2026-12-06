@@ -54,5 +54,10 @@ test("the sources of a player's Points add up to their Points", () => {
   assert.deepEqual(pointSources(v, 0), { outposts: 2, towns: 0, pathway: 0, force: 0, achievements: 0 });
   assert.deepEqual(pointSources(v, 1), { outposts: 1, towns: 2, pathway: 2, force: 0, achievements: 0 });
   assert.deepEqual(pointSources(v, 2), { outposts: 2, towns: 0, pathway: 0, force: 2, achievements: 1 });
-  v.players.forEach((p, i) => assert.equal(Object.values(pointSources(v, i)).reduce((a, b) => a + b, 0), p.points));
+  v.players.forEach((p, i) =>
+    assert.equal(
+      Object.values(pointSources(v, i)).reduce((a, b) => a + b, 0),
+      p.points,
+    ),
+  );
 });

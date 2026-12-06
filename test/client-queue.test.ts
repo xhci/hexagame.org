@@ -13,11 +13,12 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-const response = (body: unknown, status = 200) => ({
-  ok: status >= 200 && status < 300,
-  status,
-  json: async () => body,
-}) as Response;
+const response = (body: unknown, status = 200) =>
+  ({
+    ok: status >= 200 && status < 300,
+    status,
+    json: async () => body,
+  }) as Response;
 
 const waiting = (ticket: string, position = 1) => ({ ticket, position, checkAgainMs: 15_000 });
 const go = (ticket: string) => ({ ticket, go: true, reservedForMs: 20_000 });
@@ -40,7 +41,9 @@ function fixture(autoRelease = true) {
     random: () => 0.5,
     schedule: (run, ms) => {
       timers.set(run, ms);
-      return () => { timers.delete(run); };
+      return () => {
+        timers.delete(run);
+      };
     },
   });
   return { queue, requests, timers, admitted, errors };
@@ -218,12 +221,18 @@ for (const known of [false, true]) {
       assert.equal(requests.filter(r => r.method === 'POST').length, 1);
       if (!known) requests[0].finish();
       await new Promise(resolve => setImmediate(resolve));
-      assert.deepEqual(requests.map(r => r.method), ['POST', 'DELETE']);
+      assert.deepEqual(
+        requests.map(r => r.method),
+        ['POST', 'DELETE'],
+      );
       assert.equal(requests[1].keepalive, true);
       requests[1].finish();
       await old;
       await new Promise(resolve => setImmediate(resolve));
-      assert.deepEqual(requests.map(r => r.method), ['POST', 'DELETE', 'POST']);
+      assert.deepEqual(
+        requests.map(r => r.method),
+        ['POST', 'DELETE', 'POST'],
+      );
       requests[2].finish();
       await next;
       const current = room ? admitted[0] : client.state;
@@ -275,8 +284,10 @@ test('failed return cleanup does not block a replacement', async () => {
 
 test("a ticket taken by a page that is reloading for the server's release is given back, and nothing is done with it", async () => {
   const requests: { url: string; init?: RequestInit }[] = [];
-  const said: unknown[] = [], admitted: unknown[] = [];
-  let reloading = true, inLine = false;
+  const said: unknown[] = [],
+    admitted: unknown[] = [];
+  let reloading = true,
+    inLine = false;
   const queue = new QueueClient<string>({
     changed() {},
     admitted: position => admitted.push(position),
@@ -299,7 +310,10 @@ test("a ticket taken by a page that is reloading for the server's release is giv
   assert.equal(queue.state, null);
   assert.deepEqual(
     requests.map(r => [r.url, r.init?.method, r.init?.keepalive]),
-    [['/queue?kind=create', 'POST', undefined], ['/queue/t1', 'DELETE', true]],
+    [
+      ['/queue?kind=create', 'POST', undefined],
+      ['/queue/t1', 'DELETE', true],
+    ],
   );
 
   // A page that stays is admitted as usual.
@@ -326,7 +340,10 @@ test('a ticket is asked for at an address that names the game it is for', async 
   const taken = async (enter: Promise<void>) => {
     const made = urls().length;
     for (let i = 0; i < 50 && urls().length === made; i++) await new Promise(resolve => setImmediate(resolve));
-    f.requests.filter(r => r.init?.method === 'POST').at(-1)!.result.resolve(response(waiting(`t${made}`)));
+    f.requests
+      .filter(r => r.init?.method === 'POST')
+      .at(-1)!
+      .result.resolve(response(waiting(`t${made}`)));
     await enter;
   };
   await taken(f.queue.enter('create', 'a new game'));

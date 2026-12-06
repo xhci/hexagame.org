@@ -8,10 +8,27 @@ import { seededDice } from '../backend/dice.ts';
 import { BOT_MOVE_MS, GameService } from '../backend/service.ts';
 import { SqliteStore } from '../backend/sqlite-store.ts';
 import {
-  type Action, type CardKind, type GameState, type GameView, type NumberLayout,
-  GameError, MAX_PLAYERS, OFFER_TTL_MS, RESOURCES, WIN_POINTS,
-  addPlayer, applyAction, awaitsAnswer, cloneGame, emptyHand, expireOffers,
-  newGame, points, seatProblem, tradingOpen, viewFor,
+  type Action,
+  type CardKind,
+  type GameState,
+  type GameView,
+  type NumberLayout,
+  GameError,
+  MAX_PLAYERS,
+  OFFER_TTL_MS,
+  RESOURCES,
+  WIN_POINTS,
+  addPlayer,
+  applyAction,
+  awaitsAnswer,
+  cloneGame,
+  emptyHand,
+  expireOffers,
+  newGame,
+  points,
+  seatProblem,
+  tradingOpen,
+  viewFor,
 } from '../shared/game.ts';
 import { applyPatch } from '../shared/patch.ts';
 import { accepts, discardChoice, nextStep, raid, setupCorner, setupLink } from './browser/player.ts';
@@ -32,7 +49,10 @@ test('a lobby of one or two people can fill its seats with bots, and a person wh
 
   addPlayer(s, 'Bo', 'b');
   applyAction(s, 2, { action: 'addBot' }, rng);
-  assert.deepEqual(s.players.map(p => p.name), ['Ada', 'Bot Ada', 'Bo', 'Bot Bea']);
+  assert.deepEqual(
+    s.players.map(p => p.name),
+    ['Ada', 'Bot Ada', 'Bo', 'Bot Bea'],
+  );
   assert.throws(() => applyAction(s, 0, { action: 'addBot' }, rng), /full/);
 
   // Full, but a bot's seat is a person's for the taking: the last bot's, where it is.
@@ -55,7 +75,10 @@ test('a lobby of one or two people can fill its seats with bots, and a person wh
 
   // Three people need no bot, but the one they have stays until someone takes it out.
   applyAction(s, 0, { action: 'removeBot', player: 1 }, rng);
-  assert.deepEqual(s.players.map(p => p.name), ['Ada', 'Bo', 'Cy']);
+  assert.deepEqual(
+    s.players.map(p => p.name),
+    ['Ada', 'Bo', 'Cy'],
+  );
   assert.equal(s.log.at(-1), 'Ada removed Bot Ada.');
   assert.throws(() => applyAction(s, 0, { action: 'addBot' }, rng), /fewer than 3 people/);
   addPlayer(s, 'Dee', 'd');
@@ -137,13 +160,20 @@ function personMove(v: GameView, offered: boolean): Action | null {
   }
   const step = nextStep(v, !offered);
   switch (step.do) {
-    case 'end': return { action: 'end' };
-    case 'path': return { action: 'link', link: step.link };
-    case 'outpost': return { action: 'build', corner: step.corner };
-    case 'upgrade': return { action: 'upgrade', corner: step.corner };
-    case 'supply': return { action: 'supply', give: step.give, get: step.get };
-    case 'buyCard': return { action: 'buyProgress' };
-    case 'offer': return { action: 'offer', give: { [step.give]: 1 }, want: { [step.want]: 1 } };
+    case 'end':
+      return { action: 'end' };
+    case 'path':
+      return { action: 'link', link: step.link };
+    case 'outpost':
+      return { action: 'build', corner: step.corner };
+    case 'upgrade':
+      return { action: 'upgrade', corner: step.corner };
+    case 'supply':
+      return { action: 'supply', give: step.give, get: step.get };
+    case 'buyCard':
+      return { action: 'buyProgress' };
+    case 'offer':
+      return { action: 'offer', give: { [step.give]: 1 }, want: { [step.want]: 1 } };
     case 'playCard': {
       const [a, b] = step.resources;
       return {
@@ -183,9 +213,8 @@ function playOut(seed: number, kinds: ('bot' | 'person')[], numbers: NumberLayou
     const people = kinds.map((_, i) => i).filter(i => kinds[i] === 'person');
     for (const player of [...botsToAsk(game), ...people]) {
       const view = viewFor(game, player);
-      const action = kinds[player] === 'bot'
-        ? botMove(view, ms)
-        : personMove(view, offeredOn.get(player) === game.turnNumber);
+      const action =
+        kinds[player] === 'bot' ? botMove(view, ms) : personMove(view, offeredOn.get(player) === game.turnNumber);
       if (!action) continue;
       if (kinds[player] === 'bot') {
         // Where the game waits on the bot, it has a move the rules take whatever happens.
@@ -243,8 +272,21 @@ test('bots alone play whole games by the rules, using every kind of move a playe
   // and taking an offer back: bots ask only those likely to take an offer, who answer it at once,
   // so it is rare among bots alone. A test below has a bot take back an offer nobody answers.
   for (const action of [
-    'place', 'link', 'end', 'roll', 'discard', 'raider', 'build', 'upgrade',
-    'buyProgress', 'playCard', 'supply', 'offer', 'accept', 'reject', 'trade',
+    'place',
+    'link',
+    'end',
+    'roll',
+    'discard',
+    'raider',
+    'build',
+    'upgrade',
+    'buyProgress',
+    'playCard',
+    'supply',
+    'offer',
+    'accept',
+    'reject',
+    'trade',
   ]) {
     assert.ok(moves.get(action), `no bot made a ${action} move`);
   }
@@ -377,7 +419,8 @@ test('a bot’s move follows from its view and the time alone, leaves the view a
       ms += 1000;
       if (expireOffers(game, ms)) continue;
       for (const player of botsToAsk(game)) {
-        const view = viewFor(game, player), before = JSON.stringify(view);
+        const view = viewFor(game, player),
+          before = JSON.stringify(view);
         const action = botMove(view, ms);
         assert.equal(JSON.stringify(view), before, `seed ${seed}: the view changed`);
         assert.deepEqual(botMove(frozen(view), ms), action, `seed ${seed}: a copy of the view gave another move`);
@@ -415,7 +458,8 @@ test('a bot chooses its move on a late-game board in well under a millisecond', 
       give(s, p, { timber: 1, fiber: 5, grain: 2 });
       const view = viewFor(s, p);
       for (let i = 0; i < 50; i++) botMove(view, 0);
-      const runs = 200, start = performance.now();
+      const runs = 200,
+        start = performance.now();
       for (let i = 0; i < runs; i++) botMove(view, 0);
       worst = Math.max(worst, (performance.now() - start) / runs);
     }
@@ -462,7 +506,10 @@ test('the Raider goes after a big hand before a small one when Points are close'
   Object.assign(game, { turn: 1, rolled: [3, 4], mustRaid: true, discards: [0, 0, 0] });
   // Player 2 a Point ahead, from an Achievement Card shown, not from land.
   game.players[2].progressCards.push({ kind: 'achievement', bought: 0, revealed: true });
-  for (const [big, small] of [[0, 2], [2, 0]]) {
+  for (const [big, small] of [
+    [0, 2],
+    [2, 0],
+  ]) {
     give(game, big, { clay: 4, grain: 3, fiber: 3 });
     give(game, small, { rock: 2 });
     const move = botMove(viewFor(game, 1), 0);
@@ -615,20 +662,26 @@ function harness(store = new SqliteStore(':memory:')) {
   const heard: { connection: string; ms: number; player: number }[] = [];
   const errors: string[] = [];
   let ms = 1_000_000_000;
-  const service = new GameService(store, (connection, payload) => {
-    const message = JSON.parse(JSON.stringify(payload));
-    if (message.type === 'error') errors.push(`${connection}: ${message.message}`);
-    if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
-    if (message.type === 'update') {
-      const held = views.get(connection)!;
-      assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
-      views.set(connection, {
-        seq: message.seq,
-        view: message.changes ? applyPatch(held.view, message.changes) : held.view,
-      });
-      heard.push({ connection, ms, player: message.event.player });
-    }
-  }, {}, () => ms, seededDice(11));
+  const service = new GameService(
+    store,
+    (connection, payload) => {
+      const message = JSON.parse(JSON.stringify(payload));
+      if (message.type === 'error') errors.push(`${connection}: ${message.message}`);
+      if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
+      if (message.type === 'update') {
+        const held = views.get(connection)!;
+        assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
+        views.set(connection, {
+          seq: message.seq,
+          view: message.changes ? applyPatch(held.view, message.changes) : held.view,
+        });
+        heard.push({ connection, ms, player: message.event.player });
+      }
+    },
+    {},
+    () => ms,
+    seededDice(11),
+  );
   const now = () => Math.floor(ms / 1000);
   return {
     store,
@@ -650,7 +703,7 @@ function harness(store = new SqliteStore(':memory:')) {
   };
 }
 
-test('one person and two bots play a whole game through the service, each bot move a pause after the last change', (t) => {
+test('one person and two bots play a whole game through the service, each bot move a pause after the last change', t => {
   const refused = t.mock.method(console, 'error', () => {});
   const net = harness();
   net.say('ada', { action: 'create', name: 'Ada' });
@@ -658,7 +711,11 @@ test('one person and two bots play a whole game through the service, each bot mo
   net.say('ada', { action: 'addBot' });
   assert.deepEqual(
     net.view('ada').players.map(p => [p.name, p.bot]),
-    [['Ada', false], ['Bot Ada', true], ['Bot Bea', true]],
+    [
+      ['Ada', false],
+      ['Bot Ada', true],
+      ['Bot Bea', true],
+    ],
   );
   net.say('ada', { action: 'start' });
   let offered = -1;
@@ -698,7 +755,10 @@ test('removing a bot moves the seats after it up, and their pages are given thei
   assert.equal(net.view('bo').you, 2);
   net.say('ada', { action: 'removeBot', player: 1 });
   assert.equal(net.view('bo').you, 1);
-  assert.deepEqual(net.view('bo').players.map(p => p.name), ['Ada', 'Bo']);
+  assert.deepEqual(
+    net.view('bo').players.map(p => p.name),
+    ['Ada', 'Bo'],
+  );
   // Bo's moves are now made from seat 1.
   net.say('bo', { action: 'color', color: 3 });
   assert.deepEqual(net.errors, []);
@@ -714,7 +774,10 @@ test('a person joining a full lobby takes the last bot’s seat', () => {
   net.say('bo', { action: 'join', gameId: net.view('ada').id, name: 'Bo' });
   assert.deepEqual(net.errors, []);
   assert.equal(net.view('bo').you, 3);
-  assert.deepEqual(net.view('ada').players.map(p => p.bot), [false, true, true, false]);
+  assert.deepEqual(
+    net.view('ada').players.map(p => p.bot),
+    [false, true, true, false],
+  );
   assert.deepEqual(net.view('ada'), net.truth('ada'));
 });
 
@@ -731,10 +794,7 @@ test('bots answer a person’s offer after the pause, and after a restart they w
   for (let step = 0; ; step++) {
     assert.ok(step < 20_000);
     const v = net.view('ada');
-    if (
-      v.phase === 'play' && v.turn === 0 && tradingOpen(v) && !v.offers.length &&
-      RESOURCES.some(r => v.hand[r])
-    ) {
+    if (v.phase === 'play' && v.turn === 0 && tradingOpen(v) && !v.offers.length && RESOURCES.some(r => v.hand[r])) {
       break;
     }
     const action = personMove(v, true);
@@ -749,7 +809,7 @@ test('bots answer a person’s offer after the pause, and after a restart they w
    */
   const answered = () => {
     const o = net.view('ada').offers.find(o => o.id === offer.id);
-    return o ? [...o.accepted ?? [], ...o.rejected ?? []].sort() : null;
+    return o ? [...(o.accepted ?? []), ...(o.rejected ?? [])].sort() : null;
   };
   net.tick(BOT_MOVE_MS - 250);
   assert.deepEqual(answered(), [], 'nobody answers within the pause');

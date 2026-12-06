@@ -21,12 +21,18 @@ test('equal values need no patch', () => {
 test('only the changed parts of nested objects and lists are sent', () => {
   const before = {
     phase: 'setup',
-    corners: [{ owner: null, town: false }, { owner: null, town: false }],
+    corners: [
+      { owner: null, town: false },
+      { owner: null, town: false },
+    ],
     hand: { clay: 1, rock: 0 },
   };
   const after = {
     phase: 'setup',
-    corners: [{ owner: null, town: false }, { owner: 2, town: false }],
+    corners: [
+      { owner: null, town: false },
+      { owner: 2, town: false },
+    ],
     hand: { clay: 0, rock: 0 },
   };
   assert.deepEqual(roundTrip(before, after), {

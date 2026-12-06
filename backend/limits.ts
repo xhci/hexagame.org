@@ -81,7 +81,7 @@ const levelStep = (maxConnections: number) => (maxConnections >= 1000 ? 100 : 1)
 /** Rounds a level down to the socket limit's step. */
 function roundDown(maxConnections: number): (value: number) => number {
   const step = levelStep(maxConnections);
-  return (value) => Math.floor(value / step) * step;
+  return value => Math.floor(value / step) * step;
 }
 
 /**

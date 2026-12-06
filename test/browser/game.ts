@@ -55,13 +55,32 @@ export interface Table {
 
 /** Every kind of step a game can have. The seed's game has each at least once. */
 export const STEPS = [
-  'pickup', 'roll', 'discard', 'raid', 'path', 'outpost', 'upgrade', 'playPickup', 'supply',
-  'withdrawn', 'traded', 'refused', 'buyCard', 'cavalry', 'seizure', 'discovery', 'freePaths',
+  'pickup',
+  'roll',
+  'discard',
+  'raid',
+  'path',
+  'outpost',
+  'upgrade',
+  'playPickup',
+  'supply',
+  'withdrawn',
+  'traded',
+  'refused',
+  'buyCard',
+  'cavalry',
+  'seizure',
+  'discovery',
+  'freePaths',
 ] as const;
 
 export type Counts = Record<(typeof STEPS)[number], number>;
 
-export interface Played { turns: number; winner: number; steps: Counts }
+export interface Played {
+  turns: number;
+  winner: number;
+  steps: Counts;
+}
 
 /**
  * Plays the game at the table until someone wins. `turnEnded` is called
@@ -123,7 +142,7 @@ export async function playGame(table: Table, turnEnded?: (turns: number) => Prom
         await table.build(player, step);
         steps[step.do]++;
         // Not a piece that has just won the game: that one stays.
-        if (!changedMind.has(step.do) && !await over()) {
+        if (!changedMind.has(step.do) && !(await over())) {
           changedMind.add(step.do);
           await table.pickUp(player, step);
           await table.build(player, step);

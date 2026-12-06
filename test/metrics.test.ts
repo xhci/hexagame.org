@@ -80,9 +80,9 @@ test("metrics are sent as the form CloudWatch's PutMetricData takes", () => {
   assert.equal(
     putMetricDataBody('Hexagame', metrics),
     'Action=PutMetricData&Version=2010-08-01&Namespace=Hexagame' +
-    '&MetricData.member.1.MetricName=Connections&MetricData.member.1.Value=2520&MetricData.member.1.Unit=Count' +
-    '&MetricData.member.2.MetricName=ConnectionsPercent&MetricData.member.2.Value=70&MetricData.member.2.Unit=Percent' +
-    '&MetricData.member.3.MetricName=Waiting&MetricData.member.3.Value=0&MetricData.member.3.Unit=Count',
+      '&MetricData.member.1.MetricName=Connections&MetricData.member.1.Value=2520&MetricData.member.1.Unit=Count' +
+      '&MetricData.member.2.MetricName=ConnectionsPercent&MetricData.member.2.Value=70&MetricData.member.2.Unit=Percent' +
+      '&MetricData.member.3.MetricName=Waiting&MetricData.member.3.Value=0&MetricData.member.3.Unit=Count',
   );
   assert.match(putMetricDataBody('A space & more', []), /Namespace=A%20space%20%26%20more$/);
 });
@@ -90,21 +90,27 @@ test("metrics are sent as the form CloudWatch's PutMetricData takes", () => {
 test('a process reports each figure twice: for the machine, and under its own number', () => {
   const reported = forProcess(metrics, 2);
   assert.deepEqual(reported.slice(0, 3), metrics, 'first as they are, with nothing to tell the processes apart');
-  assert.deepEqual(reported.slice(3), metrics.map((metric) => ({ ...metric, dimensions: { Process: '2' } })));
+  assert.deepEqual(
+    reported.slice(3),
+    metrics.map(metric => ({ ...metric, dimensions: { Process: '2' } })),
+  );
   assert.equal(forProcess(metrics, 0)[3].dimensions?.Process, '0', 'the first process too');
   // A dimension goes with its metric as a numbered name and value, as CloudWatch's query API
   // takes a list.
   assert.equal(
     putMetricDataBody('Hexagame', reported.slice(2, 4)),
     'Action=PutMetricData&Version=2010-08-01&Namespace=Hexagame' +
-    '&MetricData.member.1.MetricName=Waiting&MetricData.member.1.Value=0&MetricData.member.1.Unit=Count' +
-    '&MetricData.member.2.MetricName=Connections&MetricData.member.2.Value=2520&MetricData.member.2.Unit=Count' +
-    '&MetricData.member.2.Dimensions.member.1.Name=Process&MetricData.member.2.Dimensions.member.1.Value=2',
+      '&MetricData.member.1.MetricName=Waiting&MetricData.member.1.Value=0&MetricData.member.1.Unit=Count' +
+      '&MetricData.member.2.MetricName=Connections&MetricData.member.2.Value=2520&MetricData.member.2.Unit=Count' +
+      '&MetricData.member.2.Dimensions.member.1.Name=Process&MetricData.member.2.Dimensions.member.1.Value=2',
   );
   const two = putMetricDataBody('Hexagame', [
     { name: 'Waiting', value: 1, unit: 'Count', dimensions: { Process: '1', 'A name': 'a & b' } },
   ]);
-  assert.match(two, /Dimensions\.member\.1\.Name=Process&MetricData\.member\.1\.Dimensions\.member\.1\.Value=1&MetricData\.member\.1\.Dimensions\.member\.2\.Name=A%20name&MetricData\.member\.1\.Dimensions\.member\.2\.Value=a%20%26%20b$/);
+  assert.match(
+    two,
+    /Dimensions\.member\.1\.Name=Process&MetricData\.member\.1\.Dimensions\.member\.1\.Value=1&MetricData\.member\.1\.Dimensions\.member\.2\.Name=A%20name&MetricData\.member\.1\.Dimensions\.member\.2\.Value=a%20%26%20b$/,
+  );
 });
 
 /** The instance's metadata service and CloudWatch, as far as the reporter uses them. */
@@ -117,17 +123,19 @@ function aws(options: { expiresInMs?: number } = {}) {
   }[] = [];
   const logged: string[] = [];
   let time = Date.parse('2026-12-02T10:00:00Z');
-  let status = 200, keySerial = 0, metadataDown = false;
+  let status = 200,
+    keySerial = 0,
+    metadataDown = false;
   const answer = (body: string, code = 200) =>
     ({ ok: code >= 200 && code < 300, status: code, text: async () => body }) as Response;
   const reporter = createReporter({
     namespace: 'Hexagame',
     read: () => metrics,
     now: () => time,
-    log: (message) => logged.push(message),
+    log: message => logged.push(message),
     fetch: (async (url: string, init: RequestInit = {}) => {
       const headers = Object.fromEntries(
-        Object.entries(init.headers as Record<string, string> ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
+        Object.entries((init.headers as Record<string, string>) ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
       );
       calls.push({ url, method: init.method ?? 'GET', headers, body: init.body as string | undefined });
       if (url.startsWith('http://169.254.169.254/')) {
@@ -138,12 +146,14 @@ function aws(options: { expiresInMs?: number } = {}) {
         if (url.endsWith('/security-credentials/')) return answer('GameServerRole\n');
         if (url.endsWith('/security-credentials/GameServerRole')) {
           keySerial++;
-          return answer(JSON.stringify({
-            AccessKeyId: `KEY${keySerial}`,
-            SecretAccessKey: 'secret',
-            Token: `token${keySerial}`,
-            Expiration: new Date(time + (options.expiresInMs ?? 6 * 3600_000)).toISOString(),
-          }));
+          return answer(
+            JSON.stringify({
+              AccessKeyId: `KEY${keySerial}`,
+              SecretAccessKey: 'secret',
+              Token: `token${keySerial}`,
+              Expiration: new Date(time + (options.expiresInMs ?? 6 * 3600_000)).toISOString(),
+            }),
+          );
         }
         return answer('', 404);
       }
@@ -159,11 +169,17 @@ function aws(options: { expiresInMs?: number } = {}) {
     reporter,
     calls,
     logged,
-    later(ms: number) { time += ms; },
-    cloudWatchAnswers(code: number) { status = code; },
-    metadataIsDown(down: boolean) { metadataDown = down; },
-    posts: () => calls.filter((call) => call.url === 'https://monitoring.us-west-2.amazonaws.com/'),
-    metadataCalls: () => calls.filter((call) => call.url.startsWith('http://169.254.169.254/')).length,
+    later(ms: number) {
+      time += ms;
+    },
+    cloudWatchAnswers(code: number) {
+      status = code;
+    },
+    metadataIsDown(down: boolean) {
+      metadataDown = down;
+    },
+    posts: () => calls.filter(call => call.url === 'https://monitoring.us-west-2.amazonaws.com/'),
+    metadataCalls: () => calls.filter(call => call.url.startsWith('http://169.254.169.254/')).length,
   };
 }
 
