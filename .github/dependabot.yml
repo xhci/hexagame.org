@@ -13,6 +13,16 @@ updates:
     groups:
       npm:
         update-types: [minor, patch]
+    ignore:
+      # The types follow the Node the server runs on (package.json, engines),
+      # not the newest Node there is.
+      - dependency-name: '@types/node'
+        update-types: [version-update:semver-major]
+      # typescript-eslint says which TypeScript it can read, and npm refuses
+      # to install one it can't. A new major TypeScript is taken by hand,
+      # once typescript-eslint allows it.
+      - dependency-name: typescript
+        update-types: [version-update:semver-major]
 
   # The actions the workflow runs, which it names by commit. Dependabot
   # moves the commit and the version in the comment beside it.
