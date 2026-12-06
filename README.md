@@ -81,7 +81,8 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | `backend/queue.ts`, `backend/connections.ts` | The waiting line, WebSocket admission and rate limits. |
 | `backend/limits.ts` | Every limit the server keeps, each with its default and the environment variable that sets it. |
 | `backend/process.ts` | Which of a machine's game processes this is, when it runs several. |
-| `web/` | The page: TypeScript, no framework, an SVG board. `web/src/main.ts` draws it. |
+| `web/` | The page: TypeScript, no framework, an SVG board. |
+| `web/src/main.ts` | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
 | `test/` | Tests of all of the above, run by Node's own test runner. |
 
 A client sends small actions (`{"action":"roll"}`) and never game state. It

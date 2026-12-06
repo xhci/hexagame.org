@@ -1,0 +1,206 @@
+// What the page shows while no game is on it: the landing page and an invite,
+// each with the form that asks for a name; the wait to get back into a game;
+// and the cards that say a game is gone, or that this page has stopped
+// following it.
+
+import { IDLE_GAME_MS, LINE_CHECK_FAR_MS } from '../../shared/admission.ts';
+import {
+  type GameView,
+  FINISHED_TTL_SECONDS,
+  IDLE_TTL_SECONDS,
+  MAX_PLAYERS,
+  SEAT_MOVED,
+  WIN_POINTS,
+} from '../../shared/game.ts';
+import { boardSvg } from './board-svg.ts';
+import type { ConnectionClient } from './connection.ts';
+import { esc } from './html.ts';
+import { FALLBACK_SEED, sampleView } from './sample-board.ts';
+import { seatStore, ui } from './state.ts';
+import { formNameKey, load, nameKey, tokenKey } from './storage.ts';
+
+// ---------------------------------------------------------- the name form ---
+
+/** Where we are in line, for the page. */
+function lineText(connection: ConnectionClient): string {
+  const line = connection.line;
+  if (!line?.position) return '';
+  const place = `You’re number ${line.position} in line`;
+  const goal = line.kind === 'return' ? 'to get back into your game'
+    : line.kind === 'join' ? 'to join this game'
+    : 'to start a game';
+  const every = line.checkAgainMs >= LINE_CHECK_FAR_MS
+    ? 'about once a minute'
+    : `about every ${Math.round(line.checkAgainMs / 1000)} seconds`;
+  return `${place} ${goal}. You’ll get in automatically. Keep this page open. Your place in line updates ${every}.`;
+}
+
+/** What to tell someone who was turned away, if they were. */
+function turnedAwayText(connection: ConnectionClient): string {
+  if (connection.refusal === 'full') return 'The server is full right now.';
+  if (connection.refusal === 'address') return 'There are too many connections from your network right now.';
+  return '';
+}
+
+/**
+ * The form that creates a game or joins one. `button` is what its button says
+ * while there is nothing to wait for, and `hint` a line under the button,
+ * shown while the form has no status to report.
+ */
+function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: string, hint: string): string {
+  const inLine = !!connection.line?.position;
+  let status = '';
+  let disabled = false;
+  if (connection.busy) {
+    status = inLine ? lineText(connection)
+      : connection.refusal ? `${turnedAwayText(connection)} Retrying…`
+      : 'Connecting to the server…';
+    disabled = true;
+    button = 'Waiting…';
+  } else if (act === 'create' && ui.creatingPaused) {
+    status = 'The server is busy, so new games are paused. Get in line and you’ll start as soon as there’s room.';
+    button = 'Get in line';
+  } else if (act === 'join' && ui.joiningPaused) {
+    status =
+      'The server is busy, so new players are waiting to join games. ' +
+      'Get in line and you’ll join as soon as there’s room.';
+    button = 'Get in line';
+  }
+  const under = status ? `<p class="form-status" role="status">${esc(status)}</p>`
+    : hint ? `<p class="form-hint">${hint}</p>`
+    : '';
+  // Not once connected: a submission already sent may still be acted on.
+  const canLeave = connection.phase === 'waiting' || connection.phase === 'retrying';
+  const leave = canLeave
+    ? `<button type="button" data-act="leaveLine">${inLine ? 'Leave the line' : 'Cancel'}</button>`
+    : '';
+  // A refusal the status line already explains isn't repeated as a notice.
+  const notice = ui.notice && !status ? `<div class="notice">${esc(ui.notice)}</div>` : '';
+  return (
+    `<form class="card" data-form="${act}"><label>Your name` +
+    `<input name="name" maxlength="20" required autofocus value="${esc(load(formNameKey, seatStore()))}"></label>` +
+    `<button class="primary" ${disabled ? 'disabled' : ''}>${button}</button>` +
+    under +
+    leave +
+    notice +
+    '</form>'
+  );
+}
+
+// ------------------------------------------------------- the sample board ---
+
+/** The picture's markup, made once per load, so the page keeps one board while it re-renders. */
+let samplePicture = '';
+
+/**
+ * A board partway through a game, under the landing page's form, with a line
+ * on how the game is played. It is the game's own board, drawn from a made-up
+ * position, and nothing on it can be clicked.
+ */
+function sampleBoard(): string {
+  if (samplePicture) return samplePicture;
+  let board: GameView;
+  // A seed that makes no position costs only variety: show the board from one the test checks.
+  try {
+    board = sampleView();
+  } catch {
+    board = sampleView(FALLBACK_SEED);
+  }
+  const label =
+    'An example board partway through a four-player game: ' +
+    'numbered terrain tiles with Outposts, Towns and Paths in four colors';
+  samplePicture =
+    `<figure class="sample"><div class="board-wrap">${boardSvg(board, label)}</div>` +
+    '<figcaption>Tiles pay out resources when their number is rolled. Spend them on Paths, Outposts and Towns, ' +
+    `trade for what you’re short of, and be first to ${WIN_POINTS} points.</figcaption></figure>`;
+  return samplePicture;
+}
+
+/** Under the homepage's picture: where the game's code is, with GitHub's mark. */
+const SOURCE_LINK =
+  `<p class="source-link"><a href="https://github.com/xhci/hexagame.org">` +
+  `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path fill="currentColor" d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>` +
+  `GitHub</a></p>`;
+
+// --------------------------------------------------------------- the pages ---
+
+/** The homepage: what the game is, the form that creates one, and a picture of a board. */
+export function landingPage(connection: ConnectionClient): string {
+  return (
+    `<p class="lede">A hex-tile game of Outposts, Towns, Paths, and trade for up to ${MAX_PLAYERS} players.</p>` +
+    nameForm(connection, 'create', 'Create game', 'No sign-up. Create a game, then share its link.') +
+    sampleBoard() +
+    SOURCE_LINK
+  );
+}
+
+/** What an invite link opens: the form that joins its game. */
+export function invitePage(connection: ConnectionClient): string {
+  return (
+    '<p class="lede">You’ve been invited to a game.</p>' +
+    nameForm(connection, 'join', 'Join game', 'No sign-up needed.') +
+    sampleBoard()
+  );
+}
+
+/** While a page that holds a seat, or a rejoin link, gets back into its game. */
+export function rejoiningCard(connection: ConnectionClient): string {
+  const text = connection.line?.position ? `The server is full right now. ${esc(lineText(connection))}`
+    : connection.refusal ? `${turnedAwayText(connection)} You’ll rejoin your game as soon as there’s room…`
+    : 'Rejoining your game…';
+  return `<div class="card"><p>${text}</p></div>`;
+}
+
+/** The game this page was in is gone. `how` is how it had ended up, as far as the page knows. */
+export function expiredCard(how: 'idle' | 'finished' | 'unknown'): string {
+  const hours = IDLE_TTL_SECONDS / 3600;
+  const idle = `${hours} hour${hours === 1 ? '' : 's'} with no moves`;
+  const finished = `${FINISHED_TTL_SECONDS / 60} minutes after someone wins`;
+  const why = how === 'finished' ? `Finished games are cleared ${finished}.`
+    : how === 'idle' ? `Games are cleared after ${idle}, and this one sat idle too long.`
+    : `Games are cleared ${finished}, or after ${idle}.`;
+  return (
+    `<div class="card expired" role="alert"><h2>This game has expired</h2><p>${esc(why)}</p>` +
+    `<a class="button primary" href="${location.pathname}">Start a new game</a></div>`
+  );
+}
+
+/**
+ * Another tab or window has taken this page's seat. Loading the page again
+ * rejoins with the same token, which takes the seat back.
+ */
+export function movedAwayCard(): string {
+  return (
+    `<div class="card" role="alert"><p>${esc(SEAT_MOVED)}</p>` +
+    '<button class="button primary" data-reload>Play here instead</button></div>'
+  );
+}
+
+/**
+ * The server let this page's connection go, in a game nobody had changed for
+ * a while. The board is kept underneath, so going back shows it straight
+ * away, as after any dropped connection.
+ */
+export function idleCard(): string {
+  return (
+    `<div class="card" role="alert"><p>Nothing has happened in this game for ${IDLE_GAME_MS / 60_000} minutes, ` +
+    'so this page stopped following it. The other players see you as away until you come back.</p>' +
+    '<button class="button primary" data-act="backToGame">Back to the game</button></div>'
+  );
+}
+
+/**
+ * What ended the attempt to get into a game. After a rejoin link that failed
+ * where the browser holds a seat, it offers that seat, by name, since another
+ * tab may be playing in it.
+ */
+export function fatalCard(): string {
+  const seated = ui.rejoinRefused && ui.gameId && load(tokenKey(ui.gameId), seatStore());
+  const seatName = seated ? load(nameKey(ui.gameId), seatStore()) : '';
+  const backLabel = seatName ? `Back to the game as ${esc(seatName)}` : 'Back to this browser’s seat';
+  const back = seated ? `<button class="button primary" data-act="returnHere">${backLabel}</button> ` : '';
+  return (
+    `<div class="card"><p>${esc(ui.fatal)}</p>${back}` +
+    `<a class="button${seated ? '' : ' primary'}" href="${location.pathname}">Start a new game</a></div>`
+  );
+}
