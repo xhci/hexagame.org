@@ -94,7 +94,14 @@ import {
   tabStore,
   tokenKey,
 } from './storage.ts';
-import { normalizeSupplyTrade, offerNews, offersMoved, tradeAmountLimit, tradeProblem } from './trade.ts';
+import {
+  normalizeSupplyTrade,
+  offerNeedsYou,
+  offerNews,
+  offersMoved,
+  tradeAmountLimit,
+  tradeProblem,
+} from './trade.ts';
 import { coverCard, turnControls, victoryBanner } from './turn.ts';
 
 // ---------------------------------------------------------------- the page ---
@@ -780,10 +787,17 @@ function frontPage(): string {
  * (a prompt, an offer, a chosen spot's panel, the result) sits on top of that
  * bar, over the page, and takes no room in it. Everything else is under the
  * board. `pageNews` is what a wider page says above its table.
+ *
+ * The open offers are on top of the bar only while one is the player's
+ * business: one to answer, one they made, or one they accepted. Offers that
+ * are none of those are the first thing under the board, where they cover
+ * nothing.
  */
 function phoneTable(v: GameView, pageNews: string): string {
   const news = pageNews + refusalNotice(v) + theftNote();
-  const waiting = discardPrompt(v) + setupPrompt(v) + raiderPrompt(v) + tradePrompt(v) + selectionPanel(v);
+  const offers = tradePrompt(v);
+  const offersUp = v.offers.some(o => o.from === v.you || o.accepted?.includes(v.you) || offerNeedsYou(v, o));
+  const waiting = discardPrompt(v) + setupPrompt(v) + raiderPrompt(v) + (offersUp ? offers : '') + selectionPanel(v);
   const result = victoryBanner(v, connection.phase === 'connected');
   const myTurn = v.phase !== 'over' && v.active === v.you;
   return (
@@ -794,7 +808,7 @@ function phoneTable(v: GameView, pageNews: string): string {
     `<div class="dock-sheets">${news}${waiting}${result}</div>` +
     `<div class="dock-bar${myTurn ? ' my-turn' : ''}">${resourcesPanel(v, true)}${turnControls(v)}</div></aside>` +
     '<aside class="below" aria-label="Cards, trades and the game log">' +
-    `${rejoinLinks(v)}${piecesLeftRow(v)}${takeBackHint(v)}${progressPanel(v)}${tradeForms(v)}${referenceCards(v)}${gameLog(v)}</aside>` +
+    `${rejoinLinks(v)}${offersUp ? '' : offers}${piecesLeftRow(v)}${takeBackHint(v)}${progressPanel(v)}${tradeForms(v)}${referenceCards(v)}${gameLog(v)}</aside>` +
     `<div class="theme-slot">${SOURCE_LINK}</div></div>`
   );
 }

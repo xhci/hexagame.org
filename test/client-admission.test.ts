@@ -1684,6 +1684,16 @@ test('on a phone, what waits for the player and what the page has to say are on 
   table.show(game);
   assert.match(sheets(), /class="resource-loss".*class="trade-prompt needs-you"/s, 'under the news, nearest the bar');
 
+  // An offer the player accepted stays there. One they rejected is under the board, where it covers nothing.
+  const underBoard = () => /<aside class="below"[^>]*>(.*?)<\/aside>/s.exec(table.page.app.innerHTML)![1];
+  applyAction(game, 0, { action: 'accept', offer: game.offers[0].id }, Math.random);
+  table.show(game);
+  assert.match(sheets(), /class="trade-prompt "/, 'accepted');
+  applyAction(game, 0, { action: 'reject', offer: game.offers[0].id }, Math.random);
+  table.show(game);
+  assert.doesNotMatch(sheets(), /trade-prompt/, 'rejected');
+  assert.match(underBoard(), /^<section class="trade-prompt "/, 'the first thing under the board');
+
   // The result takes the place of the turn, which the bar no longer has.
   Object.assign(game, { phase: 'over', winner: 1, offers: [] });
   table.show(game);
