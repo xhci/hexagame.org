@@ -146,6 +146,8 @@ export const ui = {
   drawnHtml: '',
   /** The game and seat whose table is on the page, or '' while something else is. */
   tableShown: '',
+  /** The step on the board that the table last drawn asked of its player (main.ts, boardStep), or ''. */
+  boardStepShown: '',
 };
 
 /** What the player has filled in on the forms. Drafts survive re-renders. */

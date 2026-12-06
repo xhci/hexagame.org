@@ -99,7 +99,11 @@ function stat(column: PlayerColumn, player: number, secret: string): string {
   );
 }
 
-export function playersPanel(v: GameView): string {
+/**
+ * The list of players. Without `links`, an away player's row has no button
+ * for their rejoin link: rejoinLinks has it, for a page that puts it elsewhere.
+ */
+export function playersPanel(v: GameView, links = true): string {
   const columns = playerColumns(v);
   const hidden = hiddenPoints(v);
   const rows = v.players.map((p, i) => {
@@ -117,7 +121,7 @@ export function playersPanel(v: GameView): string {
       ` style="--player-color:${PLAYER_COLORS[p.color]}">` +
       `<span class="who"><span class="dot"></span><span class="name" title="${name}">${name}</span>` +
       tags.map(t => `<em>${t}</em>`).join('') +
-      rejoinButton(p, i, v.you, 'Rejoin link') +
+      (links ? rejoinButton(p, i, v.you, 'Rejoin link') : '') +
       '</span>' +
       `<span class="stats">${stats}</span>` +
       `<span class="points" title="Points. ${WIN_POINTS} win."><b>${p.points}</b>` +
@@ -134,4 +138,19 @@ export function playersPanel(v: GameView): string {
     rows.join('') +
     '</ul></section>'
   );
+}
+
+/**
+ * A line for each away player whose rejoin link the viewer can pass on, with
+ * the button for it. A phone's rows are too short for the button, and for the
+ * link itself where it has to be shown.
+ */
+export function rejoinLinks(v: GameView): string {
+  const lines = v.players
+    .map((p, i) => {
+      const button = rejoinButton(p, i, v.you);
+      return button ? `<p><span><strong>${esc(p.name)}</strong> is away.</span>${button}</p>` : '';
+    })
+    .join('');
+  return lines ? `<section class="rejoin-links" aria-label="Away players">${lines}</section>` : '';
 }

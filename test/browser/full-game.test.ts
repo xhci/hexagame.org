@@ -42,6 +42,9 @@ const SEATS = [
   { name: 'Cy', viewport: { width: 390, height: 844 } },
 ];
 
+/** The seat on the phone, whose board must stay where it is down the page all game. */
+const PHONE = 2;
+
 /**
  * The page ignores a click on an offer's button for half a second after the
  * offers move, so that a double-click can't answer twice. A player who has
@@ -159,6 +162,24 @@ async function until(seat: Seat, done: (view: GameView) => boolean, what: string
 /** The number of moves the game has had, which every page's view carries. */
 let moves = 0;
 
+/** How far down its page the phone's board was when the game started, once it has. */
+let boardStart: number | null = null;
+
+/**
+ * Checks that the phone's board is where it was when the game started. On a
+ * phone the page scrolls, so anything that came or went above the board would
+ * move it under the player's finger: a prompt, an offer, the turn passing.
+ */
+async function checkPhoneBoard(): Promise<void> {
+  const at = await seats[PHONE].page.evaluate(() => {
+    const board = document.querySelector('.board-wrap');
+    return board ? Math.round(board.getBoundingClientRect().top + window.scrollY) : null;
+  });
+  if (at === null) return;
+  boardStart ??= at;
+  assert.equal(at, boardStart, `where the board is on the phone's page after ${moves} moves`);
+}
+
 /**
  * Does something on a player's page that is one move of the game, and waits
  * until every page has it.
@@ -168,6 +189,7 @@ async function move(player: number, what: string, onPage: (page: Page) => Promis
   await onPage(seat.page);
   moves = (await until(seat, view => (view.moves ?? 0) > moves, what)).moves!;
   for (const other of seats) await until(other, view => (view.moves ?? 0) >= moves, what);
+  await checkPhoneBoard();
   if (seats.some(other => other.view!.offers.length)) await checkRedNotes();
 }
 
