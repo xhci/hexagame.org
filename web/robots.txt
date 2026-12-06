@@ -1,0 +1,8 @@
+# The front page is the only page. A game's address is in the URL fragment,
+# which crawlers never see, so no game can be crawled or indexed.
+User-agent: *
+Disallow: /queue
+Disallow: /status
+Disallow: /healthz
+
+Sitemap: https://www.hexagame.org/sitemap.xml

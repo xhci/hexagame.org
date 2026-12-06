@@ -1,0 +1,377 @@
+// npm run test:browser
+//
+// One whole game in real browsers, against the built server
+// (dist/server.js): three players, each in a browser of their own, from the
+// landing page to "You win!". Every move is a click or a choice on a page, as
+// a player would make it. What the players do is decided by player.ts, from
+// the view the server sent their page.
+//
+// The server's dice are fixed (DICE_SEED), so the game is the same one every
+// time, and ../full-game.test.ts plays it against the rules alone.
+//
+// Needs Playwright's Chromium: npx playwright install --only-shell chromium
+// A failed run leaves a picture of each page in test-results/. With
+// KEEP_PICTURES=1 a run that passes does too.
+
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { after, before, test } from 'node:test';
+import { type Browser, type BrowserContext, type Locator, type Page, chromium } from 'playwright';
+import { testServer } from '../../scripts/test-server.mjs';
+import { type GameView, CARD_NAMES, PIECE_LIMITS, RESOURCES, WIN_POINTS, piecesLeft } from '../../shared/game.ts';
+import { applyPatch } from '../../shared/patch.ts';
+import { movedSpots } from '../../web/src/recent-pieces.ts';
+import { offerShortfalls, offersMoved } from '../../web/src/trade.ts';
+import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './game.ts';
+
+/** A desktop, a window too narrow for the left column, and a phone: the stylesheet's three layouts. */
+const SEATS = [
+  { name: 'Ada', viewport: { width: 1280, height: 800 } },
+  { name: 'Ben', viewport: { width: 900, height: 700 } },
+  { name: 'Cy', viewport: { width: 390, height: 844 } },
+];
+/**
+ * The page ignores a click on an offer's button for half a second after the
+ * offers move, so that a double-click can't answer twice. A player who
+ * has read the offer is past that; so is this, with a little to spare.
+ */
+const OFFERS_SETTLE_MS = 600;
+/**
+ * A click on a corner or an edge does nothing for half a second after the
+ * page's last click put a piece down there or took one up, so that a
+ * double-click can't undo itself. A player who
+ * means to click there again is past that; so is this.
+ */
+const PIECE_SETTLE_MS = 600;
+/** How long a move may take to come back from the server and reach every page. */
+const MOVE_TIMEOUT_MS = 10_000;
+/** After this many turns the first player reloads their page, and must be back in their seat. */
+const RELOAD_AFTER_TURN = 10;
+/** Where a failed run leaves a picture of each page. CI keeps them. */
+const FAILURE_DIRECTORY = 'test-results';
+
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+
+/** One player's browser, and the view the server has sent it. */
+interface Seat {
+  name: string;
+  page: Page;
+  /** The page's view, rebuilt here from the messages the page has handled. */
+  view: GameView | null;
+  /** When this seat's offer buttons last moved. */
+  offersMovedAt: number;
+  /** When a piece last came or went at each corner and edge, as 'corner 12' or 'link 30'. */
+  spotsMovedAt: Map<string, number>;
+}
+
+const server = await testServer({ DICE_SEED: String(SEED) });
+let browser: Browser;
+const seats: Seat[] = [];
+/** Anything a page logged as an error (a refused script or connection is logged so), or threw. */
+const pageErrors: string[] = [];
+/** Refusals from the server. The players only make moves the rules allow, so there are none. */
+const refusals: string[] = [];
+
+before(async () => {
+  await server.start();
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  await server.dispose();
+});
+
+/** A browser of its own for one player: nothing stored is shared with the others. */
+async function openSeat({ name, viewport }: (typeof SEATS)[number]): Promise<Seat> {
+  const context: BrowserContext = await browser.newContext({ viewport });
+  // The page keeps its view to itself. Each message it gets from the server
+  // is noted here as well, in the same step in which the page handles it, so
+  // whatever has been read from this list is already on the screen.
+  await context.addInitScript(() => {
+    const frames: string[] = (window as any).__frames = [];
+    const Native = window.WebSocket;
+    window.WebSocket = class extends Native {
+      constructor(url: string | URL, protocols?: string | string[]) {
+        super(url, protocols);
+        this.addEventListener('message', event => frames.push(event.data));
+      }
+    };
+  });
+  const page = await context.newPage();
+  page.on('pageerror', error => pageErrors.push(`${name}: ${error}`));
+  page.on('console', message => { if (message.type() === 'error') pageErrors.push(`${name}: ${message.text()}`); });
+  const seat: Seat = { name, page, view: null, offersMovedAt: 0, spotsMovedAt: new Map() };
+  seats.push(seat);
+  return seat;
+}
+
+/** Brings a seat's view up to what its page has handled. */
+async function sync(seat: Seat): Promise<void> {
+  const frames: string[] = await seat.page.evaluate(() => (window as any).__frames?.splice(0) ?? []);
+  for (const frame of frames) {
+    const message = JSON.parse(frame);
+    if (message.type === 'error') refusals.push(`${seat.name}: ${message.message}`);
+    const next: GameView | null = message.type === 'state' ? message.state
+      : message.type === 'update' && message.changes && seat.view ? applyPatch(seat.view, message.changes) : seat.view;
+    if (next !== seat.view && offersMoved(seat.view, next!)) seat.offersMovedAt = Date.now();
+    if (next !== seat.view) for (const spot of movedSpots(seat.view, next!)) seat.spotsMovedAt.set(spot, Date.now());
+    seat.view = next;
+  }
+}
+
+/** Waits until a seat's page has a view of which `done` is true. */
+async function until(seat: Seat, done: (view: GameView) => boolean, what: string): Promise<GameView> {
+  for (const deadline = Date.now() + MOVE_TIMEOUT_MS; ; await sleep(5)) {
+    await sync(seat);
+    assert.deepEqual(refusals, [], 'the server refused a move');
+    if (seat.view && done(seat.view)) return seat.view;
+    assert.ok(Date.now() < deadline, `${seat.name}'s page never showed ${what}`);
+  }
+}
+
+/** The number of moves the game has had, which every page's view carries. */
+let moves = 0;
+
+/** Does something on a player's page that is one move of the game, and waits until every page has it. */
+async function move(player: number, what: string, onPage: (page: Page) => Promise<void>): Promise<void> {
+  const seat = seats[player];
+  await onPage(seat.page);
+  moves = (await until(seat, view => (view.moves ?? 0) > moves, what)).moves!;
+  for (const other of seats) await until(other, view => (view.moves ?? 0) >= moves, what);
+  if (seats.some(other => other.view!.offers.length)) await checkRedNotes();
+}
+
+/** How many red notes about missing cards the pages have shown. */
+let redNotes = 0;
+
+/** Checks that each page shows in red the notes about missing cards its view calls for, and nothing else. */
+async function checkRedNotes(): Promise<void> {
+  for (const seat of seats) {
+    const view = seat.view!;
+    const red = await seat.page.evaluate(() => Array.from(document.querySelectorAll('.offer-note.shortfall'), note => note.textContent!).sort());
+    assert.deepEqual(red, view.offers.flatMap(offer => offerShortfalls(view, offer)).sort(), `${seat.name}'s red notes after ${moves} moves`);
+    redNotes += red.length;
+  }
+}
+
+/** Waits out the half second in which a seat's offer buttons take no click. */
+async function offersSettled(player: number): Promise<void> {
+  await sleep(Math.max(0, seats[player].offersMovedAt + OFFERS_SETTLE_MS - Date.now()));
+}
+
+/** Clicks a corner or an edge, once the half second in which the page ignores a click there is past. */
+async function clickSpot(player: number, kind: 'corner' | 'link', index: number): Promise<void> {
+  const movedAt = seats[player].spotsMovedAt.get(`${kind} ${index}`);
+  if (movedAt !== undefined) await sleep(Math.max(0, movedAt + PIECE_SETTLE_MS - Date.now()));
+  await spot(seats[player].page, kind, index).click();
+}
+
+/** A corner, an edge or a tile of the board. The click lands on its middle. */
+const spot = (page: Page, kind: 'corner' | 'link' | 'tile', index: number) => page.locator(`[data-${kind}="${index}"]`);
+const button = (within: Page | Locator, name: string | RegExp) => within.getByRole('button', { name, exact: true });
+
+/** What a player's page shows of the game, to hold against the view the server sent it. */
+function shown(page: Page) {
+  return page.evaluate(() => {
+    const texts = (selector: string) => Array.from(document.querySelectorAll(selector), element => element.textContent!.trim());
+    return {
+      title: document.title,
+      turn: texts('.turn-title')[0] ?? null,
+      names: texts('.scoreboard li:not(.scoreboard-head) .name'),
+      points: texts('.scoreboard li:not(.scoreboard-head) .points > b').map(Number),
+      hand: texts('.my-resources-panel .chip > b').map(Number),
+      toPlace: texts('.pieces-left .piece > b').map(Number),
+      outposts: document.querySelectorAll('.corner.owned').length,
+      paths: document.querySelectorAll('.link.owned').length,
+      // A refusal, a lost connection, moves the server lost, a page from another release.
+      trouble: texts('.notice, .conn, .lost-moves'),
+      // Nothing on the page is wider than the window.
+      overflows: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    };
+  });
+}
+
+/** Checks every page against its player's view. Called when nothing is on its way. */
+async function checkPages(): Promise<void> {
+  for (const seat of seats) {
+    const view = seat.view!;
+    const active = view.players[view.active ?? view.winner!];
+    assert.deepEqual(await shown(seat.page), {
+      title: `${seat.name} · Hexagame`,
+      turn: view.phase === 'over' ? null : view.active === view.you ? 'Your turn' : `${active.name}’s turn`,
+      names: view.players.map(player => player.name),
+      points: view.players.map(player => player.points),
+      hand: RESOURCES.map(resource => view.hand[resource]),
+      toPlace: (Object.keys(PIECE_LIMITS) as (keyof typeof PIECE_LIMITS)[]).map(kind => piecesLeft(view, view.you, kind)),
+      outposts: view.corners.filter(corner => corner.owner !== null).length,
+      paths: view.links.filter(link => link.owner !== null).length,
+      trouble: [],
+      overflows: false,
+    }, `${seat.name}'s page after ${moves} moves`);
+  }
+}
+
+/** The players' moves, made on their pages. */
+const table: Table = {
+  view: async player => seats[player].view!,
+
+  placeOutpost: (player, corner) => move(player, 'the starting Outpost', () => clickSpot(player, 'corner', corner)),
+  placePath: (player, link) => move(player, 'the starting Path', () => clickSpot(player, 'link', link)),
+  pickUpOutpost: player => move(player, 'the Outpost picked up', page => button(page, 'Pick up Outpost').click()),
+  roll: player => move(player, 'the roll', page => button(page, 'Roll dice').click()),
+
+  async endTurn(player) {
+    await move(player, 'the turn ended', page => button(page, 'End turn').click());
+    await checkPages();
+  },
+
+  discard: (player, cards) => move(player, 'the discard', async page => {
+    for (const resource of RESOURCES) {
+      if (cards[resource]) await page.getByLabel(`${resource} to discard`).selectOption(String(cards[resource]));
+    }
+    await button(page, /^Discard \d+ cards$/).click();
+  }),
+
+  moveRaider: (player, tile, victim) => move(player, 'the Raider moved', async page => {
+    await spot(page, 'tile', tile).click();
+    if (victim !== undefined) await page.locator('#victim').selectOption(String(victim));
+    await button(page, victim === undefined ? 'Move the Raider' : 'Move and steal').click();
+  }),
+
+  build: (player, step) => move(player, `the ${step.do}`, async page => {
+    // A click builds. One on an Outpost built this turn
+    // opens its panel instead, to choose between a Town and picking it up.
+    await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
+    const panel = page.locator('.selection-panel');
+    if (step.do === 'upgrade' && await panel.count()) await button(panel, 'Upgrade to Town').click();
+  }),
+
+  pickUp: (player, step) => move(player, `the ${step.do} picked up`, async page => {
+    // A click on a piece placed this turn picks it up, or turns a Town back
+    // into an Outpost. One on an Outpost that could
+    // also become a Town opens its panel instead.
+    await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
+    const panel = page.locator('.selection-panel');
+    if (await panel.count()) await button(panel, 'Pick up Outpost').click();
+  }),
+
+  supply: (player, { rate, give, get }) => move(player, 'the supply trade', async page => {
+    await page.getByLabel(`Give resource at ${rate}:1`).selectOption(give);
+    await page.getByLabel(`Receive resource at ${rate}:1`).selectOption(get);
+    await button(page, `Trade ${rate} ${give} for 1 ${get}`).click();
+  }),
+
+  offer: (player, give, want) => move(player, 'the offer', async page => {
+    await page.getByLabel(`Give ${give}`, { exact: true }).selectOption('1');
+    await page.getByLabel(`Request ${want}`, { exact: true }).selectOption('1');
+    await button(page, 'Post offer').click();
+  }),
+
+  async withdraw(player) {
+    await offersSettled(player);
+    await move(player, 'the offer withdrawn', page => button(page, 'Withdraw').click());
+  },
+
+  async answer(player, _offer, accept) {
+    await offersSettled(player);
+    await move(player, 'the answer', page => button(page.locator('.trade-prompt'), accept ? 'Accept' : 'Reject').click());
+  },
+
+  async trade(player, _offer, partner) {
+    await offersSettled(player);
+    await move(player, 'the trade', page => button(page, `Trade with ${seats[partner].name}`).click());
+  },
+
+  buyCard: player => move(player, 'the Progress Card', page => button(page, /^Draw card · \d+ left$/).click()),
+
+  playCard: (player, { kind, resource, resources }) => move(player, `the ${CARD_NAMES[kind]} played`, async page => {
+    await button(page, `Play ${CARD_NAMES[kind]}`).click();
+    if (kind === 'cavalry' || kind === 'freePaths') return;
+    const options = page.locator('.card-options');
+    if (kind === 'seizure') await options.getByLabel('Choose one resource type').selectOption(resource);
+    else {
+      for (const [slot, chosen] of resources.entries()) {
+        await options.locator('.resource-picker > summary').nth(slot).click();
+        await options.locator(`[data-slot="${slot}"][data-resource="${chosen}"]`).click();
+      }
+    }
+    await button(options, 'Play').click();
+  }),
+};
+
+/** From the landing page to a started game: one player creates it, the others follow its invite link. */
+async function sitDown(): Promise<void> {
+  // One after another, so that the seats are in the order the players join in.
+  for (const seat of SEATS) await openSeat(seat);
+  const [ada, ben, cy] = seats;
+  await ada.page.goto(server.origin);
+  await ada.page.getByLabel('Your name').fill(ada.name);
+  await button(ada.page, 'Create game').click();
+  await ada.page.getByRole('heading', { name: 'Waiting for players' }).waitFor();
+  assert.ok(await button(ada.page, 'Needs 2 more players to start').isDisabled());
+  const invite = await ada.page.getByLabel('Invite link').inputValue();
+
+  for (const seat of [ben, cy]) {
+    await seat.page.goto(invite);
+    await seat.page.getByLabel('Your name').fill(seat.name);
+    await button(seat.page, 'Join game').click();
+    await seat.page.getByRole('heading', { name: 'Waiting for players' }).waitFor();
+  }
+  for (const seat of seats) await until(seat, view => view.players.length === PLAYERS, 'all three players');
+
+  // Ben takes a color, and the others see that it is taken.
+  await move(1, 'Ben’s color', page => page.getByRole('button', { name: 'Lavender' }).click());
+  assert.equal(await ben.page.getByRole('button', { name: 'Lavender' }).getAttribute('aria-pressed'), 'true');
+  assert.ok(await ada.page.getByRole('button', { name: 'Lavender taken' }).isDisabled());
+
+  // Any player can start the game: Cy does, on the phone.
+  await move(2, 'the game started', page => button(page, 'Start game').click());
+  await checkPages();
+}
+
+/** The first player loads the page again, and is back in their seat with the game as it stands. */
+async function reload(): Promise<void> {
+  const seat = seats[0];
+  seat.view = null;
+  await seat.page.reload();
+  await until(seat, view => (view.moves ?? 0) === moves, 'the game after a reload');
+  await seat.page.locator('.board').waitFor();
+  await checkPages();
+}
+
+/** Leaves a picture of every page as it is now, where it can be looked at afterwards. */
+async function keepPictures(): Promise<void> {
+  mkdirSync(FAILURE_DIRECTORY, { recursive: true });
+  for (const seat of seats) {
+    await seat.page.screenshot({ path: `${FAILURE_DIRECTORY}/full-game-${seat.name}.png`, fullPage: true }).catch(() => {});
+  }
+}
+
+test('three players in three browsers play a whole game against the built server', { timeout: 240_000 }, async () => {
+  let played: Played;
+  try {
+    await sitDown();
+    played = await playGame(table, async turns => { if (turns === RELOAD_AFTER_TURN) await reload(); });
+    await checkPages();
+
+    // The game is over on every page, and each says who won.
+    const winner = seats[played.winner];
+    for (const seat of seats) {
+      const banner = seat.page.locator('.victory-banner');
+      assert.equal(await banner.getByRole('heading').textContent(), seat === winner ? 'You win!' : `${winner.name} wins!`);
+      assert.match((await banner.textContent())!, new RegExp(`${seat.view!.players[played.winner].points} points · Winning total: ${WIN_POINTS}`));
+      assert.equal(await seat.page.locator('.turn-controls').count(), 0);
+    }
+    // The game had each kind of step, so each was made on a page.
+    assert.deepEqual(STEPS.filter(step => !played.steps[step]), []);
+    assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
+    assert.deepEqual(pageErrors, [], 'a page logged an error');
+    assert.deepEqual(refusals, [], 'the server refused a move');
+  } catch (error) {
+    await keepPictures();
+    throw error;
+  }
+  if (process.env.KEEP_PICTURES) await keepPictures();
+  console.log(`${seats[played.winner].name} won after ${played.turns} turns and ${moves} moves: ${STEPS.map(step => `${played.steps[step]} ${step}`).join(', ')}`);
+});

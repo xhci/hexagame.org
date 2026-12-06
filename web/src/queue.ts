@@ -1,0 +1,210 @@
+import {
+  LINE_CHECK_FAR_MS, LINE_CHECK_NEAR_MS, LINE_NEAR_FRONT,
+  type LineKind, type LineStatus,
+} from '../../shared/admission.ts';
+
+export interface QueuePosition<T> {
+  kind: LineKind;
+  ticket: string;
+  position: number;
+  checkAgainMs: number;
+  message: T;
+}
+
+interface Attempt<T> extends QueuePosition<T> {
+  /** The seat a return is for: its token, or the code from a rejoin link. */
+  seat?: { gameId: string; token: string } | { gameId: string; rejoin: string };
+  /**
+   * The game a join or a return is for. It goes in the request's address,
+   * where a proxy can read it without opening the body, so that a server made
+   * of several processes can send the request to the one that holds the game. A create is for no game yet.
+   */
+  game?: string;
+  checking: boolean;
+  checkedAt: number;
+  keepalive?: boolean;
+}
+
+interface Options<T> {
+  changed: () => void;
+  admitted: (position: QueuePosition<T>) => void;
+  failed: (kind: LineKind, error: unknown) => void;
+  /**
+   * Called with the release the server said it is on, each time a ticket is
+   * taken and before anything is done with it. Returning true means the page
+   * is reloading for that release: the ticket is given back and nothing more
+   * happens.
+   */
+  release?: (release: unknown, position: QueuePosition<T>) => boolean;
+  fetch?: typeof fetch;
+  now?: () => number;
+  random?: () => number;
+  schedule?: (run: () => void, ms: number) => () => void;
+}
+
+export class QueueRequestError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** Owns one queue attempt, its polling timer, and any requests still in flight. */
+export class QueueClient<T> {
+  private attempt: Attempt<T> | null = null;
+  private cancelTimer: (() => void) | undefined;
+  private returnRequests: Promise<void> | undefined;
+  private readonly options: Required<Options<T>>;
+
+  constructor(options: Options<T>) {
+    this.options = {
+      fetch: (...args) => fetch(...args), now: Date.now, random: Math.random, release: () => false,
+      schedule: (run, ms) => {
+        const timer = setTimeout(run, ms);
+        return () => clearTimeout(timer);
+      },
+      ...options,
+    };
+  }
+
+  get state(): Readonly<QueuePosition<T>> | null {
+    return this.attempt;
+  }
+
+  async enter(kind: LineKind, message: T, seat?: Attempt<T>['seat'], game?: string): Promise<void> {
+    this.cancel();
+    const attempt: Attempt<T> = {
+      // A return's seat says which game it is in, so a return can't go without.
+      kind, message, seat, game: game ?? seat?.gameId, ticket: '', position: 0, checkAgainMs: LINE_CHECK_NEAR_MS,
+      checking: false, checkedAt: 0,
+    };
+    this.attempt = attempt;
+    this.options.changed();
+    return kind === 'return'
+      ? this.serializeReturn(() => this.requestTicket(attempt))
+      : this.requestTicket(attempt);
+  }
+
+  private async requestTicket(attempt: Attempt<T>): Promise<void> {
+    // A replacement can itself be canceled while waiting for return cleanup.
+    if (this.attempt !== attempt) return;
+    const { kind, seat, game } = attempt;
+    try {
+      const response = await this.options.fetch(`/queue?kind=${kind}${game ? `&game=${encodeURIComponent(game)}` : ''}`, {
+        method: 'POST', cache: 'no-store',
+        headers: seat ? { 'content-type': 'application/json' } : undefined,
+        body: seat ? JSON.stringify(seat) : undefined,
+      });
+      const body = await response.json();
+      if (this.attempt !== attempt) {
+        // A canceled POST can still create a ticket. Give that ticket back.
+        if (response.ok && body.ticket) await this.release(body.ticket, attempt.keepalive);
+        return;
+      }
+      if (!response.ok) throw new QueueRequestError(body.error ?? 'The server is busy. Try again in a few minutes.', response.status);
+      attempt.ticket = body.ticket;
+      if (this.options.release(body.release, attempt)) {
+        // As on leaving the page: the request to give the ticket back outlives it.
+        this.cancel(true);
+        return;
+      }
+      this.receive(attempt, body);
+    } catch (error) {
+      if (this.attempt !== attempt) return;
+      this.attempt = null;
+      this.options.failed(kind, error);
+      this.options.changed();
+    }
+  }
+
+  leave(keepalive = false): void {
+    this.cancel(keepalive);
+    this.options.changed();
+  }
+
+  /** A visible tab checks promptly, unless it just checked. */
+  checkIfDue(): void {
+    if (this.attempt && this.options.now() - this.attempt.checkedAt > 5000) void this.check();
+  }
+
+  async check(): Promise<void> {
+    const attempt = this.attempt;
+    if (!attempt?.ticket || attempt.checking) return;
+    this.cancelTimer?.();
+    attempt.checking = true;
+    attempt.checkedAt = this.options.now();
+    try {
+      const response = await this.options.fetch(`/queue/${attempt.ticket}`, { cache: 'no-store' });
+      if (this.attempt !== attempt) return;
+      if (response.status === 404) {
+        // The server restarted or forgot this ticket. Retake it with the same intent.
+        attempt.ticket = '';
+        await this.enter(attempt.kind, attempt.message, attempt.seat, attempt.game);
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const status: LineStatus = await response.json();
+      if (this.attempt !== attempt) return;
+      this.receive(attempt, status);
+    } catch {
+      if (this.attempt === attempt) this.schedule(attempt, LINE_CHECK_NEAR_MS);
+    } finally {
+      attempt.checking = false;
+    }
+  }
+
+  private receive(attempt: Attempt<T>, status: LineStatus): void {
+    if ('go' in status) {
+      this.cancelTimer?.();
+      this.attempt = null;
+      this.options.admitted(attempt);
+    } else {
+      attempt.position = status.position;
+      // Older servers may omit the polling hint during a deploy.
+      attempt.checkAgainMs = status.checkAgainMs ?? (status.position <= LINE_NEAR_FRONT ? LINE_CHECK_NEAR_MS : LINE_CHECK_FAR_MS);
+      this.schedule(attempt, attempt.checkAgainMs);
+    }
+    this.options.changed();
+  }
+
+  private schedule(attempt: Attempt<T>, ms: number): void {
+    this.cancelTimer?.();
+    this.cancelTimer = this.options.schedule(() => {
+      if (this.attempt === attempt) void this.check();
+    }, ms * (0.8 + this.options.random() * 0.4));
+  }
+
+  private cancel(keepalive = false): void {
+    this.cancelTimer?.();
+    this.cancelTimer = undefined;
+    const attempt = this.attempt;
+    this.attempt = null;
+    if (!attempt) return;
+    attempt.keepalive = keepalive;
+    if (attempt.ticket) {
+      const release = () => this.release(attempt.ticket, keepalive);
+      if (attempt.kind === 'return') void this.serializeReturn(release);
+      else void release();
+    }
+  }
+
+  /** The server reuses return tickets by seat: finish cleanup before asking again. */
+  private serializeReturn(run: () => Promise<void>): Promise<void> {
+    const request = this.returnRequests ? this.returnRequests.then(run) : run();
+    // Keep the chain usable even if a callback throws.
+    const settled = request.catch(() => {});
+    this.returnRequests = settled;
+    void settled.then(() => {
+      if (this.returnRequests === settled) this.returnRequests = undefined;
+    });
+    return request;
+  }
+
+  private async release(ticket: string, keepalive = false): Promise<void> {
+    try {
+      await this.options.fetch(`/queue/${ticket}`, { method: 'DELETE', keepalive });
+    } catch { /* An unreachable server will eventually expire the ticket. */ }
+  }
+}

@@ -1,0 +1,31 @@
+{
+  "name": "hexagame",
+  "version": "0.1.0",
+  "private": true,
+  "license": "ISC",
+  "repository": "github:xhci/hexagame.org",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "test:browser": "npm run build && node --test test/browser/*.test.ts",
+    "fuzz": "node scripts/fuzz-bot-games.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "start": "node dist/server.js",
+    "dev": "npm run build && node --watch backend/server.ts"
+  },
+  "dependencies": {
+    "lru-cache": "^11.5.3",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.28.1",
+    "playwright": "1.65.2",
+    "typescript": "^5.7.2"
+  }
+}

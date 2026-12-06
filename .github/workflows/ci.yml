@@ -1,0 +1,160 @@
+name: Test and release
+
+# A pull request is tested, once for each push to it. A push to main is
+# tested, built and published as a release. A pull request from a fork runs
+# with a token that can only read, and gets no secrets: this repository has
+# none.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request stops the run for the older one. A run on
+# main is never stopped: each commit there gets its own release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+
+  # One whole game played in a real browser, against the server as it is
+  # built for production. Chromium is the build that the pinned Playwright
+  # names, so the browser changes only when package-lock.json does. The
+  # libraries it needs are already on the runner, so apt is not run. The
+  # Ubuntu release is named, so a new one is taken on by choice.
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --only-shell chromium
+      - run: npm run test:browser
+      # A picture of each player's page as it was when the game stopped.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-pages
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Builds what a server runs: the page, the server as one file, and the
+  # packages the server needs, in one archive. All of the project's code and
+  # dependencies run here, in a job whose token can only read.
+  build:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, browser]
+    runs-on: ubuntu-latest
+    outputs:
+      archive: ${{ steps.pack.outputs.archive }}
+      tag: ${{ steps.pack.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No npm cache here, so a cache written by another run can't feed the
+      # release.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Build
+        run: |
+          npm ci --ignore-scripts
+          npm run build
+          npm prune --omit=dev --ignore-scripts
+      # The archive is named for the commit it was built from. Unpacked, it
+      # runs with "node dist/server.js". The licence goes with every copy.
+      - name: Pack the release
+        id: pack
+        run: |
+          commit=${GITHUB_SHA::12}
+          archive="hexagame-$commit.tar.gz"
+          mkdir "$RUNNER_TEMP/release"
+          tar -czf "$RUNNER_TEMP/release/$archive" \
+            LICENSE package.json package-lock.json dist web/dist node_modules
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          echo "tag=build-$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 1
+
+  # Publishes the archive. This is the only job that can write to the
+  # repository, so it runs none of the project's code: it does not check the
+  # repository out, and installs nothing. It signs a statement of where the
+  # archive was built (which repository, which commit, which workflow), which
+  # anyone can check with "gh attestation verify", and then makes the release.
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to make the release and its tag
+      id-token: write # lets the job prove to the signing service which workflow it is
+      attestations: write # to store the signed statement with the repository
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # A commit is released once. If this run is started again, the build
+      # job makes a new archive, which would not be the one already
+      # published, so the job stops here, before anything is signed, and
+      # leaves that release alone.
+      - name: Stop if this commit is already released
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "Release $TAG is already published. This run's archive was not."
+            exit 1
+          fi
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: release/${{ needs.build.outputs.archive }}
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARCHIVE: ${{ needs.build.outputs.archive }}
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          digest=$(sha256sum "release/$ARCHIVE" | cut -d ' ' -f 1)
+          {
+            echo "Built from commit $GITHUB_SHA."
+            echo
+            echo "SHA-256 of \`$ARCHIVE\`: \`$digest\`"
+            echo
+            echo "To check where it was built:"
+            echo
+            echo '```'
+            echo "gh attestation verify $ARCHIVE --repo $GITHUB_REPOSITORY"
+            echo '```'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" "release/$ARCHIVE" \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

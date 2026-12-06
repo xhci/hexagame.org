@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" class="logo" aria-hidden="true">
+  <!-- Hexagame: three tiles meet at one corner, where an Outpost stands on three Paths.
+       Colors are the site's own: accent teal, page cream, grain gold.
+       apple-touch-icon.png is this at 180 px with square corners.
+       The page header draws this same file inline (web/src/main.ts), where
+       style.css recolors the ground, edges and pieces for the dark theme. -->
+  <rect class="ground" width="64" height="64" rx="15" fill="#1f6f78"/>
+  <g class="edges" fill="none" stroke="#f3efe6" stroke-width="4" stroke-linejoin="round">
+    <polygon points="32,9 43.88,15.86 43.88,29.57 32,36.43 20.12,29.57 20.12,15.86"/>
+    <polygon points="20.12,29.57 32,36.43 32,50.14 20.12,57 8.25,50.14 8.25,36.43"/>
+    <polygon points="43.88,29.57 55.75,36.43 55.75,50.14 43.88,57 32,50.14 32,36.43"/>
+  </g>
+  <g class="pieces" stroke="#e5c45d" stroke-width="4" stroke-linecap="round">
+    <line x1="32" y1="36.43" x2="32" y2="47.54"/>
+    <line x1="32" y1="36.43" x2="22.37" y2="30.87"/>
+    <line x1="32" y1="36.43" x2="41.63" y2="30.87"/>
+  </g>
+  <polygon class="ground pieces" points="25.69,42.07 25.69,34.5 32,29.2 38.31,34.5 38.31,42.07" fill="#1f6f78" stroke="#e5c45d" stroke-width="3.2" stroke-linejoin="round"/>
+</svg>

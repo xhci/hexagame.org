@@ -1,0 +1,77 @@
+import { RESOURCES, awaitsAnswer, handSize, tradingOpen, hasResources, supplyRate, type GameView, type Offer, type Hand, type Resource } from '../../shared/game.ts';
+
+export { tradingOpen } from '../../shared/game.ts';
+
+/** Request limits are fixed, independent of supply counts and opponents' hands. */
+export function tradeAmountLimit(v: GameView, side: 'give' | 'want', resource: Resource, give: Hand, want: Hand): number {
+  if (side === 'give') return want[resource] ? 0 : v.hand[resource];
+  return give[resource] ? 0 : 19;
+}
+
+/** Whether the form's problem is that the player no longer holds what it offers, which the page shows in red. */
+export function tradeShortfall(v: GameView, give: Hand): boolean {
+  return tradingOpen(v) && !hasResources(v.hand, give);
+}
+
+export function tradeProblem(v: GameView, give: Hand, want: Hand): string {
+  if (!tradingOpen(v)) return 'Trading is available during the Action Phase.';
+  if (tradeShortfall(v, give)) return 'You no longer have all the resources offered.';
+  if (RESOURCES.some(r => give[r] && want[r])) return 'Give and receive different resource types.';
+  if (!RESOURCES.some(r => give[r]) || !RESOURCES.some(r => want[r])) return 'Pick what you’ll give and what you want.';
+  if (RESOURCES.some(r => !Number.isInteger(want[r]) || want[r] < 0 || want[r] > 19)) return 'Request between 0 and 19 of each resource.';
+  return '';
+}
+
+export interface SupplyTrade { give: Resource; get: Resource }
+
+/** Reconciles a saved selection with the posts and supply in the latest view. */
+export function normalizeSupplyTrade(v: GameView, rate: number, trade: SupplyTrade): SupplyTrade {
+  const eligible = RESOURCES.filter(resource => supplyRate(v, v.you, resource) === rate);
+  if (!eligible.length) return trade;
+  const give = eligible.includes(trade.give) ? trade.give : eligible[0];
+  const get = trade.get !== give ? trade.get
+    : RESOURCES.find(resource => resource !== give && v.supply[resource] > 0)
+      ?? RESOURCES.find(resource => resource !== give)!;
+  return { give, get };
+}
+
+/**
+ * The notes on an offer that say who lacks the cards it needs, which the page
+ * shows in red. Other hands are hidden, so another
+ * player counts as short only when they hold fewer cards than their side.
+ */
+export function offerShortfalls(v: GameView, offer: Offer): string[] {
+  const name = (i: number) => v.players[i].name;
+  if (offer.from === v.you) {
+    const notes = hasResources(v.hand, offer.give) ? [] : ['You no longer have all you offered.'];
+    if (offer.from !== v.turn) return notes;
+    return [...notes, ...(offer.accepted ?? []).filter(i => v.players[i].cards < handSize(offer.want)).map(i => `${name(i)} no longer has the cards you asked for.`)];
+  }
+  const answering = awaitsAnswer(v, offer, v.you);
+  if (!answering && !offer.accepted?.includes(v.you)) return [];
+  const notes = hasResources(v.hand, offer.want) ? [] : ['You don’t have the cards this asks for.'];
+  // Only the active player's acceptance makes the trade at once, so only they need the maker to hold it.
+  if (answering && v.active === v.you && v.players[offer.from].cards < handSize(offer.give)) notes.push(`${name(offer.from)} no longer has the cards offered.`);
+  return notes;
+}
+
+/** Whether an offer waits for this player: to answer it, or to choose among those who accepted theirs. */
+export function offerNeedsYou(v: Pick<GameView, 'turn' | 'you'>, offer: Offer): boolean {
+  return awaitsAnswer(v, offer, v.you) || offer.from === v.you && !!offer.accepted?.length;
+}
+
+/** Whether an update brings something to show this player in the trade offers: an offer to answer or of their own, or an acceptance of theirs. */
+export function offerNews(previous: GameView | null, next: GameView): boolean {
+  return next.offers.some(offer => {
+    const before = previous?.id === next.id ? previous.offers.find(o => o.id === offer.id) : undefined;
+    if (!before) return offer.from === next.you || offerNeedsYou(next, offer);
+    return offer.from === next.you && !!offer.accepted?.some(i => !before.accepted?.includes(i));
+  });
+}
+
+/** Whether an update moves the offers' buttons: an offer comes or goes, this player's own answer changes them, or a red note above them comes or goes. */
+export function offersMoved(previous: GameView | null, next: GameView): boolean {
+  if (!previous) return false;
+  const key = (v: GameView) => v.offers.map(o => `${o.id}:${awaitsAnswer(v, o, v.you)}:${!!o.accepted?.includes(v.you)}:${offerShortfalls(v, o).join('|')}`).join();
+  return key(previous) !== key(next);
+}
