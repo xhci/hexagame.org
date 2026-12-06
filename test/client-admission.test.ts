@@ -65,6 +65,8 @@ function browser(
   /** Addresses the page opened in new tabs. */
   const opened: string[] = [];
   const timers = new Map<number, { at: number; run: () => void }>();
+  /** The page's clock stands still at the time it was loaded, until a test moves it on. */
+  const loaded = Date.now();
   let time = 0, nextTimer = 0, skipped = 0, reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
@@ -118,7 +120,7 @@ function browser(
   const context = createContext({
     URLSearchParams,
     performance,
-    Date: { now: () => Date.now() + skipped },
+    Date: { now: () => loaded + skipped },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
     document,
     location: {
@@ -215,6 +217,8 @@ function browser(
       narrow.changed();
     },
     nextTimerRuns,
+    /** The time by the page's clock. */
+    now: () => loaded + skipped,
     /** Moves the page's clock on, without running timers. */
     later(ms: number) { skipped += ms; },
     /** Runs the next timer and returns how long it waited. */
@@ -1672,15 +1676,15 @@ test('a create or join left over from a reload is dropped when it is old, or for
   const stash = (intent: object, at = Date.now()): [string, string][] =>
     [['hexagame:resume', JSON.stringify({ at, intent })]];
   const create = { kind: 'create', message: { action: 'create', name: 'Ada' } };
-  const cases: [Parameters<typeof browser>[0], string | undefined, [string, string][]][] = [
-    ['create', undefined, stash(create, Date.now() - 5 * 60_000)],
-    ['join', undefined, stash({ kind: 'join', message: { action: 'join', gameId: 'another', name: 'Ada' } })],
-    ['join', undefined, stash(create)],
-    ['create', undefined, stash({ kind: 'return', message: { action: 'join', gameId: 'game', token: 'stolen' } })],
-    ['create', undefined, [['hexagame:resume', '{"at":']]],
+  const cases: ['create' | 'join', [string, string][]][] = [
+    ['create', stash(create, Date.now() - 5 * 60_000)],
+    ['join', stash({ kind: 'join', message: { action: 'join', gameId: 'another', name: 'Ada' } })],
+    ['join', stash(create)],
+    ['create', stash({ kind: 'return', message: { action: 'join', gameId: 'game', token: 'stolen' } })],
+    ['create', [['hexagame:resume', '{"at":']]],
   ];
-  for (const [kind, hash, tab] of cases) {
-    const page = browser(kind, hash, { tab });
+  for (const [kind, tab] of cases) {
+    const page = browser(kind, undefined, { tab });
     await flush();
     assert.deepEqual(page.requests.filter(url => url.startsWith('/queue')), [], JSON.stringify(tab));
     assert.equal(page.sockets.length, 0);
@@ -1734,6 +1738,17 @@ test('a ticket retaken after it lapsed, or after the server forgot it, still nam
   assert.deepEqual(
     page.requests.filter(url => url.startsWith('/queue?')),
     ['/queue?kind=join&game=game', '/queue?kind=join&game=game'],
+  );
+
+  // The server forgets the ticket of a page that is waiting in line: its next check finds none.
+  const inLine = browser('join');
+  inLine.waitInLine();
+  await inLine.submit();
+  inLine.failQueue(404);
+  await inLine.step();
+  assert.deepEqual(
+    inLine.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=join&game=game', '/queue/ticket', '/queue?kind=join&game=game'],
   );
 });
 
@@ -1944,7 +1959,7 @@ test('the cover says what waits for its player, without their hand', async () =>
   assertNothingPrivate(html);
 
   Object.assign(game, { discards: [0, 0, 0], mustRaid: false });
-  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 30_000 }];
+  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 30_000 }];
   show(game);
   assert.match(page.app.innerHTML, /class="card hand-cover needs-you"/);
   assert.match(
@@ -1957,7 +1972,7 @@ test('the cover says what waits for its player, without their hand', async () =>
 
   Object.assign(game, { turn: 1 });
   game.offers = [
-    { id: 2, from: 1, give: { rock: 1 }, want: { clay: 1 }, expiresAt: Date.now() + 30_000, accepted: [0, 2] },
+    { id: 2, from: 1, give: { rock: 1 }, want: { clay: 1 }, expiresAt: page.now() + 30_000, accepted: [0, 2] },
   ];
   show(game);
   assert.match(
@@ -2089,7 +2104,7 @@ test('what updates under the cover would bring into view is brought into view on
 test('an update that changes nothing on the cover leaves it on the page, offer bar and all', async () => {
   const { page, show } = await bosTab();
   const game = gameInPlay(0);
-  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 30_000 }];
+  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 30_000 }];
   show(game);
   page.look('away');
   let html = page.app.innerHTML, draws = 0;
@@ -2105,7 +2120,7 @@ test('an update that changes nothing on the cover leaves it on the page, offer b
   show(game);
   assert.equal(draws, 0, 'a second later, the bar would be drawn a second further on, but it runs on where it is');
   // Ada posts again: a new offer, with its own 60 seconds.
-  game.offers = [{ id: 2, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 60_000 }];
+  game.offers = [{ id: 2, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 60_000 }];
   show(game);
   assert.equal(draws, 1);
   Object.assign(game, { turn: 1 });

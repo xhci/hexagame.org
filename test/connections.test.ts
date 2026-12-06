@@ -129,7 +129,7 @@ test('missing, invalid, and spent tickets are refused even while there is room',
 });
 
 test('a bad frame from a turned-away client does not take the server down', async () => {
-  const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(1);
+  const { http, wss, url, ticketUrl, admitted } = await serve(1);
   const { port } = http.address() as AddressInfo;
   let raw: ReturnType<typeof connect> | undefined;
   try {
@@ -239,7 +239,7 @@ test('a ticket is not spent on an upgrade whose handshake fails', async () => {
 });
 
 test('a turned-away client that never finishes closing does not hold a slot', async () => {
-  const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(1);
+  const { http, wss, url, ticketUrl, admitted } = await serve(1);
   const { port } = http.address() as AddressInfo;
   let raw: ReturnType<typeof connect> | undefined;
   try {
@@ -361,7 +361,7 @@ test('a load gate closes at its limit and opens again only below the lower level
 });
 
 test('a client that stops reading is dropped once its unsent bytes pass the limit', async () => {
-  const { http, wss, url, ticketUrl } = await serve(10);
+  const { http, wss, url } = await serve(10);
   try {
     const limit = 16 * 1024;
     const accepted = once(wss, 'connection');
@@ -398,7 +398,7 @@ test('a client that stops reading is dropped once its unsent bytes pass the limi
 });
 
 test('a client that keeps reading is not dropped', async () => {
-  const { http, wss, url, ticketUrl } = await serve(10);
+  const { http, wss, url } = await serve(10);
   try {
     const accepted = once(wss, 'connection');
     const client = await dial(url);

@@ -267,7 +267,7 @@ test('failed return cleanup does not block a replacement', async () => {
   f.requests[1].result.reject(new Error('network failed'));
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(f.requests.length, 3);
-  f.requests[2].result.resolve(response(go('old')));
+  f.requests[2].result.resolve(response(go('new')));
   await next;
   assert.deepEqual(f.errors, []);
   assert.equal(f.admitted[0].message, 'new');
@@ -276,7 +276,7 @@ test('failed return cleanup does not block a replacement', async () => {
 test("a ticket taken by a page that is reloading for the server's release is given back, and nothing is done with it", async () => {
   const requests: { url: string; init?: RequestInit }[] = [];
   const said: unknown[] = [], admitted: unknown[] = [];
-  let reloading = true;
+  let reloading = true, inLine = false;
   const queue = new QueueClient<string>({
     changed() {},
     admitted: position => admitted.push(position),
@@ -287,7 +287,9 @@ test("a ticket taken by a page that is reloading for the server's release is giv
     },
     fetch: async (url, init) => {
       requests.push({ url: String(url), init });
-      return response(init?.method === 'DELETE' ? null : { ...go('t1'), release: 'bbb222' });
+      if (init?.method === 'DELETE') return response(null);
+      const status = inLine && init?.method === 'POST' ? waiting('t1') : go('t1');
+      return response({ ...status, release: 'bbb222' });
     },
     schedule: () => () => {},
   });
@@ -300,11 +302,20 @@ test("a ticket taken by a page that is reloading for the server's release is giv
     [['/queue?kind=create', 'POST', undefined], ['/queue/t1', 'DELETE', true]],
   );
 
-  // A page that stays is admitted as usual, and a check on a ticket says nothing of the release.
+  // A page that stays is admitted as usual.
   reloading = false;
   await queue.enter('create', 'again');
   assert.equal(admitted.length, 1);
   assert.equal(said.length, 2);
+
+  // It is asked when a ticket is taken, and not again when a check on that ticket lets it in.
+  inLine = true;
+  await queue.enter('create', 'once more');
+  assert.equal(said.length, 3);
+  assert.equal(admitted.length, 1);
+  await queue.check();
+  assert.equal(admitted.length, 2);
+  assert.equal(said.length, 3);
 });
 
 test('a ticket is asked for at an address that names the game it is for', async () => {

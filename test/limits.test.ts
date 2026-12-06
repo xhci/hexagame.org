@@ -14,7 +14,7 @@ import { DEFAULT_MAX_CONNECTIONS, limitsFor } from '../backend/limits.ts';
 const source = readFileSync(join(import.meta.dirname, '..', 'backend', 'limits.ts'), 'utf8');
 
 /** Each limit the server reads from its environment, and the name it is exported under. */
-const SETTINGS = [...source.matchAll(/^export const ([A-Z_]+) = envLimit\('([A-Z_]+)'/gm)]
+const SETTINGS = [...source.matchAll(/^export const ([A-Z_]+) =\s+envLimit\(\s*'([A-Z_]+)'/gm)]
   .map((match) => ({ exported: match[1], variable: match[2] }));
 
 /** The limits a server process starts with, given only these limit variables in its environment. */
@@ -191,6 +191,6 @@ test('the server lets more connections wait to be accepted than Node does by its
   assert.ok(LISTEN_BACKLOG > 511);
   // The limit is only worth anything if the server listens with it.
   const server = readFileSync(join(import.meta.dirname, '..', 'backend', 'server.ts'), 'utf8');
-  assert.match(server, /^http\.listen\(\{ port: PORT, host: HOST, backlog: LISTEN_BACKLOG \}, /m);
+  assert.match(server, /^http\.listen\(\{\s*port: PORT,\s*host: HOST,\s*backlog: LISTEN_BACKLOG,?\s*\},/m);
   assert.equal([...server.matchAll(/\.listen\(/g)].length, 1, 'the server listens in one place');
 });

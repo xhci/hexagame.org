@@ -3,9 +3,9 @@ import { test } from 'node:test';
 import {
   type Action, type GameState, type Hand, type Rng,
   addPlayer, applyAction, awaitsAnswer, canBuildLink, canBuildOutpost, canPickUp, cleanName, cornerOpen,
-  emptyHand, expireOffers, generateBoard, handSize, longestPathway, NAME_TAKEN, nameTaken, newGame,
-  nextOfferExpiry, OFFER_TTL_MS, piecesLeft, points, POST_RESOURCES, POST_SPOTS, POST_START_TILE, raidVictims,
-  redNumbersApart, RESOURCES, setupPlayer, supplyRate, TOKEN_SEQUENCE, viewFor, YIELD,
+  emptyHand, expireOffers, generateBoard, handSize, HISTORY_LIMIT, longestPathway, NAME_TAKEN, nameTaken,
+  newGame, nextOfferExpiry, OFFER_TTL_MS, piecesLeft, points, POST_RESOURCES, POST_SPOTS, POST_START_TILE,
+  raidVictims, redNumbersApart, RESOURCES, setupPlayer, supplyRate, TOKEN_SEQUENCE, viewFor, YIELD,
 } from '../shared/game.ts';
 
 function seeded(seed = 1): Rng {
@@ -178,13 +178,15 @@ test('a game saved before the numbers layout starts with standard numbers', () =
   assert.ok(!s.log.some(line => line.includes('at random')));
 });
 
-test('game history retains entries beyond forty events', () => {
+test('the log is kept whole up to its limit, and then loses its oldest line', () => {
   const s = newGame('history');
-  const history = Array.from({ length: 80 }, (_, i) => `Event ${i}`);
+  const history = Array.from({ length: HISTORY_LIMIT - 1 }, (_, i) => `Event ${i}`);
   s.log = [...history];
   addPlayer(s, 'Player', 'secret');
   assert.deepEqual(s.log, [...history, 'Player joined.']);
   assert.deepEqual(viewFor(s, 0).log, s.log);
+  addPlayer(s, 'Other', 'other');
+  assert.deepEqual(s.log, [...history.slice(1), 'Player joined.', 'Other joined.']);
 });
 
 test('variable boards have exact land/token counts, connected graph, and nine nonoverlapping coastal posts', () => {
@@ -199,8 +201,22 @@ test('variable boards have exact land/token counts, connected graph, and nine no
     })) {
       assert.equal(b.tiles.filter(t => t.terrain === terrain).length, count);
     }
+    // Every place can be reached from every other along the edges.
+    const reached = new Set([0]);
+    for (const c of reached) {
+      for (const l of b.links) {
+        if (l.a === c) reached.add(l.b);
+        if (l.b === c) reached.add(l.a);
+      }
+    }
+    assert.equal(reached.size, 54);
     assert.equal(b.posts.length, 9);
     assert.equal(new Set(b.posts.flatMap(p => p.corners)).size, 18);
+    // Each post is on an edge of the coast: two joined places with one tile between them.
+    for (const { corners: [a, c] } of b.posts) {
+      assert.ok(b.links.some(l => (l.a === a && l.b === c) || (l.a === c && l.b === a)), `seed ${seed}`);
+      assert.equal(b.corners[a].tiles.filter(t => b.corners[c].tiles.includes(t)).length, 1, `seed ${seed}`);
+    }
   }
 });
 
@@ -268,6 +284,16 @@ test('number tokens can start at all six corners while preserving ring order and
 });
 
 test('setup chooses highest roll, places paired pieces in snake order, grants only second resources', () => {
+  for (let seed = 1; seed <= 20; seed++) {
+    const rolled = lobby(4);
+    applyAction(rolled, 0, { action: 'start' }, seeded(seed));
+    const totals = rolled.log.flatMap(line => {
+      const dice = / rolls (\d) \+ (\d) for first player\.$/.exec(line);
+      return dice ? [Number(dice[1]) + Number(dice[2])] : [];
+    });
+    assert.equal(totals.length, 4);
+    assert.equal(totals[rolled.firstPlayer], Math.max(...totals), `seed ${seed}: rolls of ${totals}`);
+  }
   const s = started(4);
   const first = s.firstPlayer;
   const order: number[] = [];
@@ -457,6 +483,18 @@ test('supply rates depend on structure ownership; stock, costs, and no gifts enf
   for (const offer of [{ give: { clay: 1 }, want: {} }, { give: { clay: 3 }, want: { clay: 1 } }]) {
     assert.throws(() => applyAction(s, p, { action: 'offer', ...offer }, seeded()), /gifts/);
   }
+  // The rate is paid in full, and the supply can't give what it has run out of.
+  grant(s, p, { clay: 1 });
+  assert.throws(() => applyAction(s, p, { action: 'supply', give: 'clay', get: 'rock' }, seeded()), /need 2 clay/);
+  grant(s, p, { clay: 2 });
+  const other = (p + 1) % 3;
+  grant(s, other, { rock: s.supply.rock + s.players[other].hand.rock });
+  assert.equal(s.supply.rock, 0);
+  assert.throws(
+    () => applyAction(s, p, { action: 'supply', give: 'clay', get: 'rock' }, seeded()),
+    /supply must have rock/,
+  );
+  assert.equal(s.players[p].hand.clay, 2);
   conservation(s);
 });
 
@@ -474,6 +512,16 @@ test('trades require the active player, valid quantities and resources still in 
     () => applyAction(s, p, { action: 'offer', give: { clay: -1 }, want: { rock: 1 } }, seeded()),
     /Invalid/,
   );
+  // An offer stands while either side spends what it names; the trade is refused when it comes to it.
+  for (const short of [a, p]) {
+    grant(s, a, { clay: 2 });
+    grant(s, p, { rock: 1 });
+    applyAction(s, a, { action: 'offer', give: { clay: 2 }, want: { rock: 1 } }, seeded());
+    grant(s, short, short === a ? { clay: 1 } : {});
+    const before = structuredClone(s);
+    assert.throws(() => applyAction(s, p, { action: 'accept', offer: s.offers[0].id }, seeded()), /still have/);
+    assert.deepEqual(s, before);
+  }
 });
 
 test('Paths cannot cross opponents, costs return to supply, piece limits apply', () => {
@@ -628,14 +676,19 @@ test('Achievements remain hidden below ten, newly bought ones win immediately, o
     c.owner = p;
     c.town = true;
   });
-  s.corners[4].owner = p;
-  assert.equal(points(s, p), 9);
-  s.deck = ['achievement'];
-  grant(s, p, { rock: 1, grain: 1, fiber: 1 });
+  assert.equal(points(s, p), 8);
+  s.deck = ['achievement', 'achievement'];
+  grant(s, p, { rock: 2, grain: 2, fiber: 2 });
+  applyAction(s, p, { action: 'buyProgress' }, seeded());
+  assert.equal(s.winner, null);
+  assert.equal(points(s, p, true), 9);
+  assert.equal(viewFor(s, p).progressCards[0].kind, 'achievement');
+  const shown = viewFor(s, (p + 1) % 3).players[p];
+  assert.deepEqual([shown.points, shown.progressCount, shown.played], [8, 1, []], 'the others see a card, not a Point');
   applyAction(s, p, { action: 'buyProgress' }, seeded());
   assert.equal(s.winner, p);
   assert.equal(points(s, p), 10);
-  assert.ok(s.players[p].progressCards[0].revealed);
+  assert.ok(s.players[p].progressCards.every(c => c.revealed));
 
   const t = actionState(), q = t.turn, next = (q + 1) % 3;
   t.players[next].progressCards = Array.from(
@@ -645,8 +698,10 @@ test('Achievements remain hidden below ten, newly bought ones win immediately, o
   grant(t, q, { clay: 1 });
   applyAction(t, q, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
   assert.equal(t.winner, null);
+  assert.equal(viewFor(t, q).players[next].points, 2, 'ten Points are not shown before their turn comes');
   applyAction(t, q, { action: 'end' }, seeded());
   assert.equal(t.winner, next);
+  assert.equal(viewFor(t, q).players[next].points, 10);
 });
 
 test('colors can be selected without duplicates, and lavender is offered in three-player games', () => {
@@ -773,10 +828,12 @@ test('malformed indices and unknown resources do not mutate a working game', () 
     assert.throws(() => applyAction(s, p, bad as any, seeded()), /valid/);
     assert.equal(JSON.stringify(s), before);
   }
+  const before = JSON.stringify(s);
   assert.throws(
     () => applyAction(s, p, { action: 'offer', give: { gold: 1 } as any, want: { clay: 1 } }, seeded()),
     /Invalid/,
   );
+  assert.equal(JSON.stringify(s), before);
 });
 
 test('every setup turn requires a free Outpost and adjacent Path before advancing, for three or four players', () => {
@@ -817,20 +874,32 @@ test('server rejects all trade actions before production completes or while effe
     { phase: 'lobby' }, { phase: 'setup' }, { phase: 'over' }, { rolled: null },
     { mustRaid: true }, { discards: [0, 1, 0] }, { freePaths: 1 },
   ];
-  for (const change of blocked) {
+  /** A turn with an offer open each way: the other player's, and the active player's that they accepted. */
+  const table = () => {
     const s = actionState(), p = s.turn, other = (p + 1) % 3;
     grant(s, p, { clay: 4 });
     grant(s, other, { timber: 2 });
-    s.offers = [{ id: 1, from: other, give: { timber: 1 }, want: { clay: 1 } }];
+    s.offers = [
+      { id: 1, from: other, give: { timber: 1 }, want: { clay: 1 } },
+      { id: 2, from: p, give: { clay: 1 }, want: { timber: 1 }, accepted: [other] },
+    ];
+    return { s, p, other };
+  };
+  const { p, other } = table();
+  const actions: Action[] = [
+    { action: 'offer', give: { clay: 1 }, want: { timber: 1 } },
+    { action: 'accept', offer: 1 },
+    { action: 'reject', offer: 1 },
+    { action: 'trade', offer: 2, player: other },
+    { action: 'supply', give: 'clay', get: 'rock' },
+    { action: 'cancelOffer' },
+  ];
+  // Each of them goes through while trading is open, so below it is the state of the game that stops it.
+  for (const action of actions) applyAction(table().s, p, action, seeded());
+  for (const change of blocked) {
+    const { s } = table();
     Object.assign(s, change);
-    for (const action of [
-      { action: 'offer' as const, give: { clay: 1 }, want: { timber: 1 } },
-      { action: 'accept' as const, offer: 1 },
-      { action: 'reject' as const, offer: 1 },
-      { action: 'trade' as const, offer: 1, player: other },
-      { action: 'supply' as const, give: 'clay' as const, get: 'rock' as const },
-      { action: 'cancelOffer' as const },
-    ]) {
+    for (const action of actions) {
       const before = structuredClone(s);
       assert.throws(() => applyAction(s, p, action, seeded()));
       assert.deepEqual(s, before, 'rejected trade must not transfer resources or change offers');
@@ -1183,7 +1252,7 @@ test('setup pieces can be picked up and placed elsewhere until their player ends
       () => applyAction(
         structuredClone(s),
         p,
-        { action: 'pickup', corner: s.corners.findIndex((c, i) => i !== corner) },
+        { action: 'pickup', corner: s.corners.findIndex((_, i) => i !== corner) },
         seeded(),
       ),
       /only pick up/,

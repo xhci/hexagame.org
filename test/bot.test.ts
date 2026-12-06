@@ -273,10 +273,7 @@ function trading(hand: Partial<Record<(typeof RESOURCES)[number], number>>) {
   const { game } = playOutSetup(5);
   game.turn = 0;
   game.rolled = [2, 3];
-  for (const r of RESOURCES) {
-    game.supply[r] += game.players[1].hand[r] - (hand[r] ?? 0);
-    game.players[1].hand[r] = hand[r] ?? 0;
-  }
+  give(game, 1, hand);
   return game;
 }
 

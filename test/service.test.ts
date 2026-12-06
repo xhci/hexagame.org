@@ -27,6 +27,8 @@ function harness(limits?: Limits, store = new SqliteStore(':memory:')) {
   const closed: { connection: string; code: number; after: string | undefined }[] = [];
   const close = (connection: string, code: number) =>
     closed.push({ connection, code, after: inbox.get(connection)?.at(-1)?.type });
+  let now = 1000;
+  let ms = now * 1000;
   const service = new GameService(store, (connection, payload) => {
     // Messages cross the wire as JSON.
     const message = JSON.parse(JSON.stringify(payload));
@@ -42,8 +44,6 @@ function harness(limits?: Limits, store = new SqliteStore(':memory:')) {
       });
     }
   }, { ...limits, close }, () => ms);
-  let now = 1000;
-  let ms = now * 1000;
   return {
     store,
     service,
