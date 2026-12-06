@@ -303,7 +303,7 @@ p {
   font-size: 11px;
   font-weight: 700;
   line-height: 1.4;
-  letter-spacing: .06em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   transform: translateY(-50%);
 }
@@ -503,10 +503,6 @@ button:disabled {
 .tile polygon {
   stroke: #efe6cf;
   stroke-width: 2;
-}
-
-.tile.water polygon {
-  stroke: none;
 }
 
 .tile.hint > polygon:first-child,
@@ -984,7 +980,7 @@ aside .prompt.blocking {
 
 .progress-hand { border-top: 4px solid var(--card-line); }
 .progress-hand h2 { color: var(--card-ink); }
-.hand-privacy, .empty-hand, .draw-progress p { color: var(--muted); font-size: 13px; }
+.empty-hand, .draw-progress p { color: var(--muted); font-size: 13px; }
 .progress-hand .card-status { color: var(--card-ink); font-weight: 600; }
 .card-options h3 { margin: 4px 0 8px; font-size: 17px; }
 .card-options { padding: 12px; border: 2px solid var(--card-line); border-radius: 10px; }
@@ -1076,12 +1072,6 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
 .chip b { display: inline; font-size: 16px; margin-right: 3px; }
 .shared-panel { padding: 7px 9px; margin-top: 6px; }
 .player-panel { margin: 0 0 6px; }
-.played-summary {
-  flex-basis: 100%;
-  font-size: 11px;
-  line-height: 1.35;
-  color: var(--muted);
-}
 .turn-controls { margin-top: 6px; padding: 8px 10px; }
 .turn-status { margin-bottom: 6px; font-size: 13px; }
 .turn-actions { gap: 8px; }
@@ -1096,7 +1086,6 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
   margin-top: 6px;
   padding-top: 6px;
 }
-.draw-cost { font-size: 11px; color: var(--muted); }
 .compact-details { margin: 6px 0 0; }
 .compact-details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .compact-details[open] summary { margin-bottom: 6px; }
@@ -1200,14 +1189,15 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
   gap: 8px;
 }
 .turn-bar .turn-controls, .turn-bar .player-panel { margin: 0; }
-.turn-bar .turn-controls { flex: 1 1 100px; min-width: min(205px, 100%); }
-.turn-bar .player-panel { flex: 1.4 1 140px; min-width: min(250px, 100%); }
-.turn-bar .victory-banner { flex: 1 1 100%; }
 .turn-bar .turn-controls {
+  flex: 1 1 100px;
+  min-width: min(205px, 100%);
   border-left: 5px solid var(--turn-color);
   display: flex;
   flex-direction: column;
 }
+.turn-bar .player-panel { flex: 1.4 1 140px; min-width: min(250px, 100%); }
+.turn-bar .victory-banner { flex: 1 1 100%; }
 .turn-bar .turn-controls .turn-head { flex: 1; }
 .turn-bar .turn-actions {
   display: grid;
@@ -1227,7 +1217,6 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
 /* Shared supply is in the right-hand column where there is no left one. */
 aside .shared-panel { margin-top: 0; }
 aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-.public-sidebar .chips .chip:last-child { grid-column: auto; }
 .public-sidebar .qtys { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .public-sidebar .qtys .qty:last-child { grid-column: 1 / -1; }
 .public-sidebar select { width: 100%; min-width: 0; }
@@ -1307,14 +1296,10 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
     grid-template-rows: auto;
     grid-template-areas: "turns" "public" "board" "personal" "settings";
   }
-  .public-sidebar .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  .public-sidebar .chips .chip:last-child { grid-column: auto; }
   .public-sidebar .qtys { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .public-sidebar .qtys .qty:last-child { grid-column: auto; }
 }
 
-.board-area > .turn-controls { margin-top: 0; margin-bottom: 6px; }
-.board-area > .turn-controls { border-left: 5px solid var(--turn-color); }
 .turn-controls .turn-status {
   display: flex;
   align-items: flex-start;
@@ -1491,39 +1476,6 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   text-anchor: middle;
 }
 
-.revealed-line {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.played-summary { min-width: 0; max-width: 100%; }
-.player-panel .revealed-more {
-  padding: 0;
-  min-height: 0;
-  border: 0;
-  background: transparent;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  text-decoration: underline;
-}
-
-.revealed-dialog {
-  width: min(360px, calc(100vw - 32px));
-  max-height: 80dvh;
-  overflow-y: auto;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel);
-  color: var(--ink);
-}
-.revealed-dialog::backdrop { background: #152e3866; }
-.revealed-dialog ul { padding-left: 20px; margin: 16px 0; }
-.revealed-dialog li { margin: 8px 0; }
-.revealed-dialog form { text-align: right; }
-
 .discard-prompt .qtys { grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .discard-prompt .qtys .qty {
   grid-column: auto;
@@ -1587,7 +1539,8 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .stat b, .points b { font-variant-numeric: tabular-nums; }
 .stat b { font-weight: 600; }
 .stat.none b { font-weight: 400; color: var(--muted); }
-/* The columns' names are in the heading row. Each cell keeps its own for screen readers, and for the two-line rows below. */
+/* The columns' names are in the heading row. Each cell keeps its own for
+   screen readers, and for the two-line rows below. */
 .stat small {
   position: absolute;
   width: 1px;
@@ -1745,6 +1698,9 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .scoreboard:not(.final) .stat.holder::before { margin: -1px -3px -1px 3px; }
 }
 
+/* The same two-line row for a finished game, which gives up its columns
+   sooner. It has each player's hidden Points to fit and no holder's pill, and
+   is otherwise the block above: a change to one is likely wanted in both. */
 @container (max-width: 449px) {
   .scoreboard.final {
     grid-template-columns: repeat(var(--gaps), auto auto 1fr) auto auto;
@@ -1878,7 +1834,7 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   padding: 1px 4px;
   border-radius: 8px;
   background: #397043;
-  color: white;
+  color: #fff;
   font-size: 10px;
   line-height: 1.3;
   font-weight: 700;
@@ -1987,7 +1943,7 @@ aside details.resource-picker {
 
 .victory-label {
   text-transform: uppercase;
-  letter-spacing: .1em;
+  letter-spacing: 0.1em;
   font-size: 11px;
   font-weight: 700;
   color: var(--gold-ink);
