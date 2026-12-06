@@ -5,9 +5,9 @@
 // Environment:
 //   DICE_SEED  a whole number from 0 to 4294967295. With it, the same moves
 //              always meet the same board and the same rolls, which is what
-//              a test that plays a whole game needs. Anyone who knows the number can work out
-//              every roll to come, so a server started with
-//              NODE_ENV=production refuses it. Default: unset, and every
+//              a test that plays a whole game needs. Anyone who knows the
+//              number can work out every roll to come, so a server started
+//              with NODE_ENV=production refuses it. Default: unset, and every
 //              number comes from the operating system.
 
 import { randomInt } from 'node:crypto';
@@ -36,7 +36,9 @@ export function diceFor(env: Record<string, string | undefined>): { rng: Rng; se
   const raw = env.DICE_SEED;
   if (raw === undefined || raw === '') return { rng: fairDice, seed: null };
   if (env.NODE_ENV === 'production') {
-    throw new Error('DICE_SEED makes every roll predictable, so a server with NODE_ENV=production does not start with it. Unset it.');
+    throw new Error(
+      'DICE_SEED makes every roll predictable, so a server with NODE_ENV=production does not start with it. Unset it.',
+    );
   }
   const seed = Number(raw);
   if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) {

@@ -5,10 +5,10 @@
 // takes a ticket over plain HTTP and asks where it stands: every 15 seconds or
 // so near the front, once a minute further back. How near counts as near
 // depends on how fast the line is moving (see NEAR_FRONT_MINUTES), and
-// whether its kind is paused.
-// Waiting costs a small object here, not a WebSocket: at roughly 55 KB per
-// connection (about 29 KB in the proxy and 25 KB here), a line held open on
-// sockets would use up the very memory the limits are there to protect.
+// whether its kind is paused. Waiting costs a small object here, not a
+// WebSocket: at roughly 55 KB per connection (about 29 KB in the proxy and
+// 25 KB here), a line held open on sockets would use up the very memory the
+// limits are there to protect.
 //
 // Tickets are let in in order, most urgent kind first (players returning to a
 // seat, then invitees, then new games), each kind first come first served.
@@ -25,7 +25,9 @@
 // ticket gone simply take a new one.
 
 import { randomBytes } from 'node:crypto';
-import { LINE_CHECK_FAR_MS, LINE_CHECK_NEAR_MS, LINE_KINDS, LINE_NEAR_FRONT, type LineKind, type LineStatus } from '../shared/admission.ts';
+import {
+  LINE_CHECK_FAR_MS, LINE_CHECK_NEAR_MS, LINE_KINDS, LINE_NEAR_FRONT, type LineKind, type LineStatus,
+} from '../shared/admission.ts';
 import { LINE_MAX_LENGTH, RESERVATION_MS, STALE_TICKET_MS } from './limits.ts';
 import { PROCESS_MARKS } from './process.ts';
 
@@ -99,10 +101,11 @@ export type Refusal = 'line-full' | 'too-many-from-address';
 /** How often the whole line is swept and numbered, at most. Asking is cheap in between. */
 const SETTLE_EVERY_MS = 500;
 /**
- * Beyond the first LINE_NEAR_FRONT places (which always check often), a place is near the front if, at the pace of the last minute,
- * it could be let in within this many minutes. A once-a-minute check comes up
- * to 72 seconds apart with jitter, so anyone the line could reach before then
- * checks often: otherwise room let in for them sits unused until they ask.
+ * Beyond the first LINE_NEAR_FRONT places (which always check often), a place
+ * is near the front if, at the pace of the last minute, it could be let in
+ * within this many minutes. A once-a-minute check comes up to 72 seconds
+ * apart with jitter, so anyone the line could reach before then checks often:
+ * otherwise room let in for them sits unused until they ask.
  */
 const NEAR_FRONT_MINUTES = 1.5;
 const PACE_WINDOW_MS = 60_000;
@@ -137,7 +140,15 @@ export class AdmissionQueue {
   private pausedBy: Record<LineKind, number> = { return: 0, join: 0, create: 0 };
 
   constructor(options: QueueOptions) {
-    this.options = { maxLength: LINE_MAX_LENGTH, reservationMs: RESERVATION_MS, staleMs: STALE_TICKET_MS, now: Date.now, maxTicketsPerAddress: options.maxPerAddress, ...options, mark: options.mark ?? PROCESS_MARKS[0] };
+    this.options = {
+      maxLength: LINE_MAX_LENGTH,
+      reservationMs: RESERVATION_MS,
+      staleMs: STALE_TICKET_MS,
+      now: Date.now,
+      maxTicketsPerAddress: options.maxPerAddress,
+      ...options,
+      mark: options.mark ?? PROCESS_MARKS[0],
+    };
   }
 
   /**
@@ -154,14 +165,24 @@ export class AdmissionQueue {
     if (existing) return this.check(existing)!;
     if (this.length() >= this.options.maxLength) return 'line-full';
     if (this.ticketsFrom(address) >= this.options.maxTicketsPerAddress) return 'too-many-from-address';
-    if (this.ticketsFrom(address) + this.options.connectionsFrom(address) >= this.options.maxPerAddress) return 'too-many-from-address';
+    if (this.ticketsFrom(address) + this.options.connectionsFrom(address) >= this.options.maxPerAddress) {
+      return 'too-many-from-address';
+    }
     const admitted = this.hasPriority(kind) && this.room(kind) > 0;
     const ticket: Ticket = {
-      id: this.options.mark + randomBytes(16).toString('hex'), kind, address, seat: seat ?? null,
-      seenAt: this.options.now(), checkMs: LINE_CHECK_NEAR_MS,
+      id: this.options.mark + randomBytes(16).toString('hex'),
+      kind,
+      address,
+      seat: seat ?? null,
+      seenAt: this.options.now(),
+      checkMs: LINE_CHECK_NEAR_MS,
       state: admitted
         ? { phase: 'reserved', until: this.options.now() + this.options.reservationMs }
-        : { phase: 'waiting', position: 1 + LINE_KINDS.slice(0, LINE_KINDS.indexOf(kind) + 1).reduce((sum, k) => sum + this.lines[k].queued, 0) },
+        : {
+          phase: 'waiting',
+          position: 1 +
+            LINE_KINDS.slice(0, LINE_KINDS.indexOf(kind) + 1).reduce((sum, k) => sum + this.lines[k].queued, 0),
+        },
     };
     this.lines[kind].tickets.set(ticket.id, ticket);
     this.count(ticket, 1);
@@ -263,10 +284,17 @@ export class AdmissionQueue {
   private count(ticket: Ticket, delta: number): void {
     const line = this.lines[ticket.kind];
     switch (ticket.state.phase) {
-      case 'waiting': line.active += delta; line.queued += delta; break;
-      case 'aside': line.queued += delta; break;
+      case 'waiting':
+        line.active += delta;
+        line.queued += delta;
+        break;
+      case 'aside':
+        line.queued += delta;
+        break;
       case 'held':
-      case 'reserved': this.reserved += delta; break;
+      case 'reserved':
+        this.reserved += delta;
+        break;
     }
   }
 
@@ -287,8 +315,8 @@ export class AdmissionQueue {
   /**
    * Drops stale tickets and lapsed reservations, takes room back from tickets
    * that didn't ask when they were due, lets in whoever there's room for, and
-   * renumbers the line. The full pass runs at most every
-   * SETTLE_EVERY_MS unless `force`d, so a long line polled often stays cheap.
+   * renumbers the line. The full pass runs at most every SETTLE_EVERY_MS
+   * unless `force`d, so a long line polled often stays cheap.
    */
   private settle(force: boolean): void {
     const now = this.options.now();
@@ -327,7 +355,10 @@ export class AdmissionQueue {
         // Room is held from now; the 20 seconds start when the holder is
         // told. If its next check doesn't come when due, give or take those
         // 20 seconds, the room is taken back.
-        this.transition(ticket, { phase: 'held', until: Math.max(now, ticket.seenAt + ticket.checkMs) + this.options.reservationMs });
+        this.transition(ticket, {
+          phase: 'held',
+          until: Math.max(now, ticket.seenAt + ticket.checkMs) + this.options.reservationMs,
+        });
         this.admittedAt.push(now);
       }
       if (this.lines[kind].active) break;
@@ -335,7 +366,12 @@ export class AdmissionQueue {
   }
 
   private updatePolling(now: number): void {
-    while (this.admittedHead < this.admittedAt.length && now - this.admittedAt[this.admittedHead] > PACE_WINDOW_MS) this.admittedHead++;
+    while (
+      this.admittedHead < this.admittedAt.length &&
+      now - this.admittedAt[this.admittedHead] > PACE_WINDOW_MS
+    ) {
+      this.admittedHead++;
+    }
     if (this.admittedHead > 1024 && this.admittedHead * 2 > this.admittedAt.length) {
       this.admittedAt = this.admittedAt.slice(this.admittedHead);
       this.admittedHead = 0;

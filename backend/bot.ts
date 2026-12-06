@@ -1,27 +1,28 @@
 // A computer player: what a bot does next, from the view the server would
-// send it. It sees what a person in its seat
-// would see and no more: its own hand and Progress Cards, and of the others
-// only what everyone sees. The service (service.ts) asks it for one move
-// at a time and plays it after a short pause, as if it were sent.
+// send it. It sees what a person in its seat would see and no more: its own
+// hand and Progress Cards, and of the others only what everyone sees. The
+// service (service.ts) asks it for one move at a time and plays it after a
+// short pause, as if it were sent.
 //
 // Nothing here searches ahead. A bot keeps a few goals (a Town, an Outpost, a
 // Path toward a corner for one, a Progress Card), each worth something, and
 // more the sooner it can pay for it, and values a hand by how far it goes
-// toward them. It builds what it can afford,
-// best first; trades with the supply or the other players when that brings a
-// goal closer; and answers others' offers by the same measure. It moves the
-// Raider where it stops most and robs most, plays its Action Cards when they
-// help, and gives up the cards it needs least after a 7.
+// toward them. It builds what it can afford, best first; trades with the
+// supply or the other players when that brings a goal closer; and answers
+// others' offers by the same measure. It moves the Raider where it stops most
+// and robs most, plays its Action Cards when they help, and gives up the
+// cards it needs least after a 7.
 //
 // A move depends on the view, the time and the style it is given, and on
-// nothing else: a bot keeps nothing between moves. What it has done this turn is read from the game: its
-// offers from `recentOffers`, its moves from `turnStartMoves`. Every choice is
-// the same for the same view, so a game with a fixed seed (DICE_SEED) plays
-// the same way every time.
+// nothing else: a bot keeps nothing between moves. What it has done this turn
+// is read from the game: its offers from `recentOffers`, its moves from
+// `turnStartMoves`. Every choice is the same for the same view, so a game
+// with a fixed seed (DICE_SEED) plays the same way every time.
 
 import {
   type Action, type CardKind, type GameState, type GameView, type Hand, type Offer, type OfferRecord, type Resource,
-  HAND_LIMIT, OFFER_TTL_MS, OUTPOST_COST, PATH_COST, PROGRESS_COST, RESOURCES, SUPPLY_EACH, TOWN_COST, WIN_POINTS, YIELD,
+  HAND_LIMIT, OFFER_TTL_MS, OUTPOST_COST, PATH_COST, PROGRESS_COST,
+  RESOURCES, SUPPLY_EACH, TOWN_COST, WIN_POINTS, YIELD,
   awaitsAnswer, canBuildLink, cornerOpen, emptyHand, handSize, hasPiece, hasResources,
   longestPathway, raidVictims, supplyRate, tradingOpen, trailsFrom,
 } from '../shared/game.ts';
@@ -33,7 +34,10 @@ import {
 export interface BotStyle {
   /** How much a trade offered to it must raise its hand's worth for it to accept. */
   tradeBar: number;
-  /** How much more, for each Point a player may have at LEADER_POINTS or past it, a trade with them must raise it. */
+  /**
+   * How much more, for each Point a player may have at LEADER_POINTS or past
+   * it, a trade with them must raise it.
+   */
   leaderToll: number;
   /** How much an offer of its own must raise it: on its turn, and to a person on theirs, unasked. */
   askBar: number;
@@ -42,30 +46,55 @@ export interface BotStyle {
   counterBar: number;
   /** What a second card given for one costs beyond its worth to the hand: a card in a rival's hand. */
   extraCard: number;
-  /** How likely it guesses an even trade is to be taken, and how much likelier each extra card makes it. */
+  /**
+   * How likely it guesses an even trade is to be taken, and how much likelier
+   * each extra card makes it.
+   */
   takeChance: number;
   generosity: number;
   /** How many of a resource it guesses a player holds before it asks them for one. */
   holdsAt: number;
-  /** The Raider: for each chance in 36 of others' production it stops, each card of the hand it robs, up to `raidCards`, and each Point of that player. */
+  /**
+   * The Raider: for each chance in 36 of others' production it stops, each
+   * card of the hand it robs, up to `raidCards`, and each Point of that
+   * player.
+   */
   raidBlock: number;
   raidSteal: number;
   raidCards: number;
   raidPoints: number;
-  /** How much more a corner some other player's Path reaches is worth, for taking it first. Zero: it blocks only by accident. */
+  /**
+   * How much more a corner some other player's Path reaches is worth, for
+   * taking it first. Zero: it blocks only by accident.
+   */
   block: number;
   /** What one more Path is worth toward Longest Pathway when it neither takes it nor keeps it. */
   pathwayStep: number;
-  /** What a Path that takes Longest Pathway from no one or another player is worth as a goal: two Points for two cards. */
+  /**
+   * What a Path that takes Longest Pathway from no one or another player is
+   * worth as a goal: two Points for two cards.
+   */
   takePathway: number;
 }
 
 /** How bots play now. */
 export const BOT_STYLE: BotStyle = Object.freeze({
-  tradeBar: 0.15, leaderToll: 0.6, askBar: 1, askPersonBar: 1.5, counterBar: 0.4,
-  extraCard: 0.3, takeChance: 0.5, generosity: 0.3, holdsAt: 0.8,
-  raidBlock: 1, raidSteal: 0.8, raidCards: 10, raidPoints: 1.5,
-  block: 0, pathwayStep: 3, takePathway: 7,
+  tradeBar: 0.15,
+  leaderToll: 0.6,
+  askBar: 1,
+  askPersonBar: 1.5,
+  counterBar: 0.4,
+  extraCard: 0.3,
+  takeChance: 0.5,
+  generosity: 0.3,
+  holdsAt: 0.8,
+  raidBlock: 1,
+  raidSteal: 0.8,
+  raidCards: 10,
+  raidPoints: 1.5,
+  block: 0,
+  pathwayStep: 3,
+  takePathway: 7,
 });
 
 /** How long a bot waits for answers to its offer before it takes it back. */
@@ -76,12 +105,22 @@ const OFFERS_PER_TURN = 1;
 const ASKS_OF_A_PERSON = 2;
 /** A bot that has seen this many moves in one turn ends it. No sensible turn comes near. */
 const MOVES_PER_TURN = 60;
-/** A player who may have this many Points, counting every hidden card as an Achievement, is close to winning. */
+/**
+ * A player who may have this many Points, counting every hidden card as an
+ * Achievement, is close to winning.
+ */
 const LEADER_POINTS = WIN_POINTS - 2;
 
 type Cost = Partial<Hand>;
+
 /** `now`: built as soon as the hand pays for it, whatever cards it takes from other goals. */
-interface Goal { kind: 'town' | 'outpost' | 'path' | 'card'; cost: Cost; value: number; target: number; now?: boolean }
+interface Goal {
+  kind: 'town' | 'outpost' | 'path' | 'card';
+  cost: Cost;
+  value: number;
+  target: number;
+  now?: boolean;
+}
 
 /**
  * How much a chance of each resource counts toward a corner, beside how scarce
@@ -110,7 +149,10 @@ function best<T>(items: Iterable<T>, score: (item: T) => number): T | undefined 
   let top: T | undefined, topScore = -Infinity;
   for (const item of items) {
     const s = score(item);
-    if (s > topScore) { top = item; topScore = s; }
+    if (s > topScore) {
+      top = item;
+      topScore = s;
+    }
   }
   return top;
 }
@@ -121,13 +163,17 @@ const add = (hand: Hand, cost: Cost, sign = 1): Hand => {
   for (const r of RESOURCES) out[r] += sign * (cost[r] ?? 0);
   return out;
 };
+
 /** Cards still needed for `cost`. */
 const missing = (hand: Hand, cost: Cost) => RESOURCES.reduce((n, r) => n + Math.max(0, (cost[r] ?? 0) - hand[r]), 0);
 
 /** The offers made this turn, from the game. */
-const offersThisTurn = (v: Pick<GameState, 'recentOffers' | 'turnNumber'>) => (v.recentOffers ?? []).filter(o => o.turn === v.turnNumber);
+const offersThisTurn = (v: Pick<GameState, 'recentOffers' | 'turnNumber'>) =>
+  (v.recentOffers ?? []).filter(o => o.turn === v.turnNumber);
+
 /** How many offers `player` has made this turn. */
-export const offersMade = (v: Pick<GameState, 'recentOffers' | 'turnNumber'>, player: number) => offersThisTurn(v).filter(o => o.from === player).length;
+export const offersMade = (v: Pick<GameState, 'recentOffers' | 'turnNumber'>, player: number) =>
+  offersThisTurn(v).filter(o => o.from === player).length;
 
 /**
  * What the bot knows of the table, worked out once for each move: the
@@ -148,11 +194,17 @@ class Table {
   readonly production: Record<Resource, number>;
   /** Each resource's worth beside the others: scarce on this board is worth more. */
   readonly weight: Record<Resource, number>;
-  /** How hard each resource is to come by in a trade: scarce on the board, made by none of its land, and in few hands. */
+  /**
+   * How hard each resource is to come by in a trade: scarce on the board, made
+   * by none of its land, and in few hands.
+   */
   readonly scarcity: Record<Resource, number>;
   /** The bot's Points, counting its hidden Achievement Cards. */
   readonly points: number;
-  /** The most cards it can end its turn with and expect to keep them all if a 7 comes before its next. */
+  /**
+   * The most cards it can end its turn with and expect to keep them all if a 7
+   * comes before its next.
+   */
   readonly handLimit: number;
   private readonly values = new Map<number, number>();
   private trails: Map<number, number> | null = null;
@@ -162,14 +214,19 @@ class Table {
     this.me = v.you;
     this.style = style;
     this.linksAt = v.corners.map(() => []);
-    v.links.forEach((l, i) => { this.linksAt[l.a].push(i); this.linksAt[l.b].push(i); });
+    v.links.forEach((l, i) => {
+      this.linksAt[l.a].push(i);
+      this.linksAt[l.b].push(i);
+    });
     const onBoard = zero();
     for (const t of v.tiles) {
       const r = YIELD[t.terrain];
       if (r) onBoard[r] += pips(t.die);
     }
     const mean = RESOURCES.reduce((n, r) => n + onBoard[r], 0) / RESOURCES.length;
-    this.weight = Object.fromEntries(RESOURCES.map(r => [r, Math.min(1.5, Math.max(0.75, mean / (onBoard[r] || 1)))])) as Record<Resource, number>;
+    this.weight = Object.fromEntries(
+      RESOURCES.map(r => [r, Math.min(1.5, Math.max(0.75, mean / (onBoard[r] || 1)))]),
+    ) as Record<Resource, number>;
     // Everyone's production in one pass over the corners, and what this turn's roll gave.
     const total = v.rolled ? v.rolled[0] + v.rolled[1] : 0;
     this.made = v.players.map(zero);
@@ -186,8 +243,13 @@ class Table {
     this.production = this.made[this.me];
     const held = RESOURCES.map(r => SUPPLY_EACH - v.supply[r]);
     const heldMean = held.reduce((a, b) => a + b, 0) / RESOURCES.length;
-    this.scarcity = Object.fromEntries(RESOURCES.map((r, i) => [r,
-      this.weight[r] * (this.production[r] ? 1 : 1.25) * Math.min(1.5, Math.max(0.75, (heldMean + 1) / (held[i] + 1)))])) as Record<Resource, number>;
+    this.scarcity = Object.fromEntries(
+      RESOURCES.map((r, i) => [
+        r,
+        this.weight[r] * (this.production[r] ? 1 : 1.25) *
+          Math.min(1.5, Math.max(0.75, (heldMean + 1) / (held[i] + 1))),
+      ]),
+    ) as Record<Resource, number>;
     const hidden = v.progressCards.filter(c => c.kind === 'achievement' && !c.revealed).length;
     this.points = v.players[this.me].points + hidden;
     // Cards from the others' rolls before its next turn, on average.
@@ -205,7 +267,8 @@ class Table {
    * Raider bring, and at least what this turn's roll just gave them.
    */
   holds(p: number, r: Resource): number {
-    const made = this.made[p], cards = this.v.players[p].cards;
+    const made = this.made[p];
+    const cards = this.v.players[p].cards;
     const total = RESOURCES.reduce((n, x) => n + made[x], 0);
     return Math.min(cards, Math.max(this.got[p][r], cards * (made[r] + 2) / (total + 10)));
   }
@@ -233,17 +296,24 @@ class Table {
     return this.linksAt[corner].some(i => this.v.links[i].owner === this.me);
   }
 
-  /** `canBuildOutpost` and `canBuildLink` for the bot, from the edges at a corner rather than every edge. */
+  /**
+   * `canBuildOutpost` and `canBuildLink` for the bot, from the edges at a
+   * corner rather than every edge.
+   */
   canOutpost(corner: number): boolean {
     return this.open(corner) && this.touchesOwn(corner);
   }
 
   canPath(link: number): boolean {
     const v = this.v, l = v.links[link];
-    return l.owner === null && [l.a, l.b].some(c => v.corners[c].owner === this.me || v.corners[c].owner === null && this.touchesOwn(c));
+    return l.owner === null &&
+      [l.a, l.b].some(c => v.corners[c].owner === this.me || v.corners[c].owner === null && this.touchesOwn(c));
   }
 
-  /** What an Outpost here would add: its tiles' chances, more for a resource the bot lacks, and its Trading Post. */
+  /**
+   * What an Outpost here would add: its tiles' chances, more for a resource
+   * the bot lacks, and its Trading Post.
+   */
   cornerValue(corner: number): number {
     const known = this.values.get(corner);
     if (known !== undefined) return known;
@@ -263,12 +333,18 @@ class Table {
       if (post.resource === null) value += 1.5;
       else {
         const made = this.production[post.resource] + v.corners[corner].tiles
-          .filter(t => YIELD[v.tiles[t].terrain] === post.resource).reduce((n, t) => n + pips(v.tiles[t].die), 0);
+          .filter(t => YIELD[v.tiles[t].terrain] === post.resource)
+          .reduce((n, t) => n + pips(v.tiles[t].die), 0);
         value += Math.min(4, 0.35 * made);
       }
     }
     // Taking a corner another player's Path already reaches, before they do.
-    if (this.style.block && this.linksAt[corner].some(i => v.links[i].owner !== null && v.links[i].owner !== this.me)) value += this.style.block * chances;
+    if (
+      this.style.block &&
+      this.linksAt[corner].some(i => v.links[i].owner !== null && v.links[i].owner !== this.me)
+    ) {
+      value += this.style.block * chances;
+    }
     this.values.set(corner, value);
     return value;
   }
@@ -280,14 +356,21 @@ class Table {
    */
   rollsToAfford(hand: Hand, cost: Cost): number {
     const v = this.v;
-    const short = Object.fromEntries(RESOURCES.map(r => [r, Math.max(0, (cost[r] ?? 0) - hand[r])])) as Record<Resource, number>;
+    const short = Object.fromEntries(
+      RESOURCES.map(r => [r, Math.max(0, (cost[r] ?? 0) - hand[r])]),
+    ) as Record<Resource, number>;
     const need = RESOURCES.filter(r => short[r] > 0);
     if (!need.length) return 0;
     // Each roll's spare income, shared among the resources the bot is short of.
-    const spare = RESOURCES.filter(r => !cost[r]).reduce((n, r) => n + this.production[r] / 36 / supplyRate(v, this.me, r), 0) / need.length;
+    const spare =
+      RESOURCES.filter(r => !cost[r]).reduce((n, r) => n + this.production[r] / 36 / supplyRate(v, this.me, r), 0) /
+      need.length;
     const rate = (r: Resource) => Math.max(1e-3, this.production[r] / 36 + spare);
     // Cards the cost doesn't use go to the supply first, for what would take longest.
-    let credit = RESOURCES.reduce((n, r) => n + Math.floor(Math.max(0, hand[r] - (cost[r] ?? 0)) / supplyRate(v, this.me, r)), 0);
+    let credit = RESOURCES.reduce(
+      (n, r) => n + Math.floor(Math.max(0, hand[r] - (cost[r] ?? 0)) / supplyRate(v, this.me, r)),
+      0,
+    );
     for (; credit > 0; credit--) {
       const r = best(need.filter(x => short[x] > 0), x => short[x] / rate(x));
       if (!r) return 0;
@@ -322,7 +405,10 @@ class Table {
           const l = v.links[i];
           if (l.owner !== null) continue;
           const other = l.a === corner ? l.b : l.a;
-          if (!seen.has(other)) { seen.set(other, d); next.push(other); }
+          if (!seen.has(other)) {
+            seen.set(other, d);
+            next.push(other);
+          }
         }
       }
       frontier = next;
@@ -342,7 +428,11 @@ class Table {
    */
   pathValue(link: number, buildable: Set<number>): number {
     const v = this.v, l = v.links[link];
-    const far = this.reaches(l.a) && !this.reaches(l.b) ? l.b : this.reaches(l.b) && !this.reaches(l.a) ? l.a : null;
+    const far = this.reaches(l.a) && !this.reaches(l.b)
+      ? l.b
+      : this.reaches(l.b) && !this.reaches(l.a)
+        ? l.a
+        : null;
     let value = 0;
     if (far !== null && hasPiece(v, this.me, 'outpost')) {
       for (const [corner, d] of this.distances(far)) {
@@ -361,8 +451,11 @@ class Table {
    * network, or closes a loop, needs the whole count again.
    */
   private pathwayWith(link: number): number {
-    const v = this.v, l = v.links[link], mine = v.players[this.me].pathway;
-    const atA = this.touchesOwn(l.a), atB = this.touchesOwn(l.b);
+    const v = this.v;
+    const l = v.links[link];
+    const mine = v.players[this.me].pathway;
+    const atA = this.touchesOwn(l.a);
+    const atB = this.touchesOwn(l.b);
     if (atA && atB) {
       const links = v.links.map((x, i) => (i === link ? { ...x, owner: this.me } : x));
       return longestPathway({ corners: v.corners, links }, this.me);
@@ -411,7 +504,10 @@ class Table {
   }
 }
 
-/** The goals worth saving for now, most valuable first, and the best edge for a Path whether or not it is one. */
+/**
+ * The goals worth saving for now, most valuable first, and the best edge for a
+ * Path whether or not it is one.
+ */
 function goals(t: Table): { goals: Goal[]; corners: number[]; paths: number[]; link?: number } {
   const v = t.v, me = t.me;
   const out: Goal[] = [];
@@ -424,7 +520,12 @@ function goals(t: Table): { goals: Goal[]; corners: number[]; paths: number[]; l
   const corners = hasPiece(v, me, 'outpost') ? indices(v.corners.length).filter(i => t.canOutpost(i)) : [];
   if (corners.length) {
     const corner = best(corners, i => t.cornerValue(i))!;
-    out.push({ kind: 'outpost', cost: OUTPOST_COST, value: close * (3 + 0.15 * t.cornerValue(corner)), target: corner });
+    out.push({
+      kind: 'outpost',
+      cost: OUTPOST_COST,
+      value: close * (3 + 0.15 * t.cornerValue(corner)),
+      target: corner,
+    });
   }
   const paths = hasPiece(v, me, 'path') ? indices(v.links.length).filter(i => t.canPath(i)) : [];
   let link: number | undefined;
@@ -433,12 +534,19 @@ function goals(t: Table): { goals: Goal[]; corners: number[]; paths: number[]; l
     let worth = -Infinity;
     for (const i of paths) {
       const value = t.pathValue(i, buildable);
-      if (value > worth) { link = i; worth = value; }
+      if (value > worth) {
+        link = i;
+        worth = value;
+      }
     }
     // Taking Longest Pathway is two Points for two cards: the bot builds that
-    // Path as soon as it can pay, before goals it saves for. Otherwise, with a corner to build on, Paths wait.
-    if (t.takesPathway(link!)) out.push({ kind: 'path', cost: PATH_COST, value: close * t.style.takePathway, target: link!, now: true });
-    else if (worth > 0) out.push({ kind: 'path', cost: PATH_COST, value: (corners.length ? 0.3 : 1.2) + 0.1 * worth, target: link! });
+    // Path as soon as it can pay, before goals it saves for. Otherwise, with a
+    // corner to build on, Paths wait.
+    if (t.takesPathway(link!)) {
+      out.push({ kind: 'path', cost: PATH_COST, value: close * t.style.takePathway, target: link!, now: true });
+    } else if (worth > 0) {
+      out.push({ kind: 'path', cost: PATH_COST, value: (corners.length ? 0.3 : 1.2) + 0.1 * worth, target: link! });
+    }
   }
   if (v.deckCount > 0) {
     const cavalry = v.players[me].cavalry + v.progressCards.filter(c => c.kind === 'cavalry' && !c.revealed).length;
@@ -456,7 +564,9 @@ function goals(t: Table): { goals: Goal[]; corners: number[]; paths: number[]; l
   const total = ranked.reduce((n, g) => n + g.value, 0);
   for (const g of ranked) g.value *= PACE / (PACE + t.rollsToAfford(v.hand, g.cost));
   const scaled = ranked.reduce((n, g) => n + g.value, 0);
-  if (scaled > 0) for (const g of ranked) g.value *= total / scaled;
+  if (scaled > 0) {
+    for (const g of ranked) g.value *= total / scaled;
+  }
   out.sort((a, b) => b.value - a.value);
   return { goals: out, corners, paths, link };
 }
@@ -473,7 +583,8 @@ function worth(hand: Hand, plan: Goal[]): number {
     let have = 0;
     for (const r of RESOURCES) {
       const take = Math.min(left[r], goal.cost[r] ?? 0);
-      have += take; left[r] -= take;
+      have += take;
+      left[r] -= take;
     }
     const done = have / sum(goal.cost);
     value += goal.value * done * done;
@@ -491,7 +602,10 @@ function tradeGain(t: Table, plan: Goal[], give: Cost, get: Cost, before = worth
   return worth(add(add(hand, give, -1), get), plan) - before;
 }
 
-/** Points player `p` may have: those they show, and every Progress Card they hold, as if each were an Achievement. */
+/**
+ * Points player `p` may have: those they show, and every Progress Card they
+ * hold, as if each were an Achievement.
+ */
 const reach = (t: Table, p: number) => t.v.players[p].points + t.v.players[p].progressCount;
 
 /**
@@ -514,7 +628,10 @@ function mayWinWith(t: Table, p: number, gets: Cost, gives: Cost): boolean {
   return cards >= sum(PROGRESS_COST) + sum(OUTPOST_COST) && [OUTPOST_COST, TOWN_COST, PROGRESS_COST].some(helps);
 }
 
-/** How much more than usual a trade with player `p` must be worth to the bot, for each Point they may have toward the end. */
+/**
+ * How much more than usual a trade with player `p` must be worth to the bot,
+ * for each Point they may have toward the end.
+ */
 const leaderToll = (t: Table, p: number) => t.style.leaderToll * Math.max(0, reach(t, p) - LEADER_POINTS + 1);
 
 /**
@@ -538,8 +655,10 @@ function raid(t: Table): Action {
     const { cards, points } = v.players[p];
     return cards ? s.raidSteal * Math.min(cards, s.raidCards) + s.raidPoints * points : 0;
   };
-  // One pass over the corners: for each tile, the others' pieces, the bot's own, and the best player to rob.
-  const others = new Array<number>(v.tiles.length).fill(0), own = new Array<number>(v.tiles.length).fill(0);
+  // One pass over the corners: for each tile, the others' pieces, the bot's
+  // own, and the best player to rob.
+  const others = new Array<number>(v.tiles.length).fill(0);
+  const own = new Array<number>(v.tiles.length).fill(0);
   const robbed = new Array<number>(v.tiles.length).fill(0);
   for (const c of v.corners) {
     if (c.owner === null) continue;
@@ -574,12 +693,15 @@ function discard(t: Table, plan: Goal[]): Action {
 function cardToPlay(t: Table, plan: Goal[], paths: number[], rolled: boolean): Action | null {
   const v = t.v, me = t.me;
   if (v.actionPlayed) return null;
-  const playable = (kind: CardKind) => v.progressCards.findIndex(c => c.kind === kind && !c.revealed && c.bought !== v.turnNumber);
+  const playable = (kind: CardKind) =>
+    v.progressCards.findIndex(c => c.kind === kind && !c.revealed && c.bought !== v.turnNumber);
   const cavalry = playable('cavalry');
   if (cavalry >= 0) {
     const rival = Math.max(0, ...v.players.map((p, i) => (i === me ? 0 : p.cavalry)));
     const force = v.forceHolder !== me && v.players[me].cavalry + 1 >= 3 && v.players[me].cavalry + 1 > rival;
-    const blocked = v.raider !== null && v.corners.some(c => c.owner === me && c.tiles.includes(v.raider!)) && pips(v.tiles[v.raider].die) >= 3;
+    const blocked = v.raider !== null &&
+      v.corners.some(c => c.owner === me && c.tiles.includes(v.raider!)) &&
+      pips(v.tiles[v.raider].die) >= 3;
     const race = t.forceWithin(0);
     // Before the roll only to free its own land or win the Force; after it, only on its way
     // to the Force, and when there is someone to rob.
@@ -589,7 +711,8 @@ function cardToPlay(t: Table, plan: Goal[], paths: number[], rolled: boolean): A
   if (!rolled) return null;
   const discovery = playable('discovery');
   if (discovery >= 0) {
-    const pairs = RESOURCES.flatMap((a, i) => RESOURCES.slice(i).map(b => [a, b] as const))
+    const pairs = RESOURCES
+      .flatMap((a, i) => RESOURCES.slice(i).map(b => [a, b] as const))
       .filter(([a, b]) => v.supply[a] >= (a === b ? 2 : 1) && v.supply[b] >= 1);
     const pair = best(pairs, ([a, b]) => worth(add(add(v.hand, { [a]: 1 }), { [b]: 1 }), plan));
     if (pair) {
@@ -607,11 +730,16 @@ function cardToPlay(t: Table, plan: Goal[], paths: number[], rolled: boolean): A
       const total = RESOURCES.reduce((n, r) => n + made[r], 0) || 1;
       for (const r of RESOURCES) expected[r] += p.cards * made[r] / total;
     });
-    const r = best(RESOURCES, r => worth(add(v.hand, { [r]: Math.floor(expected[r]) }), plan) - worth(v.hand, plan) + expected[r] * 0.01)!;
+    const r = best(
+      RESOURCES,
+      r => worth(add(v.hand, { [r]: Math.floor(expected[r]) }), plan) - worth(v.hand, plan) + expected[r] * 0.01,
+    )!;
     if (expected[r] >= 2) return { action: 'playCard', card: seizure, resource: r };
   }
   const freePaths = playable('freePaths');
-  if (freePaths >= 0 && paths.length && plan.some(g => g.kind === 'path')) return { action: 'playCard', card: freePaths };
+  if (freePaths >= 0 && paths.length && plan.some(g => g.kind === 'path')) {
+    return { action: 'playCard', card: freePaths };
+  }
   return null;
 }
 
@@ -626,14 +754,18 @@ function supplyTrade(t: Table, plan: Goal[]): Action | null {
     for (const get of RESOURCES) {
       if (get === give || !v.supply[get]) continue;
       const gain = worth(add(add(v.hand, { [give]: rate }, -1), { [get]: 1 }), plan) - before;
-      if (gain > topGain) { top = { action: 'supply', give, get }; topGain = gain; }
+      if (gain > topGain) {
+        top = { action: 'supply', give, get };
+        topGain = gain;
+      }
     }
   }
   return top;
 }
 
 /** Whether one trade of one card, or two of a kind, for one would let the hand pay for `cost`. */
-const oneTradeFrom = (hand: Hand, cost: Cost) => missing(hand, cost) === 1 && RESOURCES.some(r => hand[r] > (cost[r] ?? 0));
+const oneTradeFrom = (hand: Hand, cost: Cost) =>
+  missing(hand, cost) === 1 && RESOURCES.some(r => hand[r] > (cost[r] ?? 0));
 
 /**
  * An offer to the other players that would let the bot pay for an Outpost
@@ -663,7 +795,8 @@ function offerToMake(t: Table, plan: Goal[], to: number[], least: number, free =
   for (const want of RESOURCES) {
     const takers = to.filter(p => t.holds(p, want) >= s.holdsAt && !t.asked(p, want));
     if (!takers.length) continue;
-    const odds = (n: number) => Math.min(1, s.takeChance / t.scarcity[want] + s.generosity * t.scarcity[want] * (n - 1));
+    const odds = (n: number) =>
+      Math.min(1, s.takeChance / t.scarcity[want] + s.generosity * t.scarcity[want] * (n - 1));
     for (const give of RESOURCES) {
       if (give === want) continue;
       for (const n of [1, 2]) {
@@ -674,7 +807,10 @@ function offerToMake(t: Table, plan: Goal[], to: number[], least: number, free =
         const gain = tradeGain(t, plan, { [give]: n }, { [want]: 1 }, before) - (n - 1) * s.extraCard;
         if (gain <= least) continue;
         const score = gain * odds(n);
-        if (score > topScore) { top = { action: 'offer', give: { [give]: n }, want: { [want]: 1 } }; topScore = score; }
+        if (score > topScore) {
+          top = { action: 'offer', give: { [give]: n }, want: { [want]: 1 } };
+          topScore = score;
+        }
       }
     }
   }
@@ -695,7 +831,10 @@ function counterOffer(t: Table, plan: Goal[], theirs: OfferRecord): Action | nul
     if (!sum(give) || !sum(want) || RESOURCES.some(r => give[r] && want[r])) return;
     if (RESOURCES.some(r => want[r] && t.asked(theirs.from, r)) || mayWinWith(t, theirs.from, give, want)) return;
     const gain = tradeGain(t, plan, give, want, before);
-    if (gain > topGain) { top = { action: 'offer', give, want }; topGain = gain; }
+    if (gain > topGain) {
+      top = { action: 'offer', give, want };
+      topGain = gain;
+    }
   };
   // What they asked for, one card fewer.
   for (const r of RESOURCES) {
@@ -706,7 +845,9 @@ function counterOffer(t: Table, plan: Goal[], theirs: OfferRecord): Action | nul
   }
   for (const got of RESOURCES) {
     if (!theirs.give[got]) continue;
-    for (const give of RESOURCES) if (v.hand[give]) consider({ [give]: 1 }, { [got]: 1 });
+    for (const give of RESOURCES) {
+      if (v.hand[give]) consider({ [give]: 1 }, { [got]: 1 });
+    }
   }
   return top;
 }
@@ -718,7 +859,9 @@ function counterOffer(t: Table, plan: Goal[], theirs: OfferRecord): Action | nul
 function ownOffer(t: Table, offer: Offer, now: number): Action | null {
   const v = t.v;
   // Never the trade that could win the game for the one it trades with.
-  const accepted = (offer.accepted ?? []).filter(p => v.players[p].cards >= handSize(offer.want) && !mayWinWith(t, p, offer.give, offer.want));
+  const accepted = (offer.accepted ?? []).filter(
+    p => v.players[p].cards >= handSize(offer.want) && !mayWinWith(t, p, offer.give, offer.want),
+  );
   if (accepted.length && hasResources(v.hand, offer.give)) {
     const partner = best(accepted, p => -v.players[p].points)!;
     return { action: 'trade', offer: offer.id, player: partner };
@@ -742,14 +885,22 @@ export function botMove(v: GameView, now: number, style: BotStyle = BOT_STYLE): 
   if (v.phase === 'setup') {
     if (v.active !== me) return null;
     const t = new Table(v, style);
-    if (v.setupCorner === null) return { action: 'place', corner: best(indices(v.corners.length).filter(i => cornerOpen(v, i)), i => t.cornerValue(i))! };
+    if (v.setupCorner === null) {
+      return {
+        action: 'place',
+        corner: best(indices(v.corners.length).filter(i => cornerOpen(v, i)), i => t.cornerValue(i))!,
+      };
+    }
     if (typeof v.setupLink === 'number') return { action: 'end' };
     const beside = t.linksAt[v.setupCorner].filter(i => v.links[i].owner === null);
     // Toward the best corner a later Outpost could take: the starting Outpost is too close to count.
     const toward = (link: number) => {
-      const l = v.links[link], far = l.a === v.setupCorner ? l.b : l.a;
+      const l = v.links[link];
+      const far = l.a === v.setupCorner ? l.b : l.a;
       let value = 0;
-      for (const [corner, d] of t.distances(far)) if (d >= 1 && cornerOpen(v, corner)) value = Math.max(value, t.cornerValue(corner) * 0.7 ** d);
+      for (const [corner, d] of t.distances(far)) {
+        if (d >= 1 && cornerOpen(v, corner)) value = Math.max(value, t.cornerValue(corner) * 0.7 ** d);
+      }
       return value;
     };
     return { action: 'link', link: best(beside, toward)! };
@@ -779,8 +930,12 @@ export function botMove(v: GameView, now: number, style: BotStyle = BOT_STYLE): 
     if (v.players[v.turn].bot) return offerToMake(t, plan, [v.turn], style.askBar, true);
     const asked = offersThisTurn(v).filter(o => o.from !== v.turn);
     if (asked.length >= ASKS_OF_A_PERSON) return null;
-    const theirs = offersThisTurn(v).filter(o => o.from === v.turn && o.to.includes(me) && !o.traded &&
-      !v.offers.some(x => x.id === o.id && x.accepted?.includes(me))).at(-1);
+    const theirs = offersThisTurn(v)
+      .filter(o =>
+        o.from === v.turn && o.to.includes(me) && !o.traded &&
+        !v.offers.some(x => x.id === o.id && x.accepted?.includes(me)),
+      )
+      .at(-1);
     return (theirs && counterOffer(t, plan, theirs)) ?? offerToMake(t, plan, [v.turn], style.askPersonBar);
   }
 
@@ -812,7 +967,9 @@ export function botMove(v: GameView, now: number, style: BotStyle = BOT_STYLE): 
   if (handSize(v.hand) > t.handLimit) {
     const spend = buildFrom(v, plan, true);
     if (spend) return spend;
-    if (handSize(v.hand) > HAND_LIMIT && link !== undefined && hasResources(v.hand, PATH_COST)) return { action: 'link', link };
+    if (handSize(v.hand) > HAND_LIMIT && link !== undefined && hasResources(v.hand, PATH_COST)) {
+      return { action: 'link', link };
+    }
   }
   return { action: 'end' };
 }
@@ -825,8 +982,12 @@ function buildFrom(v: GameView, plan: Goal[], anyway: boolean): Action | null {
   for (const goal of plan) {
     if (!hasResources(v.hand, goal.cost)) continue;
     const after = add(v.hand, goal.cost, -1);
-    const spoils = plan.some(g => g.value > goal.value && !hasResources(v.hand, g.cost) &&
-      missing(v.hand, g.cost) <= 2 && missing(after, g.cost) > missing(v.hand, g.cost));
+    const spoils = plan.some(g =>
+      g.value > goal.value &&
+      !hasResources(v.hand, g.cost) &&
+      missing(v.hand, g.cost) <= 2 &&
+      missing(after, g.cost) > missing(v.hand, g.cost),
+    );
     if (spoils && !anyway && !goal.now) continue;
     if (goal.kind === 'town') return { action: 'upgrade', corner: goal.target };
     if (goal.kind === 'outpost') return { action: 'build', corner: goal.target };
@@ -847,14 +1008,22 @@ export function fallbackMove(v: GameView): Action | null {
     if (v.active !== me) return null;
     if (v.setupCorner === null) return { action: 'place', corner: first(v.corners.length, i => cornerOpen(v, i))! };
     if (typeof v.setupLink === 'number') return { action: 'end' };
-    return { action: 'link', link: first(v.links.length, i => v.links[i].owner === null && (v.links[i].a === v.setupCorner || v.links[i].b === v.setupCorner))! };
+    return {
+      action: 'link',
+      link: first(
+        v.links.length,
+        i => v.links[i].owner === null && (v.links[i].a === v.setupCorner || v.links[i].b === v.setupCorner),
+      )!,
+    };
   }
   if (v.phase !== 'play') return null;
   if (v.discards[me]) {
-    const hand = { ...v.hand }, gone = emptyHand();
+    const hand = { ...v.hand };
+    const gone = emptyHand();
     for (let n = v.discards[me]; n > 0; n--) {
       const r = best(RESOURCES, r => hand[r])!;
-      hand[r]--; gone[r]++;
+      hand[r]--;
+      gone[r]++;
     }
     return { action: 'discard', resources: gone };
   }
@@ -897,6 +1066,10 @@ export function botsToAsk(state: GameState): number[] {
   const active = bots.includes(state.turn) ? [state.turn] : [];
   // Once trading opens, the other bots may make the player whose turn it is an offer, and
   // later take it back: asked before a bot whose turn it is, which would otherwise end it first.
-  const offering = open ? bots.filter(b => b !== state.turn && (state.offers.some(o => o.from === b) || offersMade(state, b) < OFFERS_PER_TURN)) : [];
+  const offering = open
+    ? bots.filter(
+      b => b !== state.turn && (state.offers.some(o => o.from === b) || offersMade(state, b) < OFFERS_PER_TURN),
+    )
+    : [];
   return [...new Set([...answering, ...offering, ...active])];
 }

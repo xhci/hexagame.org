@@ -36,8 +36,10 @@ export function diff(before: unknown, after: unknown): Patch | null {
 
   if (isObject(before) && isObject(after)) {
     const drop = Object.keys(before).filter((key) => after[key] === undefined && before[key] !== undefined);
-    const patch = children(Object.keys(after).filter((key) => after[key] !== undefined), (key) =>
-      before[key] === undefined ? { set: after[key] } : diff(before[key], after[key]));
+    const patch = children(
+      Object.keys(after).filter((key) => after[key] !== undefined),
+      (key) => before[key] === undefined ? { set: after[key] } : diff(before[key], after[key]),
+    );
     if (!drop.length) return patch;
     return { at: patch?.at ?? {}, drop };
   }

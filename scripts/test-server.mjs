@@ -1,4 +1,5 @@
 // Local-only server fixture for the admission rehearsals. Uses a disposable DB.
+
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -29,8 +30,13 @@ export async function testServer(env = {}) {
   let child;
   let output = '';
   return {
-    directory, database, origin, wsUrl: `ws://127.0.0.1:${port}/ws`,
-    get pid() { return child?.pid; },
+    directory,
+    database,
+    origin,
+    wsUrl: `ws://127.0.0.1:${port}/ws`,
+    get pid() {
+      return child?.pid;
+    },
     async start() {
       output = '';
       child = spawn(process.execPath, ['dist/server.js'], {
@@ -50,7 +56,11 @@ export async function testServer(env = {}) {
       const exited = once(child, 'exit');
       child.kill('SIGTERM');
       const timeout = setTimeout(() => child.kill('SIGKILL'), 7000);
-      try { await exited; } finally { clearTimeout(timeout); }
+      try {
+        await exited;
+      } finally {
+        clearTimeout(timeout);
+      }
     },
     async dispose() {
       await this.stop();

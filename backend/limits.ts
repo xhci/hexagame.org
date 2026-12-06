@@ -14,11 +14,16 @@
 //
 // Environment:
 //   MAX_CONNECTIONS     open WebSockets allowed at once (default 3600)
-//   CREATE_LIMIT        open WebSockets at which new games are paused (default 7/9 of MAX_CONNECTIONS: 2800)
-//   CREATE_RESUME       new games start again below this many (default 1/36 of MAX_CONNECTIONS below CREATE_LIMIT: 2700)
-//   JOIN_LIMIT          open WebSockets at which taking a new seat is paused (default 11/12 of MAX_CONNECTIONS: 3300)
-//   JOIN_RESUME         new seats are allowed again below this many (default 1/36 of MAX_CONNECTIONS below JOIN_LIMIT: 3200)
-//   MAX_CACHED_LAYOUTS  started games kept in memory (default one for every two of MAX_CONNECTIONS, at least 2000)
+//   CREATE_LIMIT        open WebSockets at which new games are paused
+//                       (default 7/9 of MAX_CONNECTIONS: 2800)
+//   CREATE_RESUME       new games start again below this many
+//                       (default 1/36 of MAX_CONNECTIONS below CREATE_LIMIT: 2700)
+//   JOIN_LIMIT          open WebSockets at which taking a new seat is paused
+//                       (default 11/12 of MAX_CONNECTIONS: 3300)
+//   JOIN_RESUME         new seats are allowed again below this many
+//                       (default 1/36 of MAX_CONNECTIONS below JOIN_LIMIT: 3200)
+//   MAX_CACHED_LAYOUTS  started games kept in memory
+//                       (default one for every two of MAX_CONNECTIONS, at least 2000)
 //   JOIN_TIMEOUT_MS     how long a socket has to create or join a game (default 30000)
 //   TURN_AWAY_TIMEOUT_MS  how long a turned-away client has to close (default 5000)
 //   MAX_MESSAGE_BYTES   the biggest message a client may send (default 16384)
@@ -27,7 +32,8 @@
 //   MAX_CONNECTIONS_PER_ADDRESS  open WebSockets allowed from one client address (default 50)
 //   MAX_TICKETS_PER_ADDRESS      places in the waiting line allowed from one client address (default 20)
 //   MAX_RATE_LIMITED_ADDRESSES   client addresses each rate limit remembers (default 10000)
-//   QUEUE_REQUESTS_PER_SECOND    requests to the line from one address (default half of MAX_TICKETS_PER_ADDRESS: 10)
+//   QUEUE_REQUESTS_PER_SECOND    requests to the line from one address
+//                                (default half of MAX_TICKETS_PER_ADDRESS: 10)
 //   QUEUE_REQUEST_BURST          and how many at once (default 5 times MAX_TICKETS_PER_ADDRESS: 100)
 //   TICKETS_PER_MINUTE           tickets one address may take (default MAX_TICKETS_PER_ADDRESS: 20)
 //   TICKET_BURST                 and how many at once (default MAX_CONNECTIONS_PER_ADDRESS: 50)
@@ -69,6 +75,24 @@ export interface DerivedLimits {
   cachedLayouts: number;
 }
 
+/** Pause levels are whole hundreds from 1,000 sockets up, and whole numbers below that. */
+const levelStep = (maxConnections: number) => (maxConnections >= 1000 ? 100 : 1);
+
+/** Rounds a level down to the socket limit's step. */
+function roundDown(maxConnections: number): (value: number) => number {
+  const step = levelStep(maxConnections);
+  return (value) => Math.floor(value / step) * step;
+}
+
+/**
+ * The level below which a gate that pauses at `pauseAt` opens again: 1/36 of
+ * the socket limit lower, and at least one step.
+ */
+function resumeBelow(pauseAt: number, maxConnections: number): number {
+  const gap = Math.max(levelStep(maxConnections), roundDown(maxConnections)(maxConnections / 36));
+  return Math.max(1, pauseAt - gap);
+}
+
 /**
  * Every limit that follows from the number of WebSockets allowed, in these
  * proportions:
@@ -81,21 +105,6 @@ export interface DerivedLimits {
  * From 1,000 sockets up, the pause levels are rounded down to a hundred.
  * Below 3 sockets there is no room for the levels: set them by hand.
  */
-/** Pause levels are whole hundreds from 1,000 sockets up, and whole numbers below that. */
-const levelStep = (maxConnections: number) => (maxConnections >= 1000 ? 100 : 1);
-
-/** Rounds a level down to the socket limit's step. */
-function roundDown(maxConnections: number): (value: number) => number {
-  const step = levelStep(maxConnections);
-  return (value) => Math.floor(value / step) * step;
-}
-
-/** The level below which a gate that pauses at `pauseAt` opens again: 1/36 of the socket limit lower, and at least one step. */
-function resumeBelow(pauseAt: number, maxConnections: number): number {
-  const gap = Math.max(levelStep(maxConnections), roundDown(maxConnections)(maxConnections / 36));
-  return Math.max(1, pauseAt - gap);
-}
-
 export function limitsFor(maxConnections: number): DerivedLimits {
   const down = roundDown(maxConnections);
   const joinLimit = Math.max(1, down((maxConnections * 11) / 12));
@@ -247,7 +256,10 @@ export const STALE_TICKET_MS = envLimit('STALE_TICKET_MS', 180_000);
 
 // ------------------------------------------------------- HTTP and storage ---
 
-/** A request body (a return ticket's game, token or rejoin code) is far smaller; a bigger one is refused. */
+/**
+ * A request body (a return ticket's game, token or rejoin code) is far
+ * smaller; a bigger one is refused.
+ */
 export const MAX_REQUEST_BODY_BYTES = envLimit('MAX_REQUEST_BODY_BYTES', 1024);
 /**
  * Started games kept in memory: the parsed layout and the rest of the game

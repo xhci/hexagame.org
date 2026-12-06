@@ -17,8 +17,8 @@ export const TRY_AGAIN_LATER = 1013;
 export const JOIN_TIMEOUT = 4001;
 /**
  * No player has changed the socket's game for IDLE_GAME_MS, so the server let
- * the socket go. The seat is kept. Don't retry until the
- * player acts. 4002 is skipped: it once meant an address limit.
+ * the socket go. The seat is kept. Don't retry until the player acts. 4002 is
+ * skipped: it once meant an address limit.
  */
 export const GAME_IDLE = 4003;
 /** How long a game can go with no player changing it before the server lets go of the sockets at it. */
@@ -27,12 +27,16 @@ export const IDLE_GAME_MS = 30 * 60_000;
 /** The socket sent messages faster than any player could (standard "Policy Violation"). */
 export const TOO_MANY_MESSAGES = 1008;
 
-/** Sent when `create` or Play again is refused because this network has started too many games lately. */
+/**
+ * Sent when `create` or Play again is refused because this network has
+ * started too many games lately.
+ */
 export const CREATING_TOO_FAST = 'Too many new games from your network. Wait a minute and try again.';
 /** Sent when `create` or Play again is refused because the server is busy. */
 export const CREATING_PAUSED = 'New games are paused while the server is busy. Try again in a few minutes.';
 /** Sent when a `join` that needs a new seat is refused because the server is busy. */
-export const JOINING_PAUSED = 'The server is busy, so new players can’t join games right now. Try again in a few minutes.';
+export const JOINING_PAUSED =
+  'The server is busy, so new players can’t join games right now. Try again in a few minutes.';
 
 /**
  * Sent when Play again is refused because the game's process is emptying: it
@@ -43,8 +47,8 @@ export const NO_NEW_GAMES_HERE = 'This game’s server is winding down, so it ca
 
 /**
  * Sent to a page that asks about a game in a way only a page from before
- * games were spread over several processes would. It keeps
- * its seat, and loading the page again gets it back in.
+ * games were spread over several processes would. It keeps its seat, and
+ * loading the page again gets it back in.
  */
 export const PAGE_OUT_OF_DATE = 'This page is out of date. Reload it to carry on.';
 

@@ -15,10 +15,10 @@
 // A move changes little of the rest, and writing a game's row is the
 // expensive write: the row is bigger than a database page, so SQLite rewrites
 // about seven pages for it. So most saves of a started game write only what
-// changed: one small row added to the end of
-// the `changes` table. The game's row is written whole only now and then,
-// and it says which changes it already holds (`base`). The game as saved is
-// its row with the later changes applied in order.
+// changed: one small row added to the end of the `changes` table. The game's
+// row is written whole only now and then, and it says which changes it
+// already holds (`base`). The game as saved is its row with the later changes
+// applied in order.
 //
 //   - A save is whole when the game's row is WHOLE_SAVE_SECONDS behind, when
 //     the game is in the lobby or over, the first time this process saves the
@@ -46,7 +46,9 @@ import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { LRUCache } from 'lru-cache';
 import { DATABASE_BUSY_TIMEOUT_MS, MAX_CACHED_LAYOUTS } from './limits.ts';
-import { trimGameHistory, type Corner, type GameState, type Link, type Tile, type TradingPost } from '../shared/game.ts';
+import {
+  trimGameHistory, type Corner, type GameState, type Link, type Tile, type TradingPost,
+} from '../shared/game.ts';
 import { applyPatch, diff, type Patch } from '../shared/patch.ts';
 import type { Store } from './service.ts';
 
@@ -176,13 +178,12 @@ function rename(object: Record<string, unknown>, names: Record<string, string>):
 
 /**
  * Gives a game saved under older names the current ones. There have been two
- * sets: chain, patrol and special, then Connection, and path
- * for a run of them. Every game saved
- * under either has `freeConnections`, which tells an old game, and each
- * rename acts only on a key that is there. Its log lines take the current
- * words too. A game is deleted 6 hours after
- * its last save (8), so this can go once every game has been saved by a
- * release that writes the current names.
+ * sets: chain, patrol and special, then Connection, and path for a run of
+ * them. Every game saved under either has `freeConnections`, which tells an
+ * old game, and each rename acts only on a key that is there. Its log lines
+ * take the current words too. A game is deleted 6 hours after its last save
+ * (8), so this can go once every game has been saved by a release that
+ * writes the current names.
  */
 function withNewNames<T extends GameState | Saved>(saved: T): T {
   const game = saved as Record<string, any>;
@@ -191,7 +192,9 @@ function withNewNames<T extends GameState | Saved>(saved: T): T {
   const holder = { chainHolder: 'pathwayHolder', pathHolder: 'pathwayHolder', freeConnections: 'freePaths' };
   rename(game, { ...holder, patrolHolder: 'forceHolder', chains: 'pathways', paths: 'pathways' });
   if (game.beforeBuilds) rename(game.beforeBuilds, holder);
-  for (const build of game.builds ?? []) if (build.kind === 'connection') build.kind = 'path';
+  for (const build of game.builds ?? []) {
+    if (build.kind === 'connection') build.kind = 'path';
+  }
   game.deck = game.deck.map(cardKind);
   for (const player of game.players) {
     rename(player, { specials: 'progressCards', patrols: 'cavalry' });
@@ -204,7 +207,8 @@ function withNewNames<T extends GameState | Saved>(saved: T): T {
 /** A line of the log with the words of older names (see withNewNames). */
 function logLine(line: string): string {
   return line
-    .replace(/\bConnections\b/g, 'Paths').replace(/\bConnection\b/g, 'Path')
+    .replace(/\bConnections\b/g, 'Paths')
+    .replace(/\bConnection\b/g, 'Path')
     .replace(/\bSpecial Card(s?)\b/g, 'Progress Card$1');
 }
 
@@ -306,7 +310,13 @@ export class SqliteStore implements Store {
     if ('tiles' in saved) return saved;
     this.layoutWritten.add(id);
     const layout = freeze<Layout>(JSON.parse(row.layout as string));
-    this.recent.set(id, { layout, text: JSON.stringify(saved), expiresAt: row.expires_at as number, rowExpiresAt: 0, pending: 0 });
+    this.recent.set(id, {
+      layout,
+      text: JSON.stringify(saved),
+      expiresAt: row.expires_at as number,
+      rowExpiresAt: 0,
+      pending: 0,
+    });
     return withLayout(saved, layout);
   }
 
@@ -410,11 +420,16 @@ export class SqliteStore implements Store {
   foldChanges(now: number): void {
     this.marks.push({ at: now, change: this.lastChange });
     let upTo = 0;
-    while (this.marks.length && this.marks[0].at <= now - CHANGES_KEPT_SECONDS) upTo = this.marks.shift()!.change;
+    while (this.marks.length && this.marks[0].at <= now - CHANGES_KEPT_SECONDS) {
+      upTo = this.marks.shift()!.change;
+    }
     if (upTo) this.fold(upTo);
   }
 
-  /** Writes whole each game with a change numbered `upTo` or lower outstanding, then deletes those changes. */
+  /**
+   * Writes whole each game with a change numbered `upTo` or lower
+   * outstanding, then deletes those changes.
+   */
   private fold(upTo: number): void {
     const due: [string, Held][] = [];
     for (const entry of this.unfolded) {
@@ -457,7 +472,11 @@ export class SqliteStore implements Store {
     for (const row of this.db.prepare('SELECT n, game, expires_at, change FROM changes ORDER BY n').iterate()) {
       const game = row.game as string;
       if (!changes.has(game)) changes.set(game, []);
-      changes.get(game)!.push({ n: row.n as number, expiresAt: row.expires_at as number, change: row.change as string });
+      changes.get(game)!.push({
+        n: row.n as number,
+        expiresAt: row.expires_at as number,
+        change: row.change as string,
+      });
     }
     const selectRow = this.db.prepare('SELECT state, base, stamp FROM games WHERE id = ?');
     const updateBase = this.db.prepare('UPDATE games SET base = ? WHERE id = ?');
@@ -479,10 +498,15 @@ export class SqliteStore implements Store {
               expiresAt = at;
             }
           } catch (error) {
-            console.error(`Game ${id}: a saved change could not be applied, so the game is as it was before that change.`, error);
+            console.error(
+              `Game ${id}: a saved change could not be applied, so the game is as it was before that change.`,
+              error,
+            );
           }
         } else {
-          console.error(`Game ${id}: saved changes left out (${later.length}), because its row was written since by a release that keeps none.`);
+          console.error(
+            `Game ${id}: saved changes left out (${later.length}), because its row was written since by a release that keeps none.`,
+          );
         }
         // Either way these changes are done with, and are about to be deleted.
         if (expiresAt) {

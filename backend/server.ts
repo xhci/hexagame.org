@@ -33,13 +33,17 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, createServer } from 'node:http';
 import { join } from 'node:path';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { AddressCounts, AddressRateLimit, LoadGate, RateLimit, clientAddress, closeFirmly, requestUrl, requireSeat, sendOrDrop, upgradeHandler } from './connections.ts';
+import {
+  AddressCounts, AddressRateLimit, LoadGate, RateLimit, clientAddress, closeFirmly, requestUrl, requireSeat,
+  sendOrDrop, upgradeHandler,
+} from './connections.ts';
 import { diceFor } from './dice.ts';
 import { createHttpHandler } from './http.ts';
 import {
-  CREATE_BURST, CREATE_LIMIT, CREATE_RESUME, CREATES_PER_MINUTE, JOIN_LIMIT, JOIN_RESUME, JOIN_TIMEOUT_MS, LISTEN_BACKLOG,
-  MAX_BUFFERED_BYTES, MAX_CACHED_LAYOUTS, MAX_CONNECTIONS, MAX_MESSAGE_BYTES, MAX_PER_ADDRESS, MAX_TICKETS_PER_ADDRESS,
-  MESSAGE_BURST, MESSAGES_PER_SECOND, QUEUE_REQUEST_BURST, QUEUE_REQUESTS_PER_SECOND, TICKET_BURST, TICKETS_PER_MINUTE,
+  CREATE_BURST, CREATE_LIMIT, CREATE_RESUME, CREATES_PER_MINUTE, JOIN_LIMIT, JOIN_RESUME, JOIN_TIMEOUT_MS,
+  LISTEN_BACKLOG, MAX_BUFFERED_BYTES, MAX_CACHED_LAYOUTS, MAX_CONNECTIONS, MAX_MESSAGE_BYTES, MAX_PER_ADDRESS,
+  MAX_TICKETS_PER_ADDRESS, MESSAGE_BURST, MESSAGES_PER_SECOND, QUEUE_REQUEST_BURST, QUEUE_REQUESTS_PER_SECOND,
+  TICKET_BURST, TICKETS_PER_MINUTE,
 } from './limits.ts';
 import { loadSite, siteRelease } from './static-site.ts';
 import { databasePathFor, elsewhere, markOf, portFor, readProcesses } from './process.ts';
@@ -101,15 +105,20 @@ const sockets = new Map<string, WebSocket>();
 const connectionAddresses = new Map<string, string>();
 /** How many new games each address may still start. */
 const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST);
-/** How many requests to the line each address may still make, and how many of those may take a ticket. */
+/**
+ * How many requests to the line each address may still make, and how many of
+ * those may take a ticket.
+ */
 const queueRequests = new AddressRateLimit(QUEUE_REQUESTS_PER_SECOND, QUEUE_REQUEST_BURST);
 const ticketRequests = new AddressRateLimit(TICKETS_PER_MINUTE / 60, TICKET_BURST);
 const creating = new LoadGate(CREATE_LIMIT, CREATE_RESUME);
 const joining = new LoadGate(JOIN_LIMIT, JOIN_RESUME);
+
 function countConnections(): void {
   creating.update(sockets.size);
   joining.update(sockets.size);
 }
+
 const service = new GameService(
   store,
   (id, payload) => {
@@ -169,8 +178,12 @@ const queue = new AdmissionQueue({
   maxTicketsPerAddress: MAX_TICKETS_PER_ADDRESS,
   mark: markOf(processes),
 });
+
 const http = createServer(createHttpHandler({
-  assets, queue, queueRequests, ticketRequests,
+  assets,
+  queue,
+  queueRequests,
+  ticketRequests,
   holdsSeat: (gameId, token) => service.holdsSeat(gameId, token, now()),
   canRejoin: (gameId, rejoin) => service.canRejoin(gameId, rejoin, now()),
   elsewhere: (gameId) => elsewhere(processes, gameId),
@@ -186,12 +199,14 @@ const http = createServer(createHttpHandler({
 const ticketKinds = new WeakMap<IncomingMessage, LineKind>();
 /** Connections that came in on a ticket for a create or join, until they use it. */
 const passes = new Map<string, LineKind>();
+
 /** True once, if this connection came through the line to do `kind`. */
 function usePass(id: string, kind: LineKind): boolean {
   if (passes.get(id) !== kind) return false;
   passes.delete(id);
   return true;
 }
+
 // Every connection spends a ticket; the queue owns all capacity decisions.
 http.on('upgrade', upgradeHandler(wss, '/ws', (request) => {
   const ticket = requestUrl(request.url)?.searchParams.get('ticket');
@@ -265,15 +280,21 @@ const offers = setInterval(() => guard(() => service.expireOffers(now())), OFFER
 const bots = setInterval(() => guard(() => service.playBots(now())), BOT_SWEEP_MS);
 const folding = setInterval(() => guard(() => store.foldChanges(now())), FOLD_MS);
 const reclaimTimer = setInterval(() => guard(reclaim), RECLAIM_MS);
-// How full this process is, for the alarms that email whoever runs the game: its sockets, the same as a share of its limit, and the
-// people waiting in its line. Each is reported for the machine and again
-// under this process's number (backend/metrics.ts).
+
+// How full this process is, for the alarms that email whoever runs the game:
+// its sockets, the same as a share of its limit, and the people waiting in
+// its line. Each is reported for the machine and again under this process's
+// number (backend/metrics.ts).
 const stopReporting = process.env.METRICS_NAMESPACE
   ? reportEvery(REPORT_MS, {
       namespace: process.env.METRICS_NAMESPACE,
       read: () => forProcess([
         { name: 'Connections', value: sockets.size, unit: 'Count' },
-        { name: 'ConnectionsPercent', value: Math.round((1000 * sockets.size) / MAX_CONNECTIONS) / 10, unit: 'Percent' },
+        {
+          name: 'ConnectionsPercent',
+          value: Math.round((1000 * sockets.size) / MAX_CONNECTIONS) / 10,
+          unit: 'Percent',
+        },
         { name: 'Waiting', value: queue.waiting(), unit: 'Count' },
       ], processes.own),
     })
@@ -282,8 +303,12 @@ const stopReporting = process.env.METRICS_NAMESPACE
 // The queue of connections waiting to be accepted is longer than Node's own:
 // after a restart every player comes back at once (LISTEN_BACKLOG).
 http.listen({ port: PORT, host: HOST, backlog: LISTEN_BACKLOG }, () => {
-  console.log(`Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`);
-  if (dice.seed !== null) console.warn(`DICE_SEED is ${dice.seed}: the board and every roll can be worked out. For tests only.`);
+  console.log(
+    `Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`,
+  );
+  if (dice.seed !== null) {
+    console.warn(`DICE_SEED is ${dice.seed}: the board and every roll can be worked out. For tests only.`);
+  }
   // So the log shows the limits this process started with.
   const heap = process.execArgv.find((argument) => argument.startsWith('--max-old-space-size='))?.split('=')[1];
   console.log(
@@ -315,5 +340,6 @@ function shutdown(): void {
   // Don't wait forever on a socket that won't close.
   setTimeout(() => process.exit(0), 5000).unref();
 }
+
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

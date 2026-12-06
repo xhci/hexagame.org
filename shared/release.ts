@@ -16,10 +16,15 @@ export function releaseOf(html: string): string | undefined {
   return [...html.matchAll(META)][0]?.[1];
 }
 
-/** `html` with its release set to `id`. It must have the tag exactly once: a second one would be a second answer. */
+/**
+ * `html` with its release set to `id`. It must have the tag exactly once: a
+ * second one would be a second answer.
+ */
 export function withRelease(html: string, id: string): string {
   if (!/^[0-9a-f]+$/.test(id)) throw new Error(`A release ID is hex digits, not "${id}".`);
-  if ([...html.matchAll(META)].length !== 1) throw new Error('index.html must have exactly one hexagame-release meta tag.');
+  if ([...html.matchAll(META)].length !== 1) {
+    throw new Error('index.html must have exactly one hexagame-release meta tag.');
+  }
   return html.replace(META, `<meta name="hexagame-release" content="${id}" />`);
 }
 
