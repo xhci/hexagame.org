@@ -1,0 +1,25 @@
+# Dependabot opens a pull request when a newer version of something this
+# repository uses is out: once a week, the small updates of each kind
+# together in one pull request. A fix for a known vulnerability does not
+# wait for the week.
+version: 2
+updates:
+  # The packages in package.json. A new major version comes on its own, to
+  # be read before it is taken.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      npm:
+        update-types: [minor, patch]
+
+  # The actions the workflow runs, which it names by commit. Dependabot
+  # moves the commit and the version in the comment beside it.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
