@@ -135,8 +135,8 @@ const GITHUB_MARK =
   '1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 ' +
   '3.58-8 8-8Z';
 
-/** Under the homepage's picture: where the game's code is, with GitHub's mark. */
-const SOURCE_LINK =
+/** Where the game's code is, with GitHub's mark: under the homepage's picture, and on the board under the theme picker. */
+export const SOURCE_LINK =
   `<p class="source-link"><a href="https://github.com/xhci/hexagame.org">` +
   `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">` +
   `<path fill="currentColor" d="${GITHUB_MARK}"/></svg>` +
