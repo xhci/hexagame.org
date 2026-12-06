@@ -170,25 +170,82 @@ function edgeHitPoints(x1: number, y1: number, x2: number, y2: number): string {
   return hitCorners.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
 }
 
+/** A building's outline: its corners, as steps right and down from the corner of the board it stands on. */
+type Outline = [number, number][];
+const OUTPOST: Outline = [
+  [-9, 7],
+  [0, -8],
+  [9, 7],
+];
+const TOWN: Outline = [
+  [-11, 9],
+  [-11, -2],
+  [0, -11],
+  [11, -2],
+  [11, 9],
+];
+
+/**
+ * How far short of an open corner a Path stops, which makes it 18 units long
+ * on an edge of 44. That is also clear of the dot a free corner shows when an
+ * Outpost can go on it.
+ */
+const PATH_INSET = 13;
+/** Half the width of a Path with its white edge, which is also how far its round ends reach past its line. */
+const PATH_HALF_WIDTH = 4.5;
+/** Between a Path's round end and a building: the building's border, and a little of the board. */
+const BUILDING_GAP = 2.3;
+
+/**
+ * How far a building pushes out the end of a Path that leaves its corner in
+ * the direction (ux, uy), so that the Path stops clear of the farthest part of
+ * the outline that lies under its width. Nothing, where the outline ends short
+ * of where a Path stops anyway.
+ */
+function buildingPush(outline: Outline, ux: number, uy: number): number {
+  let reach = 0;
+  outline.forEach(([xa, ya], n) => {
+    const [xb, yb] = outline[(n + 1) % outline.length];
+    // How far each end of this side of the outline is to one side of the Path's line.
+    const offA = xa * uy - ya * ux;
+    const offB = xb * uy - yb * ux;
+    // The part of the side that is under the Path, as fractions of the way along it.
+    let from = 0;
+    let to = 1;
+    if (offA !== offB) {
+      const cuts = [-PATH_HALF_WIDTH, PATH_HALF_WIDTH].map(off => (off - offA) / (offB - offA));
+      from = Math.max(0, Math.min(...cuts));
+      to = Math.min(1, Math.max(...cuts));
+    } else if (Math.abs(offA) > PATH_HALF_WIDTH) {
+      return;
+    }
+    if (from > to) return;
+    for (const t of [from, to]) reach = Math.max(reach, (xa + (xb - xa) * t) * ux + (ya + (yb - ya) * t) * uy);
+  });
+  return Math.max(0, reach + PATH_HALF_WIDTH + BUILDING_GAP - PATH_INSET);
+}
+
 /** One edge: its hit area, and the Path on it or the mark of where one could go. */
 function linkSvg(v: GameView, i: number, marks: RecentMarks): string {
   const link = v.links[i];
   const [x1, y1] = px(v.corners[link.a].x, v.corners[link.a].y);
   const [x2, y2] = px(v.corners[link.b].x, v.corners[link.b].y);
   const length = Math.hypot(x2 - x1, y2 - y1);
-  // Keep a visible Path clear of its junctions without shrinking its hit
-  // area. Allow for each building's silhouette, its border, and the rounded
-  // road cap. A free corner an Outpost can go on shows a dot, which the Path or
-  // its mark stops short of.
-  const clearance = (index: number) => {
-    const corner = v.corners[index];
-    if (corner.owner !== null) return corner.town ? 21 : 18;
-    return moveFor(v, { kind: 'corner', index }) ? 13 : 7;
-  };
-  const startInset = clearance(link.a);
-  const endInset = clearance(link.b);
   const ux = (x2 - x1) / length;
   const uy = (y2 - y1) / length;
+  // Keep a visible Path clear of its junctions without shrinking its hit
+  // area. It stops the same way short of every open corner, and so does the
+  // mark of where one could go. A building pushes its end of the Path out, and
+  // the other end gives back half of that: so the Path is a little shorter
+  // than the rest and a little off the middle of its edge, not much of either.
+  const push = (index: number, awayX: number, awayY: number) => {
+    const corner = v.corners[index];
+    return corner.owner === null ? 0 : buildingPush(corner.town ? TOWN : OUTPOST, awayX, awayY);
+  };
+  const startPush = push(link.a, ux, uy);
+  const endPush = push(link.b, -ux, -uy);
+  const startInset = PATH_INSET + startPush - endPush / 2;
+  const endInset = PATH_INSET + endPush - startPush / 2;
   const line =
     `x1="${(x1 + ux * startInset).toFixed(1)}" y1="${(y1 + uy * startInset).toFixed(1)}" ` +
     `x2="${(x2 - ux * endInset).toFixed(1)}" y2="${(y2 - uy * endInset).toFixed(1)}"`;
@@ -261,9 +318,8 @@ function cornerSvg(v: GameView, i: number, tight: boolean, marks: RecentMarks): 
   const [cx, cy] = px(corner.x, corner.y);
   const x = cx.toFixed(1);
   const y = cy.toFixed(1);
-  const silhouette = corner.town
-    ? `M${cx - 11},${cy + 9} v-11 l11,-9 l11,9 v11 z`
-    : `M${cx - 9},${cy + 7} l9,-15 l9,15 z`;
+  const outline = corner.town ? TOWN : OUTPOST;
+  const silhouette = `M${outline.map(([dx, dy]) => `${cx + dx},${cy + dy}`).join(' L')} z`;
   const pieceShape: Shape = attributes => `<path ${attributes} d="${silhouette}"/>`;
   if (corner.owner !== null) marks.add(`corner ${i}`, pieceShape);
   const cornerClasses = classes(v, { kind: 'corner', index: i }, corner.owner === null ? 'corner' : 'corner owned');
