@@ -1616,6 +1616,17 @@ test('a phone has the players and the board first, then a bar with the hand and 
   assert.doesNotMatch(html(), /sidebar/, 'it has no columns');
   assert.match(html(), /^<h1 class="visually-hidden">Hexagame<\/h1><div class="table phone">/, 'nor anything above');
 
+  // An away player's row says so, and the button for their rejoin link is under the board.
+  const players = () => /aria-label="Players">(.*?)<\/section>/s.exec(html())![1];
+  assert.doesNotMatch(html(), /rejoin-link/, 'nobody is away');
+  Object.assign(game.players[1], { conn: null, rejoin: 'code' });
+  table.show(game);
+  assert.match(players(), /<em>away<\/em>/);
+  assert.doesNotMatch(players(), /rejoin-link/, 'a row has no room for the button');
+  assert.ok(
+    inOrder(places(html(), ['class="below"', 'class="rejoin-links"', 'data-act="copyRejoin"', 'class="pieces-left"'])),
+  );
+
   // In play, the cards and the trades are under the board too, and the bar says whose turn it is.
   Object.assign(game, { phase: 'play', turn: 1, rolled: [2, 3] });
   table.show(game);
@@ -1638,6 +1649,8 @@ test('a phone has the players and the board first, then a bar with the hand and 
   table.page.resize('wide');
   assert.match(html(), /class="personal-sidebar"/, 'a wider window has its columns back');
   assert.doesNotMatch(html(), /class="dock/);
+  assert.match(players(), /data-act="copyRejoin"/, 'and the button in the away player’s row');
+  assert.doesNotMatch(html(), /class="rejoin-links"/);
 });
 
 test('on a phone, what waits for the player and what the page has to say are on top of the bar', async () => {

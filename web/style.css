@@ -2875,6 +2875,8 @@ aside details.resource-picker {
 }
 .phone .below {
   flex: 1 0 auto;
+  /* No wider than the screen, whatever a part holds. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
 }
 .phone .theme-slot {
@@ -2916,19 +2918,21 @@ aside details.resource-picker {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* Beside a name, "you", "Winner", "bot" and "away" give way before the name does. */
 .phone .scoreboard .who em {
+  padding: 0 5px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+/* A finished game's headings are longer, so its columns are closer together,
+   and "you", "Winner", "bot" and "away" give way before the name does. */
+.phone .scoreboard.final {
+  column-gap: 5px;
+}
+.phone .scoreboard.final .who em {
   flex: 0 100 auto;
   min-width: 0;
   overflow: hidden;
-  padding: 0 5px;
-  font-size: 10px;
   text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A finished game's headings are longer, so its columns are closer together. */
-.phone .scoreboard.final {
-  column-gap: 5px;
 }
 .phone .scoreboard.final > .scoreboard-head {
   font-size: 8.5px;
@@ -2936,6 +2940,47 @@ aside details.resource-picker {
 .phone .scoreboard .dot {
   width: 10px;
   height: 10px;
+}
+/* The narrowest screens: closer columns leave the names a little more room. */
+@media (max-width: 345px) {
+  .phone .scoreboard {
+    column-gap: 5px;
+  }
+  .phone .scoreboard > .scoreboard-head {
+    font-size: 8.5px;
+  }
+}
+/* An away player's rejoin link is a line under the board: their row has no
+   room for its button, and the link itself needs the width where it is shown. */
+.phone .rejoin-links {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  padding: 4px 4px 4px 10px;
+}
+.phone .rejoin-links p {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13px;
+}
+.phone .rejoin-links p > span {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .rejoin-links .rejoin-link {
+  flex: none;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.phone .rejoin-links input.rejoin-link {
+  flex: 2 1 0;
+  min-width: 0;
 }
 
 /* The bar and what is on top of it. */

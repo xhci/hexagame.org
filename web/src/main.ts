@@ -58,7 +58,7 @@ import { esc } from './html.ts';
 import { inviteLink, rejoinLink } from './links.ts';
 import { lobbyCard } from './lobby.ts';
 import { asksFirst, canTakeBack, clickable, moveFor } from './moves.ts';
-import { playersPanel } from './players-panel.ts';
+import { playersPanel, rejoinLinks } from './players-panel.ts';
 import { discoveryBundle, discoveryValid, progressPanel } from './progress-cards.ts';
 import { discardLimit, discardProgress, discardPrompt, raiderPrompt, setupPrompt, tradePrompt } from './prompts.ts';
 import { QueueRequestError } from './queue.ts';
@@ -788,13 +788,13 @@ function phoneTable(v: GameView, pageNews: string): string {
   const myTurn = v.phase !== 'over' && v.active === v.you;
   return (
     '<div class="table phone">' +
-    `<div class="turn-bar">${playersPanel(v)}</div>` +
+    `<div class="turn-bar">${playersPanel(v, false)}</div>` +
     `<div class="board-area"><div class="board-wrap">${boardSvg(v)}</div></div>` +
     '<aside class="dock" aria-label="Your hand and turn">' +
     `<div class="dock-sheets">${news}${waiting}${result}</div>` +
     `<div class="dock-bar${myTurn ? ' my-turn' : ''}">${resourcesPanel(v, true)}${turnControls(v)}</div></aside>` +
     '<aside class="below" aria-label="Cards, trades and the game log">' +
-    `${piecesLeftRow(v)}${takeBackHint(v)}${progressPanel(v)}${tradeForms(v)}${referenceCards(v)}${gameLog(v)}</aside>` +
+    `${rejoinLinks(v)}${piecesLeftRow(v)}${takeBackHint(v)}${progressPanel(v)}${tradeForms(v)}${referenceCards(v)}${gameLog(v)}</aside>` +
     `<div class="theme-slot">${SOURCE_LINK}</div></div>`
   );
 }
