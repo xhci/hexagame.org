@@ -5,7 +5,12 @@ import { GAME_IDLE, JOIN_TIMEOUT, TRY_AGAIN_LATER } from '../../shared/admission
 export type ConnectionIntent =
   | { kind: 'create'; message: { action: 'create'; name: string } }
   | { kind: 'join'; message: { action: 'join'; gameId: string; name: string } }
-  | { kind: 'return'; message: { action: 'join'; gameId: string; token: string } | { action: 'join'; gameId: string; rejoin: string; held?: string } };
+  | {
+    kind: 'return';
+    message:
+      { action: 'join'; gameId: string; token: string }
+      | { action: 'join'; gameId: string; rejoin: string; held?: string };
+  };
 
 type Refusal = '' | 'full' | 'address';
 type State =
@@ -73,11 +78,25 @@ export class ConnectionClient {
     });
   }
 
-  get phase(): State['phase'] { return this.current.phase; }
-  get busy(): boolean { return this.phase !== 'idle' && this.phase !== 'connected'; }
-  get refusal(): Refusal { return this.current.phase === 'retrying' ? this.current.refusal : ''; }
-  get line() { return this.queue.state; }
-  private get socket(): WebSocket | null { return 'socket' in this.current ? this.current.socket : null; }
+  get phase(): State['phase'] {
+    return this.current.phase;
+  }
+
+  get busy(): boolean {
+    return this.phase !== 'idle' && this.phase !== 'connected';
+  }
+
+  get refusal(): Refusal {
+    return this.current.phase === 'retrying' ? this.current.refusal : '';
+  }
+
+  get line() {
+    return this.queue.state;
+  }
+
+  private get socket(): WebSocket | null {
+    return 'socket' in this.current ? this.current.socket : null;
+  }
 
   start(intent: ConnectionIntent): void {
     this.stop();
@@ -94,7 +113,9 @@ export class ConnectionClient {
     this.queue.leave(keepalive);
   }
 
-  checkQueue(): void { this.queue.checkIfDue(); }
+  checkQueue(): void {
+    this.queue.checkIfDue();
+  }
 
   send(message: object): void {
     if (this.current.phase === 'connected') this.current.socket.send(JSON.stringify(message));
@@ -105,7 +126,9 @@ export class ConnectionClient {
     let seat: { gameId: string; token: string } | { gameId: string; rejoin: string } | undefined;
     if (intent.kind === 'return') {
       const { message } = intent;
-      seat = 'token' in message ? { gameId: message.gameId, token: message.token } : { gameId: message.gameId, rejoin: message.rejoin };
+      seat = 'token' in message
+        ? { gameId: message.gameId, token: message.token }
+        : { gameId: message.gameId, rejoin: message.rejoin };
     }
     // A join and a return say which game they are for; a create has none yet.
     void this.queue.enter(intent.kind, intent, seat, intent.kind === 'create' ? undefined : intent.message.gameId);
@@ -129,7 +152,8 @@ export class ConnectionClient {
         this.reconnect.reset();
         this.busyBackoff.reset();
         this.current = {
-          phase: 'connected', socket,
+          phase: 'connected',
+          socket,
           intent: { kind: 'return', message: { action: 'join', gameId: message.gameId, token: message.token } },
         };
       }

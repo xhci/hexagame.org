@@ -5,7 +5,11 @@ export const RECENT_MS = 13000;
 /** How long the mark takes to fade out, at the end of that time. */
 export const RECENT_FADE_MS = 4000;
 
-export interface RecentPiece { kind: 'corner' | 'link'; index: number; placedAt: number }
+export interface RecentPiece {
+  kind: 'corner' | 'link';
+  index: number;
+  placedAt: number;
+}
 
 type Pieces = Pick<GameView, 'id' | 'you' | 'corners' | 'links'>;
 
@@ -26,7 +30,8 @@ export function recentPieces(recent: RecentPiece[], previous: Pieces | null, nex
   for (const kind of ['corner', 'link'] as const) {
     (kind === 'corner' ? next.corners : next.links).forEach(({ owner }, index) => {
       if (owner === null || owner === next.you) return;
-      const before = piece(previous, kind, index), after = piece(next, kind, index);
+      const before = piece(previous, kind, index);
+      const after = piece(next, kind, index);
       // A Town turned back into an Outpost is not a new piece.
       if (after !== before && before !== `${owner} town`) marked.push({ kind, index, placedAt: now });
     });
@@ -42,7 +47,10 @@ export function recentPieces(recent: RecentPiece[], previous: Pieces | null, nex
 export function movedSpots(previous: Pieces | null, next: Pieces): string[] {
   if (!previous || previous.id !== next.id) return [];
   return [
-    ...next.corners.flatMap((corner, i) => corner.owner !== previous.corners[i]?.owner || corner.town !== previous.corners[i]?.town ? [`corner ${i}`] : []),
+    ...next.corners.flatMap((corner, i) =>
+      corner.owner !== previous.corners[i]?.owner || corner.town !== previous.corners[i]?.town
+        ? [`corner ${i}`]
+        : []),
     ...next.links.flatMap((link, i) => link.owner !== previous.links[i]?.owner ? [`link ${i}`] : []),
   ];
 }

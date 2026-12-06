@@ -184,24 +184,59 @@ p {
   border-radius: 12px;
 }
 .card.expired { border: 3px solid var(--warn-line); background: var(--warn-bg); }
-.card.expired h2 { margin: 0; color: var(--warn-ink); font-size: 21px; letter-spacing: 0; text-transform: none; }
+.card.expired h2 {
+  margin: 0;
+  color: var(--warn-ink);
+  font-size: 21px;
+  letter-spacing: 0;
+  text-transform: none;
+}
 .card.expired p { margin: 0; }
 
 /* A shared device's tab in place of its table:
    one card in the middle of the page, outlined as a prompt is when something
    waits for its player, and filled in the warning color for a discard. */
-.hand-cover { width: min(440px, 100%); margin: 12vh auto 0; justify-items: center; text-align: center; }
-.hand-cover h2 { display: flex; align-items: center; gap: 10px; margin: 0; font-size: 22px; letter-spacing: 0; text-transform: none; color: var(--ink); overflow-wrap: anywhere; }
+.hand-cover {
+  width: min(440px, 100%);
+  margin: 12vh auto 0;
+  justify-items: center;
+  text-align: center;
+}
+
+.hand-cover h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: 22px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
 .hand-cover h2 .dot { width: 14px; height: 14px; background: var(--player-color); }
 .hand-cover p { margin: 0; text-wrap: balance; }
-.hand-cover .cover-status { display: grid; gap: 8px; width: 100%; font-weight: 600; }
+.hand-cover .cover-status {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  font-weight: 600;
+}
 .hand-cover .cover-why { color: var(--muted); }
 .hand-cover > button { width: 100%; min-height: 44px; }
 .hand-cover.needs-you { border: 2px solid var(--accent); }
 .hand-cover.needs-you .cover-status { color: var(--accent); }
 .hand-cover.blocking { border-color: var(--warn-line); background: var(--warn-bg); }
 .hand-cover.blocking .cover-status { color: var(--warn-ink); }
-.cover-waits { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; color: var(--ink); font-weight: 400; }
+.cover-waits {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--ink);
+  font-weight: 400;
+}
 .cover-waits li { position: relative; padding: 6px 0 8px; overflow-wrap: anywhere; }
 
 /* The lobby: headed groups with a rule between them, so the invite,
@@ -209,11 +244,25 @@ p {
 .card.lobby { gap: 0; }
 /* Dashed lines at half strength, mixed halfway into the card, so the
    lobby's things still to do don't outshine its text. */
-.lobby { --dash: color-mix(in srgb, var(--accent) 50%, var(--panel)); --dash-muted: color-mix(in srgb, var(--muted) 50%, var(--panel)); }
+.lobby {
+  --dash: color-mix(in srgb, var(--accent) 50%, var(--panel));
+  --dash-muted: color-mix(in srgb, var(--muted) 50%, var(--panel));
+}
 .lobby > h2 { margin-bottom: 14px; }
-.lobby section { display: grid; gap: 8px; padding: 14px 0; border-top: 1px solid var(--line); }
+.lobby section {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+}
 .lobby section:first-of-type { padding-top: 0; border-top: 0; }
-.lobby h3 { display: flex; align-items: baseline; gap: 8px; margin: 0; font-size: 15px; }
+.lobby h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+}
 .lobby .count { color: var(--muted); font-size: 13px; font-weight: 500; }
 .lobby p { margin: 0; }
 .lobby .hint { color: var(--muted); font-size: 13px; }
@@ -225,34 +274,120 @@ p {
    a label on the box's top edge. Dashed while one is open, as what is still to
    fill in the lobby is; solid and tinted, with the label filled, once all are
    taken, as a chosen option is. The seats after it line up with those in it. */
-.lobby .needed { position: relative; margin-top: 10px; padding: 14px 10px 6px; border: 1.5px dashed var(--dash); border-radius: 12px; }
-.lobby .needed.ready { border-style: solid; border-color: var(--accent); background: var(--accent-soft); }
-.lobby .needed-label { position: absolute; top: 0; left: 10px; display: flex; align-items: center; gap: 4px; padding: 2px 9px; border: 1.5px solid var(--accent); border-radius: 999px; background: var(--panel); color: var(--accent); font-size: 11px; font-weight: 700; line-height: 1.4; letter-spacing: .06em; text-transform: uppercase; transform: translateY(-50%); }
+.lobby .needed {
+  position: relative;
+  margin-top: 10px;
+  padding: 14px 10px 6px;
+  border: 1.5px dashed var(--dash);
+  border-radius: 12px;
+}
+
+.lobby .needed.ready {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.lobby .needed-label {
+  position: absolute;
+  top: 0;
+  left: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border: 1.5px solid var(--accent);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  transform: translateY(-50%);
+}
 .lobby .needed.ready .needed-label { background: var(--accent); color: var(--on-accent); }
-.lobby .needed-label svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.lobby .needed-label svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 .lobby .needed .open-seat .dot { border-color: var(--dash); }
 .lobby .players.optional { padding-inline: 11.5px; }
-.lobby .same-device { display: grid; justify-items: start; gap: 6px; margin-top: 6px; }
+.lobby .same-device {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 6px;
+}
+
 /* Dashed, not solid: a solid accent outline marks a chosen option. */
-.lobby .secondary { border: 1.5px dashed var(--dash); background: transparent; color: var(--accent); }
+.lobby .secondary {
+  border: 1.5px dashed var(--dash);
+  background: transparent;
+  color: var(--accent);
+}
 .lobby .secondary:hover:not(:disabled) { background: var(--accent-soft); }
 .lobby .same-device.full { visibility: hidden; }
 /* Bots fill in for one or two people: the button under the seats, and one to take each bot out. */
-.lobby .add-bot { display: grid; justify-items: start; gap: 6px; margin-top: 2px; }
-.players .remove-bot { margin-left: auto; min-height: 0; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.lobby .add-bot {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.players .remove-bot {
+  margin-left: auto;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .lobby .swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 /* The card is 440px wide only from a 460px viewport; below that a quarter of it can't hold "● Lavender". */
-@media (max-width: 460px) { .lobby .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 460px) {
+  .lobby .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 /* "taken" gets a line of its own, and safe centering keeps anything still too wide from spilling left. */
-.lobby .swatch { display: flex; flex-wrap: wrap; align-items: center; justify-content: safe center; gap: 0 6px; min-width: 0; padding-inline: 6px; }
+.lobby .swatch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: safe center;
+  gap: 0 6px;
+  min-width: 0;
+  padding-inline: 6px;
+}
 .lobby .swatch small { flex-basis: 100%; color: var(--muted); font-weight: 400; }
-.lobby .swatch[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.lobby .swatch[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 .lobby .swatch[aria-pressed="true"]:disabled { opacity: 1; }
 /* How the production numbers are laid out: two choices, each with a line saying what it does. */
 .lobby .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-.lobby .choice { display: grid; justify-items: start; gap: 2px; min-width: 0; padding: 8px 10px; text-align: left; }
+.lobby .choice {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  text-align: left;
+}
 .lobby .choice small { color: var(--muted); font-weight: 400; line-height: 1.3; }
-.lobby .choice[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.lobby .choice[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
 .lobby > .primary { margin-top: 14px; min-height: 44px; }
 .lobby > .notice { margin-top: 10px; }
 
@@ -477,15 +612,12 @@ button:disabled {
 }
 
 .recent-edge { fill: #173e46; stroke: #173e46; }
-.recent-glow,
-.recent-ripple { fill: #ffd447; stroke: #ffd447; }
+.recent-glow, .recent-ripple { fill: #ffd447; stroke: #ffd447; }
 
 line.recent-edge { stroke-width: 17.5; }
-line.recent-glow,
-line.recent-ripple { stroke-width: 15; }
+line.recent-glow, line.recent-ripple { stroke-width: 15; }
 path.recent-edge { stroke-width: 10.5; }
-path.recent-glow,
-path.recent-ripple { stroke-width: 8; }
+path.recent-glow, path.recent-ripple { stroke-width: 8; }
 
 /* As the piece lands, a pulse spreads from it twice. */
 .recent-ripple {
@@ -518,20 +650,25 @@ path.recent-ripple { stroke-width: 8; }
 }
 
 .piece-keyline { fill: #173e46; stroke: #173e46; }
-.piece-shadow { fill: #000; stroke: #000; opacity: 0.35; transform: translateY(2.2px); }
+.piece-shadow {
+  fill: #000;
+  stroke: #000;
+  opacity: 0.35;
+  transform: translateY(2.2px);
+}
 /* A piece that is settled sits on the board: a fainter shadow, closer in, that fades out at its edge. */
 .piece-shadow.settled { opacity: 0.28; transform: translateY(1.3px); filter: url(#settled-shadow); }
 
-line.piece-keyline,
-line.piece-shadow { stroke-width: 12; }
-path.piece-keyline,
-path.piece-shadow { stroke-width: 5; }
+line.piece-keyline, line.piece-shadow { stroke-width: 12; }
+path.piece-keyline, path.piece-shadow { stroke-width: 5; }
 
 /* The wider edge of a piece that is selected or can be upgraded would cover them. */
 .corner.hint .piece-keyline,
 .corner.hint .piece-shadow,
 .corner.selected .piece-keyline,
-.corner.selected .piece-shadow { stroke-width: 6.5; }
+.corner.selected .piece-shadow {
+  stroke-width: 6.5;
+}
 
 .die {
   fill: #fffdf5;
@@ -665,17 +802,33 @@ aside section.row button {
   flex: 1;
 }
 
-.trade-prompt { padding: 12px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.trade-prompt {
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
 /* An offer to answer, or answers to choose from. */
 .trade-prompt.needs-you { border: 2px solid var(--accent); }
 .offers { margin: 0; padding: 0; list-style: none; }
-.offers > li { position: relative; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.offers > li {
+  position: relative;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
 .offers > li:last-child { border-bottom: 0; }
 .offers small { color: var(--muted); }
 .offers .offer-terms, .offers .offer-note { margin: 0 0 6px; overflow-wrap: anywhere; }
 .offers .offer-note { color: var(--muted); }
 .offer-answers { margin: 0 0 6px; padding: 0; list-style: none; }
-.offer-answers li { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; }
+.offer-answers li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+}
 .offer-answers li > span { min-width: 0; overflow-wrap: anywhere; }
 .offer-answers li.accepted small { color: inherit; font-weight: 700; }
 .offer-answers button { flex: none; max-width: 60%; overflow-wrap: anywhere; }
@@ -752,7 +905,12 @@ aside section.row button {
 /* Trading Post labels must not intercept the coastal edge beneath them. */
 .post { pointer-events: none; }
 .post text { fill: #d7e0dc; font: 700 10px system-ui, sans-serif; }
-.post-connector { stroke: #bbcfc9; stroke-width: 1.25; stroke-dasharray: 3 4; opacity: 0.65; }
+.post-connector {
+  stroke: #bbcfc9;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 4;
+  opacity: 0.65;
+}
 .post-badge { fill: #244e52; stroke: none; }
 
 .edge-hit { fill: transparent; stroke: none; pointer-events: all; }
@@ -767,15 +925,32 @@ aside section.row button {
 /* A new prompt takes the focus so that a screen reader reads it. Its border already marks it. */
 .prompt:focus, .raider-confirmation:focus { outline: none; }
 aside .prompt.needs-you { padding: 7px; border: 2px solid var(--accent); }
-.prompt h2 { margin: 0 0 4px; font-size: 16px; line-height: 1.25; letter-spacing: 0; text-transform: none; color: var(--ink); }
+.prompt h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+  line-height: 1.25;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
 .prompt.needs-you h2 { color: var(--accent); }
-aside .prompt.blocking { border-color: var(--warn-line); background: var(--warn-bg); box-shadow: 0 3px 14px #ad431c26; }
+aside .prompt.blocking {
+  border-color: var(--warn-line);
+  background: var(--warn-bg);
+  box-shadow: 0 3px 14px #ad431c26;
+}
 .prompt.blocking h2 { color: var(--warn-ink); }
 .prompt.blocking .prompt-note, .prompt.blocking label { color: var(--ink); }
 .prompt > :last-child, .raider-confirmation > :last-child { margin-bottom: 0; }
 .prompt-note { color: var(--muted); }
 .raider-prompt label { margin: 8px 0; font-weight: 700; }
-.prompt-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 6px; }
+.prompt-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 8px;
+  margin: 8px 0 6px;
+}
 .prompt-actions button, .prompt > button { width: 100%; min-height: 36px; }
 .prompt .notice { margin-top: 8px; }
 .discard-prompt .qtys { margin: 8px 0; }
@@ -788,15 +963,24 @@ aside .prompt.blocking { border-color: var(--warn-line); background: var(--warn-
 .probability-hexes { fill: #23302f; }
 .tile .production-token .probability-hexes polygon { stroke: none; }
 .production-token.frequent .die-text,
-.production-token.frequent .probability-hexes { fill: #ad3026; }
+.production-token.frequent .probability-hexes {
+  fill: #ad3026;
+}
+
 /* The number just rolled: larger, with the badge's colors swapped. It
    grows from its center, so it stays in the middle of its tile. The Raider's
    label sits low enough to clear it. */
-.production-token.rolled { transform-box: fill-box; transform-origin: center; transform: scale(1.3); }
+.production-token.rolled {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.3);
+}
 .production-token.rolled .die { fill: #23302f; stroke: #fff; stroke-width: 2; }
 .production-token.rolled.frequent .die { fill: #ad3026; }
 .production-token.rolled .die-text,
-.production-token.rolled .probability-hexes { fill: #fff; }
+.production-token.rolled .probability-hexes {
+  fill: #fff;
+}
 
 .progress-hand { border-top: 4px solid var(--card-line); }
 .progress-hand h2 { color: var(--card-ink); }
@@ -806,31 +990,78 @@ aside .prompt.blocking { border-color: var(--warn-line); background: var(--warn-
 .card-options { padding: 12px; border: 2px solid var(--card-line); border-radius: 10px; }
 .draw-progress { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
 
-.turn-controls { margin-top: 12px; padding: 16px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; }
-.turn-controls.my-turn { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 2px #1f6f7820; }
+.turn-controls {
+  margin-top: 12px;
+  padding: 16px;
+  background: var(--panel);
+  border: 2px solid var(--line);
+  border-radius: 12px;
+}
+
+.turn-controls.my-turn {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 0 0 2px #1f6f7820;
+}
 .turn-controls.my-turn .turn-title { color: var(--accent); }
 .turn-status { font-weight: 700; margin-bottom: 12px; }
-.turn-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.turn-actions button { flex: 1; min-height: 48px; min-width: 110px; font-size: 16px; }
+.turn-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.turn-actions button {
+  flex: 1;
+  min-height: 48px;
+  min-width: 110px;
+  font-size: 16px;
+}
+
 /* The dice sit beside the status. The status is two lines: whose turn it is,
    and the step. The longest step, "Place 2 free Paths", is about 155px
    wide, after 23px for the dot. In a panel too narrow to leave the status that
    and a little over, the dice wrap to a row of their own, which stays down by
    the buttons when the panel is taller than it needs. */
-.turn-head { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; align-content: space-between; gap: 0 14px; }
+.turn-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: flex-start;
+  align-content: space-between;
+  gap: 0 14px;
+}
 .turn-head .turn-status { flex: 1 1 185px; min-width: 0; }
-.turn-dice { flex: none; display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.turn-dice {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
 
 
 .supply-options > p { color: var(--muted); font-size: 12px; }
-.supply-option { padding: 10px; margin-top: 8px; border: 1px solid var(--line); border-radius: 9px; }
+.supply-option {
+  padding: 10px;
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
 .supply-offer { display: grid; gap: 2px; margin-bottom: 8px; }
 .supply-offer span { font-size: 12px; color: var(--muted); }
 .supply-option .row { align-items: end; }
 .supply-option label { flex: 1; min-width: 0; }
 .supply-option select { width: 100%; }
 
-.shared-panel { padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-top: 12px; }
+.shared-panel {
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 12px;
+}
 .player-panel { margin: 0 0 12px; }
 
 /* Compact play layout keeps the board controls and shared information in view. */
@@ -845,20 +1076,38 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
 .chip b { display: inline; font-size: 16px; margin-right: 3px; }
 .shared-panel { padding: 7px 9px; margin-top: 6px; }
 .player-panel { margin: 0 0 6px; }
-.played-summary { flex-basis: 100%; font-size: 11px; line-height: 1.35; color: var(--muted); }
+.played-summary {
+  flex-basis: 100%;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--muted);
+}
 .turn-controls { margin-top: 6px; padding: 8px 10px; }
 .turn-status { margin-bottom: 6px; font-size: 13px; }
 .turn-actions { gap: 8px; }
 .turn-actions button { min-height: 36px; font-size: 14px; }
 .dice b { width: 28px; height: 28px; }
 .card-options h3 { font-size: 14px; margin: 2px 0 4px; }
-.draw-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 6px; padding-top: 6px; }
+.draw-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  padding-top: 6px;
+}
 .draw-cost { font-size: 11px; color: var(--muted); }
 .compact-details { margin: 6px 0 0; }
 .compact-details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .compact-details[open] summary { margin-bottom: 6px; }
 .supply-option { padding: 6px; margin-top: 5px; }
-.supply-offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; margin-bottom: 4px; }
+.supply-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  margin-bottom: 4px;
+}
 .supply-offer strong { font-size: 12px; }
 .supply-offer span { font-size: 11px; }
 .supply-option label { font-size: 11px; gap: 2px; }
@@ -869,23 +1118,60 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
   .board { max-height: none; }
   .table { gap: 8px; }
 }
-@media (pointer: coarse) { button, select, input { min-height: 40px; } }
+
+@media (pointer: coarse) {
+  button, select, input { min-height: 40px; }
+}
 
 /* A kind of Progress Card is one row: its name, and Play beside it. An Action
    Card's description opens under its name. A card worth a Point is the row
    alone, and played cards are a list that opens. */
 .progress-card-grid { display: grid; gap: 4px; }
-.progress-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 8px; padding: 4px 6px 4px 8px; border: 1px solid var(--card-soft-line); border-radius: 7px; }
+.progress-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+  padding: 4px 6px 4px 8px;
+  border: 1px solid var(--card-soft-line);
+  border-radius: 7px;
+}
 .progress-card:focus { outline: 3px solid var(--card-line); outline-offset: 2px; }
-.progress-hand details { margin: 0; padding: 0; border: 0; border-radius: 0; background: none; }
+.progress-hand details {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
 .progress-hand summary { cursor: pointer; }
 .progress-card summary { line-height: 26px; }
 .progress-card h3 { display: inline; margin: 0; font-size: 14px; }
-.progress-card .card-tag { margin-left: 6px; padding: 1px 6px; border-radius: 8px; background: var(--badge); color: var(--card-ink); font-size: 10px; font-weight: 700; white-space: nowrap; vertical-align: 1px; }
+.progress-card .card-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--badge);
+  color: var(--card-ink);
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
 .progress-card .progress-description { margin: 0 0 3px; font-size: 12px; color: var(--muted); }
-.progress-card button { align-self: start; min-height: 26px; padding: 2px 10px; font-size: 12px; }
+.progress-card button {
+  align-self: start;
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
 .point-card { padding-top: 5px; padding-bottom: 5px; }
-.point-card .card-worth { grid-column: 2; color: var(--muted); font-size: 11px; white-space: nowrap; }
+.point-card .card-worth {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
 .point-card .card-tag { justify-self: start; }
 @media (pointer: coarse) {
   .progress-card button { min-height: 40px; }
@@ -894,21 +1180,41 @@ aside section, aside details { padding: 8px; border-radius: 9px; }
 
 /* Shared information, board, and private actions each get their own column. */
 #app { max-width: 1900px; }
-.table { grid-template-columns: 310px minmax(0, 1fr) 330px; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "public turns personal" "public board personal" "settings board personal"; }
+.table {
+  grid-template-columns: 310px minmax(0, 1fr) 330px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "public turns personal" "public board personal" "settings board personal";
+}
+
 /* The turn panel and the list of players share a row, the list getting 1.4
    times the room, while the panel has the 205px its status needs and the list
    the 250px its tightest two-line rows can need (220px measured with
    two-digit counts, the panel's padding, and room for one digit more). In a
    narrower bar the list goes under the panel, and each has the whole width.
    The bases are 1 to 1.4 too, so the split is exact. */
-.turn-bar { grid-area: turns; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.turn-bar {
+  grid-area: turns;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .turn-bar .turn-controls, .turn-bar .player-panel { margin: 0; }
 .turn-bar .turn-controls { flex: 1 1 100px; min-width: min(205px, 100%); }
 .turn-bar .player-panel { flex: 1.4 1 140px; min-width: min(250px, 100%); }
 .turn-bar .victory-banner { flex: 1 1 100%; }
-.turn-bar .turn-controls { border-left: 5px solid var(--turn-color); display: flex; flex-direction: column; }
+.turn-bar .turn-controls {
+  border-left: 5px solid var(--turn-color);
+  display: flex;
+  flex-direction: column;
+}
 .turn-bar .turn-controls .turn-head { flex: 1; }
-.turn-bar .turn-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: 36px; gap: 8px; }
+.turn-bar .turn-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: 36px;
+  gap: 8px;
+}
 .turn-bar .dice { gap: 8px; }
 .turn-bar .dice b { width: 38px; height: 38px; font-size: 21px; }
 .turn-bar .turn-actions button { min-width: 0; min-height: 36px; font-size: 13px; }
@@ -927,27 +1233,80 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .public-sidebar select { width: 100%; min-width: 0; }
 .public-sidebar p { font-size: 12px; }
 @media (min-width: 741px) and (min-height: 500px) {
-  #app.game-open { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+  #app.game-open {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
   .game-open > header { flex: 0 0 auto; }
   .game-open > .table { flex: 1; min-height: 0; align-items: stretch; }
   .game-open > .hand-cover { margin: auto; }
-  .game-open .board-area { display: flex; flex-direction: column; align-items: center; container-type: size; min-width: 0; min-height: 0; }
-  .game-open .board-wrap { flex: 0 0 auto; width: min(100cqw, 135cqh); height: min(100cqh, 110cqw); aspect-ratio: auto; min-height: 0; overflow: hidden; }
+  .game-open .board-area {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    container-type: size;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .game-open .board-wrap {
+    flex: 0 0 auto;
+    width: min(100cqw, 135cqh);
+    height: min(100cqh, 110cqw);
+    aspect-ratio: auto;
+    min-height: 0;
+    overflow: hidden;
+  }
   .game-open .board { height: 100%; max-height: none; }
-  .game-open aside { min-height: 0; overflow-y: auto; align-content: start; padding-right: 3px; scrollbar-gutter: stable; }
+  .game-open aside {
+    min-height: 0;
+    overflow-y: auto;
+    align-content: start;
+    padding-right: 3px;
+    scrollbar-gutter: stable;
+  }
   .game-open .personal-sidebar { display: flex; flex-direction: column; }
   .game-open .personal-sidebar > * { flex-shrink: 0; }
   .game-open .log-panel[open] { position: relative; flex: 1 0 255px; }
-  .game-open .log-panel[open] .log { position: absolute; top: 34px; right: 8px; bottom: 8px; left: 8px; margin: 0; max-height: none; overflow-y: auto; }
+  .game-open .log-panel[open] .log {
+    position: absolute;
+    top: 34px;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    margin: 0;
+    max-height: none;
+    overflow-y: auto;
+  }
 }
+
 @media (min-width: 741px) and (max-width: 1099px) {
-  .table { grid-template-columns: minmax(0, 1fr) 310px; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: "turns side" "board side" "board settings"; }
-  .sidebars { grid-area: side; display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow-y: auto; }
+  .table {
+    grid-template-columns: minmax(0, 1fr) 310px;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "turns side" "board side" "board settings";
+  }
+
+  .sidebars {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-height: 0;
+    overflow-y: auto;
+  }
   .game-open .sidebars aside { flex: 0 0 auto; overflow: visible; padding-right: 0; }
   .game-open .sidebars .personal-sidebar { flex: 1 0 auto; }
 }
+
 @media (max-width: 740px) {
-  .table { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; grid-template-areas: "turns" "public" "board" "personal" "settings"; }
+  .table {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas: "turns" "public" "board" "personal" "settings";
+  }
   .public-sidebar .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .public-sidebar .chips .chip:last-child { grid-column: auto; }
   .public-sidebar .qtys { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -956,87 +1315,272 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
 .board-area > .turn-controls { margin-top: 0; margin-bottom: 6px; }
 .board-area > .turn-controls { border-left: 5px solid var(--turn-color); }
-.turn-controls .turn-status { display: flex; align-items: flex-start; gap: 9px; font-size: clamp(16px, 1.3vw, 19px); line-height: 1.25; margin: 0 0 9px; font-weight: 800; }
+.turn-controls .turn-status {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  font-size: clamp(16px, 1.3vw, 19px);
+  line-height: 1.25;
+  margin: 0 0 9px;
+  font-weight: 800;
+}
 .turn-status .turn-player-dot { margin-top: 4px; }
 .turn-text { flex: 1; min-width: 0; }
 .turn-title { display: flex; white-space: nowrap; }
 .turn-title > * { flex: none; }
-.turn-title .turn-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.turn-phase { display: block; margin-top: 3px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.turn-title .turn-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.turn-phase {
+  display: block;
+  margin-top: 3px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
 .dice-pending { color: var(--muted); }
 /* A setup turn has no dice. Their place shows its two pieces, each drawn in
    outline until it is placed and then filled with the player's color. */
-.setup-pieces svg { width: 64%; height: 64%; overflow: visible; fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 2.5 2.5; stroke-linejoin: round; }
+.setup-pieces svg {
+  width: 64%;
+  height: 64%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 2.5 2.5;
+  stroke-linejoin: round;
+}
 .setup-pieces .placed svg { fill: var(--turn-color); stroke: #23302f55; stroke-dasharray: none; }
 /* "Pick up Outpost" needs a button about 114px wide, which a panel under
    about 265px can't give each of its two. There the button says "Pick up". */
 .turn-controls { container-type: inline-size; }
-@container (max-width: 269px) { .turn-actions .piece-name { display: none; } }
-.turn-player-dot { flex: 0 0 14px; width: 14px; height: 14px; border-radius: 50%; background: var(--turn-color); border: 1px solid #23302f55; }
+@container (max-width: 269px) {
+  .turn-actions .piece-name { display: none; }
+}
+
+.turn-player-dot {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--turn-color);
+  border: 1px solid #23302f55;
+}
 
 /* A row for each build and a column for each resource, named once in the head. */
-.costs-panel table { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 12px; }
+.costs-panel table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12px;
+}
 .costs-panel th, .costs-panel td { padding: 2px 0; text-align: center; white-space: nowrap; }
-.costs-panel thead th { width: 13.5%; font-size: 11px; font-weight: 400; color: var(--muted); }
+.costs-panel thead th {
+  width: 13.5%;
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--muted);
+}
 .costs-panel tbody th { font-weight: 700; text-align: left; }
 .costs-panel td { color: var(--muted); }
-.costs-panel td i { display: inline-block; width: 12px; height: 12px; margin-right: 4px; border-radius: 3px; border: 1px solid #23302f25; vertical-align: -2px; }
-.cost-resource { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-.cost-resource i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid #23302f25; }
+.costs-panel td i {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  border-radius: 3px;
+  border: 1px solid #23302f25;
+  vertical-align: -2px;
+}
+
+.cost-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cost-resource i {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  border: 1px solid #23302f25;
+}
 /* Inside an offer's sentence, so the words keep one baseline. */
 .offers .cost-resource { display: inline; }
 .offers .cost-resource i { display: inline-block; margin-right: 4px; }
 /* Names on the left; the points share one column, their text starting on one line. */
-.points-panel dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 5px 10px; margin: 0; font-size: 12px; }
+.points-panel dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 5px 10px;
+  margin: 0;
+  font-size: 12px;
+}
 .points-panel dl > div { display: contents; }
 .points-panel dt { font-weight: 700; }
 .points-panel dd { margin: 0; white-space: nowrap; }
-.points-panel p { margin: 7px 0 0; padding-top: 7px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+.points-panel p {
+  margin: 7px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--muted);
+}
+
 /* Player offers: resource names head the columns, Give/Want head the rows. */
-.trade-grid { display: grid; grid-template-columns: auto repeat(5, minmax(0, 1fr)); align-items: center; gap: 4px; }
+.trade-grid {
+  display: grid;
+  grid-template-columns: auto repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 4px;
+}
 .trade-resource { font-size: 12px; text-align: center; }
 .trade-side { padding-right: 2px; }
 .trade-grid .qty { display: block; margin: 0; }
-.trade-grid select { width: 100%; min-width: 0; min-height: 36px; border-bottom: 3px solid var(--c); background-color: var(--chip); }
+.trade-grid select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-bottom: 3px solid var(--c);
+  background-color: var(--chip);
+}
 
 /* Keep resource counts and names aligned, including the longer timber label. */
 .chip b { display: block; margin: 0; line-height: 1.15; }
 .chip { white-space: nowrap; }
-.qtys select { width: 100%; min-width: 0; min-height: 36px; border-bottom: 3px solid var(--c); }
+.qtys select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  border-bottom: 3px solid var(--c);
+}
 .resource-select { border-bottom: 3px solid var(--c); background-color: var(--chip); }
 #trade-feedback { font-size: 12px; color: var(--muted); }
 /* A note that the player lacks the cards for a trade, in the error colors. */
-.offers .offer-note.shortfall, #trade-feedback.shortfall { padding: 4px 8px; border-radius: 6px; background: var(--error-bg); color: var(--error-ink); font-weight: 600; }
+.offers .offer-note.shortfall,
+#trade-feedback.shortfall {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error-ink);
+  font-weight: 600;
+}
 .trade-form h3 { margin: 4px 0 2px; font-size: 13px; color: var(--ink); }
 .raider-preview { pointer-events: none; }
 /* The tile chosen for the Raider is outlined in the accent, as a selected spot or piece is. */
-.raider-preview polygon { fill: #bfa1e744; stroke: #94d6ce; stroke-width: 4; stroke-linejoin: round; }
-.raider-preview text { fill: #fff; stroke: #50336f; stroke-width: 2px; paint-order: stroke; font: 700 8px system-ui, sans-serif; text-anchor: middle; }
+.raider-preview polygon {
+  fill: #bfa1e744;
+  stroke: #94d6ce;
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
 
-.revealed-line { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.raider-preview text {
+  fill: #fff;
+  stroke: #50336f;
+  stroke-width: 2px;
+  paint-order: stroke;
+  font: 700 8px system-ui, sans-serif;
+  text-anchor: middle;
+}
+
+.revealed-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .played-summary { min-width: 0; max-width: 100%; }
-.player-panel .revealed-more { padding: 0; min-height: 0; border: 0; background: transparent; color: var(--accent); font-size: 11px; font-weight: 600; text-decoration: underline; }
-.revealed-dialog { width: min(360px, calc(100vw - 32px)); max-height: 80dvh; overflow-y: auto; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--ink); }
+.player-panel .revealed-more {
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.revealed-dialog {
+  width: min(360px, calc(100vw - 32px));
+  max-height: 80dvh;
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--ink);
+}
 .revealed-dialog::backdrop { background: #152e3866; }
 .revealed-dialog ul { padding-left: 20px; margin: 16px 0; }
 .revealed-dialog li { margin: 8px 0; }
 .revealed-dialog form { text-align: right; }
 
 .discard-prompt .qtys { grid-template-columns: minmax(0, 1fr); gap: 6px; }
-.discard-prompt .qtys .qty { grid-column: auto; display: grid; grid-template-columns: minmax(0, 1fr) auto 72px; align-items: center; gap: 10px; padding-left: 8px; border-left: 3px solid var(--c); }
+.discard-prompt .qtys .qty {
+  grid-column: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 72px;
+  align-items: center;
+  gap: 10px;
+  padding-left: 8px;
+  border-left: 3px solid var(--c);
+}
 .discard-prompt .qty .discard-resource { font-size: 13px; font-weight: 700; }
 
 /* The list of players: a row each, with the same columns in every row, so a
    row is one line high whatever it holds. A name too long
    for its column is cut short. */
 .player-panel { container-type: inline-size; }
-.scoreboard { display: grid; grid-template-columns: minmax(0, 1fr) repeat(var(--stats), auto) auto; gap: 3px 12px; font-size: 13px; }
-.scoreboard > li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-height: 26px; padding: 0 8px; border: 1px solid var(--line); border-radius: 7px; }
-.scoreboard > .scoreboard-head { min-height: 0; border-color: transparent; font-size: 10px; font-weight: 600; color: var(--muted); }
+.scoreboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(var(--stats), auto) auto;
+  gap: 3px 12px;
+  font-size: 13px;
+}
+
+.scoreboard > li {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+
+.scoreboard > .scoreboard-head {
+  min-height: 0;
+  border-color: transparent;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+}
 .scoreboard-head .stats span { text-align: center; }
 .scoreboard .stats { display: contents; }
-.scoreboard .who { display: flex; align-items: center; gap: 5px; min-width: 0; }
-.scoreboard .name { flex: 0 1 auto; overflow: hidden; overflow-wrap: normal; text-overflow: ellipsis; white-space: nowrap; }
+.scoreboard .who {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.scoreboard .name {
+  flex: 0 1 auto;
+  overflow: hidden;
+  overflow-wrap: normal;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .scoreboard .who em { flex: none; }
 .scoreboard .dot { background: var(--player-color); }
 .stat { text-align: center; }
@@ -1044,24 +1588,74 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .stat b { font-weight: 600; }
 .stat.none b { font-weight: 400; color: var(--muted); }
 /* The columns' names are in the heading row. Each cell keeps its own for screen readers, and for the two-line rows below. */
-.stat small { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; color: var(--muted); }
+.stat small {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  color: var(--muted);
+}
+
 /* Who holds Longest Pathway or Strongest Force: a starred pill on the number it was won with. */
-.stat.holder b { padding: 0 6px; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--gold-bg); color: var(--gold-ink); font-weight: 700; }
-.stat.holder b::before { content: "★"; margin-right: 2px; font-size: 9px; vertical-align: 1px; }
+.stat.holder b {
+  padding: 0 6px;
+  border: 1px solid var(--gold-line);
+  border-radius: 999px;
+  background: var(--gold-bg);
+  color: var(--gold-ink);
+  font-weight: 700;
+}
+
+.stat.holder b::before {
+  content: "★";
+  margin-right: 2px;
+  font-size: 9px;
+  vertical-align: 1px;
+}
 .points { display: flex; align-items: baseline; white-space: nowrap; }
 .points b { min-width: 2ch; text-align: right; font-weight: 700; }
 .points small { font-size: 11px; color: var(--muted); }
 /* What the viewer's unplayed Achievement Cards are worth. Drawn only for them. */
-.secret-points { margin-left: 5px; padding: 0 4px; border: 1px dashed var(--card-line); border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1.35; color: var(--card-ink); }
+.secret-points {
+  margin-left: 5px;
+  padding: 0 4px;
+  border: 1px dashed var(--card-line);
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--card-ink);
+}
 .stat .secret-points { margin-left: 3px; }
 /* Whose turn it is. Nothing here takes room, so the board doesn't move
    when the turn does. The dot becomes an arrow, so color isn't the only sign. */
-.scoreboard > li.active { border-color: var(--player-color); background: color-mix(in srgb, var(--player-color) 18%, var(--panel)); box-shadow: 0 0 0 2px var(--player-color); }
+.scoreboard > li.active {
+  border-color: var(--player-color);
+  background: color-mix(in srgb, var(--player-color) 18%, var(--panel));
+  box-shadow: 0 0 0 2px var(--player-color);
+}
 .scoreboard > li.active .dot { border-radius: 0; clip-path: polygon(10% 0, 100% 50%, 10% 100%); }
 .scoreboard > li.winner { border-color: var(--gold-line); background: var(--gold-bg); }
 /* Gray is too faint on the tint and on the gold. */
-.scoreboard > li.active small, .scoreboard > li.active .none b, .scoreboard > li.winner small, .scoreboard > li.winner .none b { color: var(--ink); }
-.scoreboard .rejoin-link { flex: none; margin-left: auto; min-height: 0; padding: 0 6px; font-size: 11px; line-height: 18px; white-space: nowrap; }
+.scoreboard > li.active small,
+.scoreboard > li.active .none b,
+.scoreboard > li.winner small,
+.scoreboard > li.winner .none b {
+  color: var(--ink);
+}
+
+.scoreboard .rejoin-link {
+  flex: none;
+  margin-left: auto;
+  min-height: 0;
+  padding: 0 6px;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
 .scoreboard input.rejoin-link { flex: 1; min-width: 60px; }
 /* Without room for the columns, a row is two lines: the name and Points, then
    the rest with their names. Each count has a column for its number and one
@@ -1071,22 +1665,78 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
    and its star is in the gap before it, so neither takes room. A finished
    game's columns need more room. */
 @container (max-width: 359px) {
-  .scoreboard:not(.final) { grid-template-columns: repeat(var(--gaps), auto auto 1fr) auto auto; column-gap: 0; }
+  .scoreboard:not(.final) {
+    grid-template-columns: repeat(var(--gaps), auto auto 1fr) auto auto;
+    column-gap: 0;
+  }
   .scoreboard:not(.final) .scoreboard-head { display: none; }
   .scoreboard:not(.final) > li { padding: 3px 8px; row-gap: 1px; }
   .scoreboard:not(.final) .who { grid-area: 1 / 1 / 2 / -4; }
-  .scoreboard:not(.final) .points { grid-area: 1 / -4 / 2 / -1; justify-content: flex-end; padding-left: 6px; }
-  .scoreboard:not(.final) .points .secret-points { order: -1; margin: 0 5px 0 0; line-height: 1.15; }
-  .scoreboard:not(.final) .stat { display: grid; grid-template-columns: subgrid; grid-row: 2; grid-column: span 3; align-items: baseline; isolation: isolate; font-size: 11px; white-space: nowrap; }
+  .scoreboard:not(.final) .points {
+    grid-area: 1 / -4 / 2 / -1;
+    justify-content: flex-end;
+    padding-left: 6px;
+  }
+
+  .scoreboard:not(.final) .points .secret-points {
+    order: -1;
+    margin: 0 5px 0 0;
+    line-height: 1.15;
+  }
+
+  .scoreboard:not(.final) .stat {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-row: 2;
+    grid-column: span 3;
+    align-items: baseline;
+    isolation: isolate;
+    font-size: 11px;
+    white-space: nowrap;
+  }
   .scoreboard:not(.final) .stat:last-child { grid-column: span 2; }
   .scoreboard:not(.final) .count { grid-area: 1 / 1; justify-self: end; }
   .scoreboard:not(.final) .stat + .stat .count { padding-left: 18px; }
-  .scoreboard:not(.final) .stat small { grid-area: 1 / 2; position: static; width: auto; height: auto; margin: 0 0 0 3px; overflow: visible; clip-path: none; font-size: 10px; }
-  .scoreboard:not(.final) .stat.holder b { position: relative; padding: 0; border: 0; background: none; }
-  .scoreboard:not(.final) .stat.holder b::before { position: absolute; right: 100%; top: 0; bottom: 0; display: flex; align-items: center; margin: 0 2px 0 0; }
+  .scoreboard:not(.final) .stat small {
+    grid-area: 1 / 2;
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 0 3px;
+    overflow: visible;
+    clip-path: none;
+    font-size: 10px;
+  }
+
+  .scoreboard:not(.final) .stat.holder b {
+    position: relative;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .scoreboard:not(.final) .stat.holder b::before {
+    position: absolute;
+    right: 100%;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    margin: 0 2px 0 0;
+  }
   .scoreboard:not(.final) .stat.holder small { color: var(--gold-ink); }
-  .scoreboard:not(.final) .stat.holder::before { content: ""; grid-area: 1 / 1 / 2 / 3; z-index: -1; align-self: stretch; margin: -1px -5px -1px 2px; border: 1px solid var(--gold-line); border-radius: 999px; background: var(--gold-bg); }
+  .scoreboard:not(.final) .stat.holder::before {
+    content: "";
+    grid-area: 1 / 1 / 2 / 3;
+    z-index: -1;
+    align-self: stretch;
+    margin: -1px -5px -1px 2px;
+    border: 1px solid var(--gold-line);
+    border-radius: 999px;
+    background: var(--gold-bg);
+  }
 }
+
 /* Narrower still, the gaps are as small as they can be and the star goes. */
 @container (max-width: 271px) {
   .scoreboard:not(.final) > li { padding: 3px 5px; }
@@ -1094,22 +1744,55 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .scoreboard:not(.final) .stat.holder b::before { content: none; }
   .scoreboard:not(.final) .stat.holder::before { margin: -1px -3px -1px 3px; }
 }
+
 @container (max-width: 449px) {
-  .scoreboard.final { grid-template-columns: repeat(var(--gaps), auto auto 1fr) auto auto; column-gap: 0; }
+  .scoreboard.final {
+    grid-template-columns: repeat(var(--gaps), auto auto 1fr) auto auto;
+    column-gap: 0;
+  }
   .scoreboard.final .scoreboard-head { display: none; }
   .scoreboard.final > li { padding: 3px 8px; row-gap: 1px; }
   .scoreboard.final .who { grid-area: 1 / 1 / 2 / -4; }
-  .scoreboard.final .points { grid-area: 1 / -4 / 2 / -1; justify-content: flex-end; padding-left: 6px; }
+  .scoreboard.final .points {
+    grid-area: 1 / -4 / 2 / -1;
+    justify-content: flex-end;
+    padding-left: 6px;
+  }
   .scoreboard.final .points .secret-points { order: -1; margin: 0 5px 0 0; line-height: 1.15; }
-  .scoreboard.final .stat { display: grid; grid-template-columns: subgrid; grid-row: 2; grid-column: span 3; align-items: baseline; isolation: isolate; font-size: 11px; white-space: nowrap; }
+  .scoreboard.final .stat {
+    display: grid;
+    grid-template-columns: subgrid;
+    grid-row: 2;
+    grid-column: span 3;
+    align-items: baseline;
+    isolation: isolate;
+    font-size: 11px;
+    white-space: nowrap;
+  }
   .scoreboard.final .stat:last-child { grid-column: span 2; }
   .scoreboard.final .count { grid-area: 1 / 1; justify-self: end; }
   .scoreboard.final .stat + .stat .count { padding-left: 8px; }
   .scoreboard.final .stat .secret-points { font-size: 10px; line-height: 1.1; }
-  .scoreboard.final .stat small { grid-area: 1 / 2; position: static; width: auto; height: auto; margin: 0 0 0 3px; overflow: visible; clip-path: none; font-size: 10px; }
+  .scoreboard.final .stat small {
+    grid-area: 1 / 2;
+    position: static;
+    width: auto;
+    height: auto;
+    margin: 0 0 0 3px;
+    overflow: visible;
+    clip-path: none;
+    font-size: 10px;
+  }
 }
+
 /* Beside an away player: copies the link that brings them back to their seat. */
-.players .rejoin-link { margin-left: auto; min-height: 0; padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+.players .rejoin-link {
+  margin-left: auto;
+  min-height: 0;
+  padding: 2px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+}
 .players input.rejoin-link { min-width: 0; flex: 1; }
 
 [data-card-kind="cavalry"] { --card-accent: #436c9b; --card-tint: var(--kind-cavalry); }
@@ -1117,64 +1800,218 @@ aside .chips { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 [data-card-kind="discovery"] { --card-accent: #52865b; --card-tint: var(--kind-discovery); }
 [data-card-kind="seizure"] { --card-accent: #a25454; --card-tint: var(--kind-seizure); }
 [data-card-kind="achievement"] { --card-accent: #927522; --card-tint: var(--kind-achievement); }
-.progress-card[data-card-kind], .revealed-card { border-left: 4px solid var(--card-accent); background: var(--card-tint); }
+.progress-card[data-card-kind],
+.revealed-card {
+  border-left: 4px solid var(--card-accent);
+  background: var(--card-tint);
+}
 .progress-hand .revealed-hand { margin-top: 6px; }
 .revealed-hand summary { font-size: 12px; font-weight: 600; color: var(--muted); }
-.revealed-card-list { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
-.revealed-card { padding: 2px 8px; border-radius: 5px; font-size: 12px; font-weight: 600; }
+.revealed-card-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+}
 
-.build-cost { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--muted); }
+.revealed-card {
+  padding: 2px 8px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.build-cost {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .build-cost span { white-space: nowrap; }
 
 .selection-panel > button { display: block; margin: 12px auto 0; }
 .takeback-hint { color: var(--muted); font-size: 13px; }
 .corner-production { margin: 8px 0 12px; }
-.production-label { display: block; margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+.production-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
 .production-resources { display: flex; flex-wrap: wrap; gap: 6px; }
-.production-resource { display: inline-flex; align-items: center; gap: 5px; padding: 4px 7px; background: var(--chip); border-radius: 5px; font-size: 12px; white-space: nowrap; }
-.production-resource i { width: 9px; height: 9px; border-radius: 2px; background: var(--c); }
+.production-resource {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 7px;
+  background: var(--chip);
+  border-radius: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.production-resource i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--c);
+}
 .production-resource strong { margin-left: 3px; }
 
 .draw-progress { justify-content: center; }
 
 .my-resources-panel .chip { position: relative; }
-.my-resources-panel .resource-received { background: var(--gain-bg); box-shadow: inset 0 0 0 2px var(--gain-line); }
-.resource-gain { position: absolute; top: -7px; right: -2px; padding: 1px 4px; border-radius: 8px; background: #397043; color: white; font-size: 10px; line-height: 1.3; font-weight: 700; pointer-events: none; }
-.my-resources-panel .resource-spent { background: var(--spend-bg); box-shadow: inset 0 0 0 2px var(--spend-line); }
+.my-resources-panel .resource-received {
+  background: var(--gain-bg);
+  box-shadow: inset 0 0 0 2px var(--gain-line);
+}
+
+.resource-gain {
+  position: absolute;
+  top: -7px;
+  right: -2px;
+  padding: 1px 4px;
+  border-radius: 8px;
+  background: #397043;
+  color: white;
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.my-resources-panel .resource-spent {
+  background: var(--spend-bg);
+  box-shadow: inset 0 0 0 2px var(--spend-line);
+}
 .resource-spent .resource-gain { background: #a34031; }
 /* The player's own pieces not yet on the board. */
 /* One line at any width: the widest it gets, "15 Paths", fits a 300 px panel, and the label gives way first. */
-.pieces-left { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 8px 0 0; font-size: 12px; white-space: nowrap; }
-.pieces-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.pieces-left {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.pieces-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
 .pieces-left .piece { flex: none; }
 .pieces-left b { font-size: 14px; }
 .pieces-left .none { color: var(--muted); }
-.resource-loss { margin: 8px 0 0; padding: 7px 10px; border-radius: 8px; border-left: 4px solid var(--loss-line); background: var(--loss-bg); font-size: 13px; line-height: 1.4; color: var(--ink); }
+.resource-loss {
+  margin: 8px 0 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border-left: 4px solid var(--loss-line);
+  background: var(--loss-bg);
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink);
+}
 
 .card-options .discovery-choices { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.discovery-choices label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.discovery-choices label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
 .discovery-choices select { width: 100%; min-width: 0; min-height: 36px; }
-.card-options > .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 8px; }
+.card-options > .row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-top: 8px;
+}
 .card-options > .row button { width: 100%; }
 
-.resource-picker-label { display: block; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
-aside details.resource-picker { padding: 0; border: 1px solid var(--line); border-radius: 6px; background: var(--chip); }
+.resource-picker-label {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+aside details.resource-picker {
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--chip);
+}
 .resource-picker summary { padding: 8px; cursor: pointer; font-size: 13px; }
 .resource-picker summary > span { display: inline-flex; align-items: center; gap: 7px; }
-.resource-picker i { display: inline-block; flex: 0 0 12px; width: 12px; height: 12px; border: 1px solid #23302f25; border-radius: 2px; }
+.resource-picker i {
+  display: inline-block;
+  flex: 0 0 12px;
+  width: 12px;
+  height: 12px;
+  border: 1px solid #23302f25;
+  border-radius: 2px;
+}
 .resource-picker-options { padding: 4px; border-top: 1px solid var(--line); }
-.resource-picker-options button { display: flex; align-items: center; gap: 7px; width: 100%; border: 0; background: var(--panel); text-align: left; margin: 2px 0; }
+.resource-picker-options button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  border: 0;
+  background: var(--panel);
+  text-align: left;
+  margin: 2px 0;
+}
 .resource-picker-options button small { margin-left: auto; color: var(--muted); }
 
 .log li { padding: 5px 0; line-height: 1.4; }
 .log li + li { border-top: 1px solid var(--line); }
 
-.victory-banner { padding: 14px 18px; border: 2px solid var(--gold-line); border-left: 7px solid var(--winner-color); border-radius: 12px; background: var(--gold-bg); text-align: center; }
-.victory-label { text-transform: uppercase; letter-spacing: .1em; font-size: 11px; font-weight: 700; color: var(--gold-ink); }
-.victory-banner h2 { margin: 4px 0; font-size: clamp(25px, 3vw, 38px); text-transform: none; letter-spacing: normal; color: var(--ink); }
+.victory-banner {
+  padding: 14px 18px;
+  border: 2px solid var(--gold-line);
+  border-left: 7px solid var(--winner-color);
+  border-radius: 12px;
+  background: var(--gold-bg);
+  text-align: center;
+}
+
+.victory-label {
+  text-transform: uppercase;
+  letter-spacing: .1em;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--gold-ink);
+}
+
+.victory-banner h2 {
+  margin: 4px 0;
+  font-size: clamp(25px, 3vw, 38px);
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ink);
+}
 .victory-banner p { margin: 0; font-size: 13px; }
 /* Play again, or who opened the next lobby and Join. */
-.victory-banner .play-again { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px 12px; margin-top: 12px; font-size: 14px; font-weight: 600; }
+.victory-banner .play-again {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+}
 .victory-banner .play-again button { min-width: 112px; min-height: 36px; }
 .victory-banner .notice { margin-top: 10px; text-align: left; }
 .victory-banner .notice a { color: inherit; font-weight: 600; }
@@ -1184,34 +2021,80 @@ aside details.resource-picker { padding: 0; border: 1px solid var(--line); borde
 #app:not(.game-open) { max-width: 460px; padding-top: clamp(16px, 6vh, 64px); }
 #app:not(.game-open) > header { justify-content: center; margin-bottom: 10px; }
 #app:not(.game-open) h1 { font-size: 28px; letter-spacing: 0.02em; }
-#app:not(.game-open) .lede { margin-bottom: 18px; line-height: 1.45; text-align: center; text-wrap: balance; }
+#app:not(.game-open) .lede {
+  margin-bottom: 18px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
 
 /* The landing page's text comes in three sizes:
    the title, 16px for what is read or typed first, and 14px in the muted color
    for what explains it (the field's label, the line under the button, the caption). */
 .card[data-form] label { font-size: 14px; }
 .card[data-form] input,
-.card[data-form] button { min-height: 44px; padding-inline: 12px; font-size: 16px; }
+.card[data-form] button {
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: 16px;
+}
+
 .form-status,
-.form-hint { margin: 0; color: var(--muted); font-size: 14px; text-align: center; text-wrap: balance; }
+.form-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  text-wrap: balance;
+}
 
 /* The board in play under the form: a picture, so nothing on it answers the pointer. */
 .sample { max-width: 440px; margin: 18px 0 0; }
 .sample .board-wrap { pointer-events: none; }
-.sample figcaption { margin-top: 10px; color: var(--muted); font-size: 14px; line-height: 1.45; text-align: center; text-wrap: balance; }
+.sample figcaption {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
 .source-link { margin: 14px 0 0; font-size: 13px; text-align: center; }
-.source-link a { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+.source-link a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
 .source-link a:hover { color: inherit; }
 
 /* Theme picker: in the page corner before a game starts. During play
    the client moves it into the table's settings cell: the bottom of the left
    column, under the sidebars on medium screens, last on phones. */
-.theme-picker { position: absolute; top: 6px; right: 10px; z-index: 1; display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.theme-picker {
+  position: absolute;
+  top: 6px;
+  right: 10px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
 .theme-picker select { min-height: 28px; padding: 2px 6px; font-size: 12px; }
 .theme-slot .theme-picker { position: static; color: var(--muted); }
 
 /* With no column beside the board, what waits for the player stays on screen. */
 @media (max-width: 740px), (max-height: 499px) {
-  .trade-prompt.needs-you { position: fixed; z-index: 5; left: 8px; right: 8px; bottom: 8px; max-height: 45vh; overflow-y: auto; box-shadow: 0 4px 18px rgb(0 0 0 / 45%); }
+  .trade-prompt.needs-you {
+    position: fixed;
+    z-index: 5;
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    max-height: 45vh;
+    overflow-y: auto;
+    box-shadow: 0 4px 18px rgb(0 0 0 / 45%);
+  }
   .table:has(.trade-prompt.needs-you) { padding-bottom: 46vh; }
 }

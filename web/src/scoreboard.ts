@@ -1,4 +1,5 @@
 // What the list of players counts.
+
 import { pieceCount, type GameView } from '../../shared/game.ts';
 
 /**
@@ -11,7 +12,14 @@ export function hiddenPoints(v: Pick<GameView, 'progressCards'>): number {
 }
 
 /** Where a player's Points come from, in Points. They add up to the player's `points`. */
-export interface PointSources { outposts: number; towns: number; pathway: number; force: number; achievements: number }
+export interface PointSources {
+  outposts: number;
+  towns: number;
+  pathway: number;
+  force: number;
+  achievements: number;
+}
+
 export function pointSources(v: GameView, player: number): PointSources {
   return {
     outposts: pieceCount(v, player, 'outpost'),

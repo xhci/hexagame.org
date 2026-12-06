@@ -15,7 +15,9 @@ export function resourceWarning(previous: GameView | null, next: GameView): stri
   if (!seizure && !raid) return null;
   const change = (sign: 1 | -1) => {
     const bundle = emptyHand();
-    for (const resource of RESOURCES) bundle[resource] = Math.max(0, sign * (next.hand[resource] - previous.hand[resource]));
+    for (const resource of RESOURCES) {
+      bundle[resource] = Math.max(0, sign * (next.hand[resource] - previous.hand[resource]));
+    }
     return RESOURCES.some(r => bundle[r]) ? bundle : null;
   };
   if (actor === next.you) {
@@ -27,5 +29,7 @@ export function resourceWarning(previous: GameView | null, next: GameView): stri
   const lost = change(-1);
   if (!lost) return null;
   const who = next.players[actor].name;
-  return seizure ? `${who} played Resource Seizure. You lost ${describeBundle(lost)}.` : `${who} moved the Raider and stole ${describeBundle(lost)} from you.`;
+  return seizure
+    ? `${who} played Resource Seizure. You lost ${describeBundle(lost)}.`
+    : `${who} moved the Raider and stole ${describeBundle(lost)} from you.`;
 }
