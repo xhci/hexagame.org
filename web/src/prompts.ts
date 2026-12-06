@@ -82,8 +82,9 @@ export function setupPrompt(v: GameView): string {
       : v.setupCorner !== null
         ? 'Click a highlighted edge beside your new Outpost. To move the Outpost, click it to pick it up.'
         : `Click a highlighted corner on the board. ${firstPiece}`;
+  // The space between the two is for a phone, which runs them together on one line.
   const body =
-    `<p>${how}</p>` +
+    `<p>${how}</p> ` +
     `<p class="prompt-note">Setup · round ${round} of 2${round === 2 ? ' · reverse order' : ''}</p>` +
     (ui.placementPending ? '<p role="status">Sending your move…</p>' : '');
   return prompt('setup', setupStepName(v), body, 'yours');

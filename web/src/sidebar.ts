@@ -1,6 +1,7 @@
 // The player's own column: their resources and the pieces they have left,
 // the panel for a spot chosen on the board, the forms that trade with a
-// player and with the supply, and the game log.
+// player and with the supply, and the game log. A phone has no column: it
+// takes the same parts one by one and puts each where it has room.
 
 import {
   type GameView,
@@ -31,8 +32,8 @@ const PIECES: [kind: PieceKind, name: string, atNone: string][] = [
 ];
 
 /** The player's hand, with what each resource just gained or lost beside it for a few seconds. */
-function resourcesPanel(v: GameView): string {
-  const chips = RESOURCES.map(r => {
+function handChips(v: GameView): string {
+  return RESOURCES.map(r => {
     const gain = ui.resourceGains[r];
     const amount = gain && gain.expires > Date.now() ? gain.amount : 0;
     const change = amount > 0 ? ' resource-received' : amount < 0 ? ' resource-spent' : '';
@@ -46,17 +47,28 @@ function resourcesPanel(v: GameView): string {
       `<b>${v.hand[r]}</b> ${r}${badge}</span>`
     );
   }).join('');
-  const theft = ui.theftMessage ? `<p class="resource-loss" role="status">${esc(ui.theftMessage)}</p>` : '';
+}
+
+/** What a raid or Resource Seizure took from the player or gave them, or '' when there is nothing to say. */
+export function theftNote(): string {
+  return ui.theftMessage ? `<p class="resource-loss" role="status">${esc(ui.theftMessage)}</p>` : '';
+}
+
+/**
+ * The player's resources. With `alone`, only those: a phone keeps the hand in
+ * view at the bottom of its screen, and has the pieces left and the news of
+ * a theft elsewhere.
+ */
+export function resourcesPanel(v: GameView, alone = false): string {
   return (
-    `<section class="my-resources-panel"><h2>Your resources</h2><div class="chips">${chips}</div>` +
-    piecesLeftRow(v) +
-    theft +
+    `<section class="my-resources-panel"><h2>Your resources</h2><div class="chips">${handChips(v)}</div>` +
+    (alone ? '' : piecesLeftRow(v) + theftNote()) +
     '</section>'
   );
 }
 
 /** The viewer's own pieces not yet on the board, under their resources. */
-function piecesLeftRow(v: GameView): string {
+export function piecesLeftRow(v: GameView): string {
   const pieces = PIECES.map(([kind, name, atNone]) => {
     const n = piecesLeft(v, v.you, kind);
     const limit = PIECE_LIMITS[kind];
@@ -138,7 +150,7 @@ function selectedOwnPiece(v: GameView): boolean {
  * The panel for the spot chosen on the board, shown when there is something
  * to do there: build on it, or pick up the piece placed on it this turn.
  */
-function selectionPanel(v: GameView): string {
+export function selectionPanel(v: GameView): string {
   const spot = ui.selected;
   if (!spot || v.phase === 'setup') return '';
   const move = moveFor(v, spot);
@@ -172,7 +184,7 @@ function selectionPanel(v: GameView): string {
 }
 
 /** A reminder that a piece placed this turn can be picked up, unless the panel for one is open. */
-function takeBackHint(v: GameView): string {
+export function takeBackHint(v: GameView): string {
   if (v.phase !== 'play' || v.active !== v.you || !v.builds?.length || selectedOwnPiece(v)) return '';
   return (
     '<p class="takeback-hint">Changed your mind? Click a piece you just placed to pick it up. ' +
@@ -270,7 +282,7 @@ function supplyTrades(v: GameView): string {
 
 // ----------------------------------------------------------------- the log ---
 
-function gameLog(v: GameView): string {
+export function gameLog(v: GameView): string {
   const lines = [...v.log]
     .reverse()
     .map(line => `<li>${esc(line)}</li>`)
@@ -281,16 +293,24 @@ function gameLog(v: GameView): string {
   );
 }
 
+/** Why the player's last action was refused, unless a prompt that waits for them says it. */
+export function refusalNotice(v: GameView): string {
+  return ui.notice && !promptNeedsYou(v) ? `<div class="notice" role="alert">${esc(ui.notice)}</div>` : '';
+}
+
+/** The forms that trade with a player and with the supply. A game has them once it is in play. */
+export function tradeForms(v: GameView): string {
+  return v.phase === 'play' ? playerTrades(v) + supplyTrades(v) : '';
+}
+
 /** `narrow` says the window has no left column, so the cards that are only read go here, above the log. */
 export function sidebar(v: GameView, narrow: boolean): string {
-  // A prompt that waits for this player shows the notice itself.
-  const notice = ui.notice && !promptNeedsYou(v) ? `<div class="notice" role="alert">${esc(ui.notice)}</div>` : '';
   return (
-    notice +
+    refusalNotice(v) +
     resourcesPanel(v) +
     selectionPanel(v) +
     takeBackHint(v) +
-    (v.phase === 'play' ? playerTrades(v) + supplyTrades(v) : '') +
+    tradeForms(v) +
     (narrow ? referenceCards(v) : '') +
     gameLog(v)
   );

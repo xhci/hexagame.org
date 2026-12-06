@@ -20,6 +20,10 @@
 //   sidebar.ts          the player's resources, the chosen spot, trades and the log
 //   reference-cards.ts  the shared supply, building costs and Points
 //
+// A phone has the same parts in other places (phoneTable, below): the board
+// under the list of players, the hand and the turn in a bar at the bottom of
+// the screen, and whatever waits for the player on top of that bar.
+//
 // and under them: moves.ts (what a click on the board would do), links.ts,
 // html.ts, palette.ts and storage.ts.
 
@@ -61,7 +65,17 @@ import { QueueRequestError } from './queue.ts';
 import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
-import { sidebar } from './sidebar.ts';
+import {
+  gameLog,
+  piecesLeftRow,
+  refusalNotice,
+  resourcesPanel,
+  selectionPanel,
+  sidebar,
+  takeBackHint,
+  theftNote,
+  tradeForms,
+} from './sidebar.ts';
 import { type Spot, address, draft, seatStore, ui } from './state.ts';
 import {
   browserStore,
@@ -96,6 +110,19 @@ const themePicker = document.querySelector<HTMLElement>('.theme-picker');
  * at 1100px). There the cards that are only read go above the game log.
  */
 const noLeftColumn = matchMedia('(max-width: 1099px)');
+/**
+ * A phone: a window too narrow for any column beside the board (the
+ * stylesheet's one-column layout ends at 740px). Its table is `phoneTable`.
+ */
+const phone = matchMedia('(max-width: 740px)');
+/**
+ * A phone held upright, where the stylesheet keeps the hand, the turn and
+ * whatever waits for the player at the bottom of the screen, always in view.
+ * On its side the screen is too short for that, and they are under the board.
+ */
+const docked = matchMedia('(max-width: 740px) and (min-height: 500px)');
+/** Whether the player has asked for less motion: the page then moves at once where it would glide. */
+const lessMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
 /** This page's release, which the build wrote into index.html (shared/release.ts). */
 const ownRelease = document.querySelector<HTMLMetaElement>('meta[name="hexagame-release"]')?.content ?? '';
@@ -676,11 +703,38 @@ function reveal(selector: string): void {
   }
 }
 
-/** Scrolls a prompt or a card into view, if it is on the page, and gives it the focus. */
-function bringUp(element: HTMLElement | null, block: ScrollLogicalPosition): void {
+/**
+ * Scrolls a prompt or a card into view, if it is on the page, and gives it the
+ * focus. With `shown`, it is in view already and the page stays where it is:
+ * what a phone keeps at the bottom of its screen.
+ */
+function bringUp(element: HTMLElement | null, block: ScrollLogicalPosition, shown = false): void {
   if (!element) return;
-  element.scrollIntoView({ block });
+  if (!shown) element.scrollIntoView({ block });
   element.focus({ preventScroll: true });
+}
+
+/**
+ * The step of the player's own turn that is made on the board: a starting
+ * piece to place, the Raider to move, a free Path to build. '' while their
+ * next move is anywhere else, or isn't theirs.
+ */
+function boardStep(v: GameView): string {
+  if (v.active !== v.you) return '';
+  if (v.phase === 'setup') return setupStep(v);
+  if (v.phase !== 'play' || v.discards.some(Boolean)) return '';
+  return v.mustRaid ? 'raider' : v.freePaths ? 'free paths' : '';
+}
+
+/**
+ * On a phone held upright, brings the board back when the player has scrolled
+ * it off the top of the screen and their next move is on it. Nothing else
+ * moves the page there but the player.
+ */
+function showBoard(): void {
+  const board = app.querySelector<HTMLElement>('.board-wrap');
+  if (!board || board.getBoundingClientRect().top >= 0) return;
+  window.scrollTo({ top: 0, behavior: lessMotion.matches ? 'auto' : 'smooth' });
 }
 
 /**
@@ -716,6 +770,33 @@ function stoppedCard(): string {
 function frontPage(): string {
   if (returnIntent()) return rejoiningCard(connection);
   return ui.gameId ? invitePage(connection) : landingPage(connection);
+}
+
+/**
+ * The game on a phone. The list of players and the board are at the top of
+ * the page, and nothing above the board changes height, so the board stays
+ * where it is whatever happens. The hand and the turn are a bar that stays at
+ * the bottom of the screen. What waits for the player or has news for them
+ * (a prompt, an offer, a chosen spot's panel, the result) sits on top of that
+ * bar, over the page, and takes no room in it. Everything else is under the
+ * board. `pageNews` is what a wider page says above its table.
+ */
+function phoneTable(v: GameView, pageNews: string): string {
+  const news = pageNews + refusalNotice(v) + theftNote();
+  const waiting = discardPrompt(v) + setupPrompt(v) + raiderPrompt(v) + tradePrompt(v) + selectionPanel(v);
+  const result = victoryBanner(v, connection.phase === 'connected');
+  const myTurn = v.phase !== 'over' && v.active === v.you;
+  return (
+    '<div class="table phone">' +
+    `<div class="turn-bar">${playersPanel(v)}</div>` +
+    `<div class="board-area"><div class="board-wrap">${boardSvg(v)}</div></div>` +
+    '<aside class="dock" aria-label="Your hand and turn">' +
+    `<div class="dock-sheets">${news}${waiting}${result}</div>` +
+    `<div class="dock-bar${myTurn ? ' my-turn' : ''}">${resourcesPanel(v, true)}${turnControls(v)}</div></aside>` +
+    '<aside class="below" aria-label="Cards, trades and the game log">' +
+    `${piecesLeftRow(v)}${takeBackHint(v)}${progressPanel(v)}${tradeForms(v)}${referenceCards(v)}${gameLog(v)}</aside>` +
+    `<div class="theme-slot">${SOURCE_LINK}</div></div>`
+  );
 }
 
 /** The game: the prompts and cards every player may read, this player's own column, the turn, and the board. */
@@ -755,14 +836,14 @@ function render(): void {
    * it but left out, so nothing from the hand is on the page at all.
    */
   const coverOn = !stopped && gameOpen && ui.covered;
-  let body: string;
-  if (stopped) body = stopped;
-  else if (!view) body = frontPage();
-  else if (view.phase === 'lobby') body = lobbyCard(view);
-  else body = coverOn ? coverCard(view) : gameTable(view);
+  /** Whether the page is a phone's table, which has what the page says above a table inside it. */
+  const onPhone = !stopped && gameOpen && !coverOn && phone.matches;
+  /** Whether that table's prompts are in view wherever the page is scrolled to. */
+  const inView = onPhone && docked.matches;
 
   // Another game's table, or another seat's, starts from its top.
   const table = gameOpen ? `${view.id}/${view.you}` : '';
+  const newTable = !!table && table !== ui.tableShown;
   if (table !== ui.tableShown) ui.coveredScroll = null;
   // Out from under the cover, the table is scrolled as it was when the cover went on.
   const restoreScroll = table && table === ui.tableShown && !coverOn ? (ui.coveredScroll ?? keepScroll()) : null;
@@ -780,18 +861,29 @@ function render(): void {
   const coverWasOn = ui.coverDrawn;
 
   const status = connectionStatus();
-  // During play the board gets the header's room: the name is kept for
-  // screen readers only, and the header shows just a connection status.
-  const header = gameOpen
-    ? `<h1 class="visually-hidden">Hexagame</h1>${status ? `<header>${status}</header>` : ''}`
-    : `<header><h1>${logo}Hexagame</h1>${status}</header>`;
   // Reloading for the server's release didn't bring it. Loading the page again is still the fix.
   const outdated = ui.outdated
     ? '<p class="notice outdated" role="status">This page is out of date and may not work properly. ' +
       '<button data-reload>Reload it</button></p>'
     : '';
   const lostMoves = view && ui.lostMoves ? `<p class="lost-moves" role="status">${esc(ui.lostMoves.message)}</p>` : '';
-  const html = header + outdated + lostMoves + body;
+  let html: string;
+  if (onPhone) {
+    // Nothing is above a phone's table, so nothing that comes and goes moves its board.
+    html = '<h1 class="visually-hidden">Hexagame</h1>' + phoneTable(view, status + outdated + lostMoves);
+  } else {
+    let body: string;
+    if (stopped) body = stopped;
+    else if (!view) body = frontPage();
+    else if (view.phase === 'lobby') body = lobbyCard(view);
+    else body = coverOn ? coverCard(view) : gameTable(view);
+    // During play the board gets the header's room: the name is kept for
+    // screen readers only, and the header shows just a connection status.
+    const header = gameOpen
+      ? `<h1 class="visually-hidden">Hexagame</h1>${status ? `<header>${status}</header>` : ''}`
+      : `<header><h1>${logo}Hexagame</h1>${status}</header>`;
+    html = header + outdated + lostMoves + body;
+  }
   // An update that changes nothing on the cover leaves it on the page, so its
   // button keeps the focus and an offer's bar runs on.
   if (!(coverOn && coverWasOn && withoutTimers(html) === withoutTimers(ui.drawnHtml))) {
@@ -828,6 +920,11 @@ function render(): void {
 
   // Before the calls below that scroll to a card or a prompt on purpose.
   restoreScroll?.();
+  // The page itself too, which the lobby may have left scrolled.
+  if (newTable) window.scrollTo(0, 0);
+  const step = gameOpen ? boardStep(view) : '';
+  if (inView && step && step !== ui.boardStepShown) showBoard();
+  ui.boardStepShown = step;
   for (const selector of COVERED_NEWS_ORDER) {
     if (ui.coveredNews.has(selector)) reveal(selector);
   }
@@ -846,13 +943,13 @@ function render(): void {
     bringUp(app.querySelector<HTMLElement>(`#progress-card-${ui.drawnCardIndex}`), 'center');
     ui.drawnCardIndex = null;
   }
-  if (!setupEndWasOpen) {
-    // On a phone the turn panel is above the board: show that the turn still has to be ended.
+  if (!setupEndWasOpen && !inView) {
+    // Where the turn panel can be scrolled out of view: show that the turn still has to be ended.
     app.querySelector<HTMLElement>(setupEnd)?.closest('.turn-controls')!.scrollIntoView({ block: 'nearest' });
   }
-  if (!discardWasVisible) bringUp(app.querySelector<HTMLElement>('#required-discard'), 'start');
+  if (!discardWasVisible) bringUp(app.querySelector<HTMLElement>('#required-discard'), 'start', inView);
   if (!raiderWasVisible && !app.querySelector('#required-discard')) {
-    bringUp(app.querySelector<HTMLElement>('#required-raider'), 'start');
+    bringUp(app.querySelector<HTMLElement>('#required-raider'), 'start', inView);
   }
 }
 
@@ -961,7 +1058,7 @@ function clickSpot(spot: Spot): void {
     ui.raidDestination = index;
     ui.selected = null;
     render();
-    bringUp(app.querySelector<HTMLElement>('.raider-confirmation'), 'nearest');
+    bringUp(app.querySelector<HTMLElement>('.raider-confirmation'), 'nearest', docked.matches);
     return;
   }
   // The second click of a double-click, where the first put down or took up a
@@ -1242,8 +1339,10 @@ app.addEventListener('click', event => {
 
 // ------------------------------------------------------------------- start ---
 
-// Crossing the width where the left column ends moves the reference cards.
+// Crossing the width where the left column ends moves the reference cards,
+// and crossing the one where a phone's table starts changes the whole table.
 noLeftColumn.addEventListener('change', render);
+phone.addEventListener('change', render);
 render();
 // A saved seat starts return admission now. Landing pages and invite links
 // wait for a form submission, so idle visitors hold no ticket or connection.

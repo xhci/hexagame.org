@@ -2823,8 +2823,11 @@ aside details.resource-picker {
   text-align: left;
 }
 
-/* With no column beside the board, what waits for the player stays on screen. */
-@media (max-width: 740px), (max-height: 499px) {
+/* In a window too short to give up any of its height, the page scrolls, and
+   only an offer that waits for the player stays on screen. A phone held
+   upright has its own table, below, where that offer is on top of the bar at
+   the bottom with everything else that waits. */
+@media (max-height: 499px) {
   .trade-prompt.needs-you {
     position: fixed;
     z-index: 5;
@@ -2838,4 +2841,540 @@ aside details.resource-picker {
   .table:has(.trade-prompt.needs-you) {
     padding-bottom: 46vh;
   }
+}
+
+/* ---- a phone's table ----
+
+   One column, drawn by the page only in a window up to 740px wide. From the
+   top: the list of players, the board, then everything that is read or filled
+   in now and then. Nothing above the board changes height, so the board never
+   moves under a finger.
+
+   The hand and the turn are a bar that stays at the bottom of the screen.
+   What waits for the player or has news for them sits on top of that bar and
+   over the page: it comes and goes without moving anything. The bar is the
+   last thing in the column and sticks to the bottom of the screen, so the
+   page ends under it with nothing hidden behind.
+
+   A screen under 500px high, a phone on its side, has no room to give the
+   bar. There it follows the board down the page, and what waits for the
+   player opens above it there, still under the board. */
+.table.phone {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  /* Out to the edges of the screen, through #app's padding. */
+  margin: -6px -10px -12px;
+  padding: 4px 6px 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+.phone .turn-bar {
+  display: block;
+}
+.phone .below {
+  flex: 1 0 auto;
+  align-content: start;
+}
+.phone .theme-slot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 4px 8px;
+}
+.phone .theme-slot .source-link {
+  margin: 0;
+}
+
+/* The list of players: a line each under one line of headings, at any width,
+   and the same height whatever a row holds. */
+.phone .player-panel {
+  container-type: normal;
+  margin: 0;
+  padding: 3px 4px 4px;
+}
+.phone .scoreboard {
+  gap: 2px 8px;
+  font-size: 12px;
+}
+.phone .scoreboard > li {
+  min-height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+}
+/* As tall for a finished game's smaller headings as for a game's. */
+.phone .scoreboard > .scoreboard-head {
+  min-height: 0;
+  font-size: 9px;
+  line-height: 12px;
+}
+/* A heading too long for a narrow screen, "Achievements", is cut short. */
+.phone .scoreboard-head .stats span {
+  max-width: 8ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Beside a name, "you", "Winner", "bot" and "away" give way before the name does. */
+.phone .scoreboard .who em {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 5px;
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A finished game's headings are longer, so its columns are closer together. */
+.phone .scoreboard.final {
+  column-gap: 5px;
+}
+.phone .scoreboard.final > .scoreboard-head {
+  font-size: 8.5px;
+}
+.phone .scoreboard .dot {
+  width: 10px;
+  height: 10px;
+}
+
+/* The bar and what is on top of it. */
+.phone .dock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 -6px;
+}
+.phone .dock-sheets {
+  display: grid;
+  gap: 6px;
+  margin: 0 6px;
+}
+.phone .dock-sheets:empty {
+  display: none;
+}
+.phone .dock-sheets > * {
+  max-width: none;
+  margin: 0;
+}
+@media (min-height: 500px) {
+  /* Only the bar's parts take a touch: the page shows between them, and can
+     be scrolled and tapped there. */
+  .phone .dock {
+    order: 1;
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    pointer-events: none;
+  }
+  .phone .dock > * {
+    pointer-events: auto;
+  }
+  /* Each lies over the page, so it has a shadow, and none is taller than the
+     screen has room for above the bar. */
+  .phone .dock-sheets > * {
+    max-height: 46vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    box-shadow: 0 3px 14px rgb(0 0 0 / 35%);
+  }
+  .phone .dock-bar {
+    box-shadow: 0 -2px 10px rgb(0 0 0 / 14%);
+  }
+}
+.phone .dock-sheets .conn {
+  justify-self: center;
+  padding: 3px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--panel);
+}
+.phone .dock-sheets > .resource-loss {
+  padding: 5px 10px;
+}
+.phone .dock-sheets select {
+  width: 100%;
+  min-width: 0;
+}
+.phone .dock-sheets p {
+  font-size: 12px;
+}
+
+/* The bar: the hand, then the turn on one line. Its top edge and tint say
+   when the turn is the player's. */
+.phone .dock-bar {
+  display: grid;
+  gap: 6px;
+  padding: 6px 6px max(6px, env(safe-area-inset-bottom));
+  border-top: 2px solid var(--line);
+  background: var(--panel);
+}
+.phone .dock-bar.my-turn {
+  border-top-color: var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 70%, var(--panel));
+}
+.phone .dock-bar section {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+/* The hand's heading is for screen readers: the chips say what they are. */
+.phone .my-resources-panel h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.phone .dock-bar .chip,
+.phone .below .chip {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 3px;
+  padding: 4px 2px 3px;
+  font-size: 11px;
+}
+.phone .dock-bar .chip b,
+.phone .below .chip b {
+  font-size: 16px;
+  line-height: 1.15;
+}
+
+/* The turn: its two lines of status, the dice, and the buttons, side by side. */
+.phone .turn-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  container-type: normal;
+}
+.phone .turn-head {
+  flex: 1 1 0;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.phone .turn-controls .turn-status {
+  flex: 1 1 0;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.phone .turn-status .turn-player-dot {
+  flex-basis: 12px;
+  width: 12px;
+  height: 12px;
+  margin: 0;
+}
+.phone .turn-phase {
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .turn-dice {
+  margin: 0;
+}
+.phone .dice b {
+  width: 30px;
+  height: 30px;
+  font-size: 16px;
+}
+.phone .turn-actions {
+  flex: none;
+  flex-wrap: nowrap;
+  gap: 6px;
+}
+.phone .turn-actions button {
+  flex: none;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+/* "Pick up" alone: the status beside it names the piece. */
+.phone .turn-actions .piece-name {
+  display: none;
+}
+/* On the narrowest screens the dice and the buttons give the status room. */
+@media (max-width: 345px) {
+  .phone .dice b {
+    width: 26px;
+    height: 26px;
+    font-size: 15px;
+  }
+  .phone .turn-actions button {
+    padding: 0 7px;
+    font-size: 12px;
+  }
+  .phone .turn-controls .turn-status {
+    font-size: 13px;
+  }
+}
+
+/* A discard: the five resources side by side, as in the offer form, and what
+   is still to choose beside the button. */
+.phone .discard-prompt .qtys {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  margin: 6px 0;
+}
+.phone .discard-prompt .qtys .qty {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px;
+  padding: 0;
+  border-left: 0;
+  text-align: center;
+}
+.phone .discard-prompt .qty span {
+  font-size: 11px;
+}
+.phone .discard-prompt .qty select {
+  margin-top: 2px;
+}
+.phone .discard-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 8px;
+}
+.phone .discard-prompt > * {
+  grid-column: 1 / -1;
+  margin-top: 0;
+}
+.phone .discard-prompt > #discard-progress {
+  grid-column: 1;
+  margin: 0;
+}
+.phone .discard-prompt > .prompt-actions {
+  grid-column: 2;
+  margin: 0;
+}
+.phone .discard-prompt .prompt-actions button {
+  padding-inline: 12px;
+}
+.phone .prompt h2 {
+  font-size: 14px;
+}
+.phone .prompt > p,
+.phone .raider-confirmation > p {
+  margin-bottom: 4px;
+}
+.phone .prompt-actions {
+  margin: 6px 0 0;
+}
+.phone .prompt-actions button {
+  min-height: 40px;
+}
+/* A step made on the board has its panel over the board's lower edge, so it
+   is as short as it can be. The bar under it already names the step, so its
+   own heading is for screen readers, and what it says is one run of text. */
+.phone .setup-prompt.needs-you h2,
+.phone .raider-prompt h2,
+.phone .raider-prompt .prompt-note {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.phone .setup-prompt p {
+  display: inline;
+}
+.phone .setup-prompt .prompt-note {
+  font-size: 11px;
+}
+.phone .raider-prompt label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  font-size: 12px;
+}
+.phone .raider-prompt label select {
+  flex: 1;
+  width: auto;
+}
+
+/* A chosen spot: what it is and yields, what building there costs, then its
+   buttons side by side, and under them why one of them can't be pressed. */
+.phone .selection-panel {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.phone .selection-panel > * {
+  flex: 1 1 100%;
+  margin: 0;
+}
+.phone .selection-panel .corner-production {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.phone .selection-panel .production-label {
+  margin: 0;
+}
+.phone .selection-panel .build-cost {
+  order: 1;
+  justify-content: flex-start;
+}
+.phone .selection-panel > button {
+  order: 2;
+  flex: 1 1 0;
+  margin: 2px 0 0;
+  white-space: nowrap;
+}
+.phone .selection-panel > button ~ p {
+  order: 3;
+}
+
+/* The result, where the turn's prompts were: who won on the left, and the
+   button for another game on the right. */
+.phone .victory-banner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0 10px;
+  padding: 8px 12px;
+  text-align: left;
+}
+.phone .victory-banner > * {
+  grid-column: 1;
+}
+.phone .victory-banner h2 {
+  margin: 0;
+  font-size: 22px;
+  overflow-wrap: anywhere;
+}
+.phone .victory-banner .play-again {
+  grid-area: 1 / 2 / span 3;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 130px;
+  margin: 0;
+  font-size: 12px;
+  text-align: center;
+}
+.phone .victory-banner .play-again button {
+  min-height: 40px;
+}
+.phone .victory-banner .notice {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+/* Under the board. The pieces left to place are a line of their own. */
+.phone .below > .pieces-left {
+  justify-content: flex-start;
+  gap: 14px;
+  margin: 0;
+  padding: 0 6px;
+}
+.phone .below > .takeback-hint {
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12px;
+}
+.phone .below select {
+  min-width: 0;
+}
+/* Progress Cards: the heading and the button that draws one share a line, and
+   a hand with no card in it is that line alone. */
+.phone .progress-hand {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
+}
+.phone .progress-hand > * {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.phone .progress-hand > h2 {
+  grid-column: 1;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+}
+.phone .progress-hand > .draw-progress {
+  grid-area: 1 / 2;
+  padding: 0;
+  border: 0;
+}
+.phone .draw-progress button {
+  min-height: 36px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+.phone .progress-hand > .progress-card-grid:empty,
+.phone .progress-hand > .empty-hand {
+  display: none;
+}
+.phone .progress-hand select {
+  width: 100%;
+}
+/* The offer form: its heading says what it is, and the note about what is
+   still missing is beside the button. */
+.phone .trade-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  margin: 4px 0 0;
+}
+.phone .trade-form > * {
+  grid-column: 1 / -1;
+}
+.phone .trade-form > h3 {
+  display: none;
+}
+.phone .trade-form > #trade-feedback {
+  grid-column: 1;
+  margin: 0;
+}
+.phone .trade-form > [data-act='offer'] {
+  grid-column: 2;
+  padding-inline: 12px;
+}
+.phone .trade-context {
+  margin: 0;
+  font-size: 12px;
+}
+.phone .supply-option {
+  padding: 4px 6px 6px;
+  margin-top: 4px;
+}
+.phone .supply-offer {
+  margin-bottom: 2px;
+}
+/* What scores, as a run of words. */
+.phone .points-panel dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+}
+.phone .points-panel dl > div {
+  display: flex;
+  gap: 4px;
+}
+.phone .points-panel dt {
+  font-weight: 600;
+}
+.phone .points-panel dd {
+  color: var(--muted);
+}
+.phone .points-panel p {
+  margin-top: 4px;
+  padding-top: 4px;
 }

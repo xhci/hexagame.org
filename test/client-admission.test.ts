@@ -57,13 +57,32 @@ function browser(
   /** The document's own listeners: whether the tab is in view. */
   const documentListeners = new Map<string, (event: any) => void>();
   /** The window's width, as the page's one media query sees it. */
-  const narrow = {
-    matches: false,
-    changed: () => {},
-    addEventListener(_: string, listener: () => void) {
-      narrow.changed = listener;
-    },
+  /** One of the questions the page asks about its window, and what tells the page the answer changed. */
+  const media = () => {
+    const query = {
+      matches: false,
+      changed: () => {},
+      addEventListener(_: string, listener: () => void) {
+        query.changed = listener;
+      },
+    };
+    return query;
   };
+  /**
+   * Too narrow for a left column (under 1100px); a phone (up to 740px), which
+   * is also that; and a phone held upright, tall enough to keep a bar at the
+   * bottom of its screen.
+   */
+  const narrow = media();
+  const phone = media();
+  const docked = media();
+  const windowQueries: Record<string, ReturnType<typeof media>> = {
+    '(max-width: 1099px)': narrow,
+    '(max-width: 740px)': phone,
+    '(max-width: 740px) and (min-height: 500px)': docked,
+  };
+  /** Where the page has scrolled its window to, each as the arguments it gave. */
+  const scrolledTo: unknown[][] = [];
   const storage = new Map<string, string>(
     saved.browser ?? (kind === 'return' ? [['hexagame:token:game', 'secret']] : []),
   );
@@ -163,12 +182,16 @@ function browser(
         return 'Ada';
       }
     },
-    matchMedia: () => narrow,
+    // Anything else the page asks about its window, such as whether to move less, is not so.
+    matchMedia: (query: string) => windowQueries[query] ?? media(),
     WebSocket: Socket,
     setTimeout,
     clearTimeout: (id: number) => timers.delete(id),
     window: {
       setTimeout,
+      scrollTo: (...where: unknown[]) => {
+        scrolledTo.push(JSON.parse(JSON.stringify(where)));
+      },
       addEventListener: (name: string, listener: (event: any) => void) => listeners.set(name, listener),
       open: (url: string) => {
         opened.push(url);
@@ -238,11 +261,19 @@ function browser(
       document.visibilityState = to === 'away' ? 'hidden' : 'visible';
       documentListeners.get('visibilitychange')!({});
     },
-    /** Makes the window too narrow for a left column, or wide enough for one. */
-    resize(to: 'narrow' | 'wide') {
-      narrow.matches = to === 'narrow';
+    /**
+     * Makes the window too narrow for a left column, a phone's (upright, or on
+     * its side and too short for a bar at the bottom), or wide enough for
+     * every column.
+     */
+    resize(to: 'phone' | 'phone on its side' | 'narrow' | 'wide') {
+      narrow.matches = to !== 'wide';
+      phone.matches = to.startsWith('phone');
+      docked.matches = to === 'phone';
       narrow.changed();
+      phone.changed();
     },
+    scrolledTo,
     nextTimerRuns,
     /** The time by the page's clock. */
     now: () => loaded + skipped,
@@ -923,11 +954,15 @@ function buildOutpost(game: ReturnType<typeof newGame>): number {
  * the top, as a browser does; a part is found by its class or id while the
  * page's HTML has it. The side columns show 500 pixels, and anything looked for
  * inside them is 100 tall and starts 50 below the top of its column's contents.
+ * A phone's table has no columns: there the board is wherever `boardAt` put its
+ * top, and `broughtUp` names what the page scrolled to.
  */
 async function tablePage() {
   const page = browser('create');
   let html = '';
   let parts = new Map<string, any>();
+  let boardTop = 0;
+  const broughtUp: string[] = [];
   Object.defineProperty(page.app, 'innerHTML', {
     get: () => html,
     set: (next: string) => {
@@ -945,11 +980,14 @@ async function tablePage() {
         scrollTop: 0,
         // Scrolling to a prompt or card moves the column it is in.
         scrollIntoView: () => {
-          part('.sidebars')!.scrollTop = 777;
+          broughtUp.push(selector);
+          const columns = part('.sidebars');
+          if (columns) columns.scrollTop = 777;
         },
         focus() {},
         // A side column moves with .sidebars, which is the one that scrolls in a medium window.
         getBoundingClientRect: () => {
+          if (selector === '.board-wrap') return { top: boardTop, bottom: boardTop + 300 };
           const top = selector === '.sidebars' ? 0 : -part('.sidebars').scrollTop;
           return { top, bottom: top + 500 };
         },
@@ -958,6 +996,8 @@ async function tablePage() {
     return parts.get(selector)!;
   };
   const inColumn = (selector: string) => {
+    // A phone's table has no columns for anything to be in.
+    if (!html.includes('class="sidebars"')) return null;
     const at = html.search(new RegExp(`class="(?:[^"]* )?${selector.slice(1)}[" ]`));
     if (at < 0) return null;
     const column = part(at < html.indexOf('class="personal-sidebar"') ? '.public-sidebar' : '.personal-sidebar');
@@ -994,6 +1034,11 @@ async function tablePage() {
       part(selector)!.scrollTop = top;
     },
     top: (selector: string) => part(selector)!.scrollTop,
+    /** Puts the top of the board this far below the top of the screen, or above it if negative. */
+    boardAt: (top: number) => {
+      boardTop = top;
+    },
+    broughtUp,
   };
 }
 
@@ -1514,6 +1559,179 @@ test('a scroll position is not carried into another game, seat or page', async (
   assert.match(table.page.app.innerHTML, /Waiting for players/);
   table.show(startedGame('other'), 1);
   assert.equal(table.top('.sidebars'), 0, 'back from another page');
+});
+
+test('a table starts at the top of the page, and an update leaves the page where it is', async () => {
+  const table = await tablePage();
+  assert.deepEqual(table.page.scrolledTo, [], 'the lobby is left as it is scrolled');
+  const game = startedGame('game');
+  table.show(game);
+  assert.deepEqual(table.page.scrolledTo, [[0, 0]], 'which the table would otherwise keep');
+  game.log.push('Bo did something.');
+  table.show(game);
+  assert.equal(table.page.scrolledTo.length, 1, 'an update');
+  table.show(game, 1);
+  assert.equal(table.page.scrolledTo.length, 2, 'another seat');
+  table.show(startedGame('other'), 1);
+  assert.equal(table.page.scrolledTo.length, 3, 'another game');
+});
+
+/** Where each of `marks` is in the page's HTML. Each is there once. */
+function places(html: string, marks: string[]): number[] {
+  return marks.map(mark => {
+    assert.equal(html.split(mark).length, 2, `${mark} is on the page once`);
+    return html.indexOf(mark);
+  });
+}
+
+const inOrder = (at: number[]) => at.every((place, i) => i === 0 || at[i - 1] < place);
+
+test('a phone has the players and the board first, then a bar with the hand and the turn, then the rest', async () => {
+  const table = await tablePage();
+  const game = startedGame('game');
+  table.show(game);
+  table.page.resize('phone');
+  const html = () => table.page.app.innerHTML;
+  assert.ok(
+    inOrder(
+      places(html(), [
+        'class="table phone"',
+        'aria-label="Players"',
+        'class="board-wrap"',
+        'class="dock-sheets"',
+        'aria-labelledby="setup-heading"',
+        'class="dock-bar',
+        'class="my-resources-panel"',
+        'aria-label="Turn controls"',
+        'class="below"',
+        'class="pieces-left"',
+        'aria-label="Shared supply"',
+        'aria-label="Building costs"',
+        'aria-label="Points"',
+        'class="compact-details log-panel"',
+        'class="theme-slot"',
+      ]),
+    ),
+  );
+  assert.doesNotMatch(html(), /sidebar/, 'it has no columns');
+  assert.match(html(), /^<h1 class="visually-hidden">Hexagame<\/h1><div class="table phone">/, 'nor anything above');
+
+  // In play, the cards and the trades are under the board too, and the bar says whose turn it is.
+  Object.assign(game, { phase: 'play', turn: 1, rolled: [2, 3] });
+  table.show(game);
+  assert.ok(
+    inOrder(
+      places(html(), [
+        'class="board-wrap"',
+        'class="dock-sheets"',
+        'class="dock-bar',
+        'class="below"',
+        'aria-label="Your Progress Cards"',
+        'aria-label="Offer a player trade"',
+        'class="supply-options"',
+        'aria-label="Shared supply"',
+      ]),
+    ),
+  );
+  assert.match(html(), /<div class="dock-sheets"><\/div>/, 'with nothing waiting, nothing is on top of the bar');
+
+  table.page.resize('wide');
+  assert.match(html(), /class="personal-sidebar"/, 'a wider window has its columns back');
+  assert.doesNotMatch(html(), /class="dock/);
+});
+
+test('on a phone, what waits for the player and what the page has to say are on top of the bar', async () => {
+  const table = await tablePage();
+  table.page.resize('phone');
+  const game = startedGame('game');
+  /** What is on top of the bar. */
+  const sheets = () => /<div class="dock-sheets">(.*?)<\/div><div class="dock-bar/s.exec(table.page.app.innerHTML)![1];
+  const play = (change: Partial<typeof game>) => {
+    Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 4], mustRaid: false, discards: [0, 0, 0] }, change);
+    table.show(game);
+    return sheets();
+  };
+  for (const player of game.players) player.hand.rock = 8;
+  assert.match(play({ mustRaid: true, discards: [4, 4, 4] }), /id="required-discard"/);
+  assert.match(play({ mustRaid: true, discards: [0, 4, 0] }), /Waiting for discards/, 'while others discard');
+  assert.match(play({ mustRaid: true }), /id="required-raider"/);
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.match(sheets(), /id="required-raider".*class="notice">Refused\./s, 'a refusal, in the prompt it is about');
+  assert.equal(play({}), '', 'nothing, once nothing waits');
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.match(sheets(), /^<div class="notice" role="alert">Refused\.<\/div>$/, 'a refusal with no prompt to be in');
+
+  // What the Raider took, then an offer to answer.
+  play({ turn: 1, mustRaid: true });
+  game.players[0].hand.rock = 7;
+  game.players[1].hand.rock = 9;
+  assert.match(play({ turn: 1, raider: game.raider === 0 ? 1 : 0 }), /^<p class="resource-loss" role="status">/);
+  game.players[0].hand.clay = 1;
+  applyAction(game, 1, { action: 'offer', give: { rock: 1 }, want: { clay: 1 } }, Math.random);
+  table.show(game);
+  assert.match(sheets(), /class="resource-loss".*class="trade-prompt needs-you"/s, 'under the news, nearest the bar');
+
+  // The result takes the place of the turn, which the bar no longer has.
+  Object.assign(game, { phase: 'over', winner: 1, offers: [] });
+  table.show(game);
+  assert.match(sheets(), /class="victory-banner"/);
+  assert.doesNotMatch(table.page.app.innerHTML, /aria-label="Turn controls"/);
+
+  // Nothing of it is above the table, where it would move the board: not even the connection's state.
+  table.socket.close(1006);
+  assert.match(sheets(), /^<span class="conn">connecting…<\/span>/);
+  assert.doesNotMatch(table.page.app.innerHTML, /<header>/);
+  table.page.resize('wide');
+  assert.match(
+    table.page.app.innerHTML,
+    /<header><span class="conn">connecting…<\/span><\/header>/,
+    'as it is elsewhere',
+  );
+});
+
+test('on a phone the page moves only to bring back the board for a move to make on it', async () => {
+  const table = await tablePage();
+  table.page.resize('phone');
+  const game = startedGame('game');
+  const play = (change: Partial<typeof game>) => {
+    Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 4], mustRaid: false, discards: [0, 0, 0] }, change);
+    table.show(game);
+  };
+  for (const player of game.players) player.hand.rock = 8;
+  play({ turn: 1 });
+  /** How often the page has gone back to its top since the table was first drawn. */
+  const glides = () => table.page.scrolledTo.slice(1);
+  const toBoard = [{ top: 0, behavior: 'smooth' }];
+
+  // The player is reading the log, with the board off the top of the screen.
+  table.boardAt(-400);
+  play({ mustRaid: true, discards: [4, 0, 0] });
+  assert.deepEqual(table.broughtUp, [], 'a discard is on top of the bar, in view already');
+  assert.deepEqual(glides(), [], 'and is not made on the board');
+  play({ mustRaid: true });
+  assert.deepEqual(glides(), [toBoard], 'the Raider is moved on the board');
+  play({ mustRaid: true });
+  assert.deepEqual(glides(), [toBoard], 'once for the step');
+  play({ freePaths: 2 });
+  assert.deepEqual(glides(), [toBoard, toBoard], 'free Paths are built on it');
+  play({ freePaths: 1 });
+  assert.deepEqual(glides(), [toBoard, toBoard], 'the second is the same step');
+  play({ turn: 1, mustRaid: true });
+  assert.deepEqual(glides(), [toBoard, toBoard], 'another player’s move asks nothing of this one');
+
+  // With the board on the screen the page stays where it is, the list of players scrolled away or not.
+  table.boardAt(60);
+  play({ mustRaid: true });
+  assert.deepEqual(glides(), [toBoard, toBoard]);
+  assert.deepEqual(table.broughtUp, []);
+
+  // On its side a phone has no bar at the bottom: what waits is under the board, and is scrolled to.
+  table.page.resize('phone on its side');
+  table.boardAt(-400);
+  play({});
+  play({ mustRaid: true });
+  assert.deepEqual(table.broughtUp, ['#required-raider']);
+  assert.deepEqual(glides(), [toBoard, toBoard], 'so the board is not');
 });
 
 test('a double-click on the start button sends one start, and a refusal brings the button back', async () => {
