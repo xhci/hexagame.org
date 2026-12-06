@@ -21,14 +21,14 @@
     "dev": "npm run build && node --watch backend/server.ts"
   },
   "dependencies": {
-    "lru-cache": "^11.5.3",
-    "ws": "^8.23.0"
+    "lru-cache": "^11.5.4",
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "^24.0.0",
     "@types/ws": "^8.5.13",
-    "esbuild": "^0.28.1",
+    "esbuild": "^0.28.2",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "globals": "17.15.0",
