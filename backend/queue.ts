@@ -335,8 +335,9 @@ export class AdmissionQueue {
         const stale = state.phase === 'reserved'
           ? state.until < now
           : now - ticket.seenAt > this.options.staleMs;
-        if (stale) this.drop(ticket);
-        else if (state.phase === 'held' && state.until < now) {
+        if (stale) {
+          this.drop(ticket);
+        } else if (state.phase === 'held' && state.until < now) {
           // Give back unused room without moving the ticket in arrival order.
           this.transition(ticket, { phase: 'aside', position: 0 });
         }

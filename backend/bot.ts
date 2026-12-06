@@ -24,7 +24,7 @@ import {
   FORCE_MIN, HAND_LIMIT, OFFER_TTL_MS, OUTPOST_COST, PATHWAY_MIN, PATH_COST, PROGRESS_COST,
   RESOURCES, SUPPLY_EACH, TOWN_COST, WIN_POINTS, YIELD,
   awaitsAnswer, canBuildLink, cornerOpen, emptyHand, handSize, hasPiece, hasResources,
-  longestPathway, raidVictims, supplyRate, tradingOpen, trailsFrom,
+  longestPathway, pips, raidVictims, supplyRate, tradingOpen, trailsFrom,
 } from '../shared/game.ts';
 
 /**
@@ -39,29 +39,27 @@ export interface BotStyle {
    * it, a trade with them must raise it.
    */
   leaderToll: number;
-  /** How much an offer of its own must raise it: on its turn, and to a person on theirs, unasked. */
+  /** How much an offer of its own must raise it, on its turn or to another bot on theirs. */
   askBar: number;
+  /** How much an offer it makes unasked to a person on their turn must raise it. */
   askPersonBar: number;
   /** How much a counter to a person's offer, which they asked for, must raise it. */
   counterBar: number;
   /** What a second card given for one costs beyond its worth to the hand: a card in a rival's hand. */
   extraCard: number;
-  /**
-   * How likely it guesses an even trade is to be taken, and how much likelier
-   * each extra card makes it.
-   */
+  /** How likely it guesses an even trade is to be taken. */
   takeChance: number;
+  /** How much likelier it guesses each extra card makes that. */
   generosity: number;
   /** How many of a resource it guesses a player holds before it asks them for one. */
   holdsAt: number;
-  /**
-   * The Raider: for each chance in 36 of others' production it stops, each
-   * card of the hand it robs, up to `raidCards`, and each Point of that
-   * player.
-   */
+  /** What a tile is worth to the Raider for each chance in 36 of others' production it stops. */
   raidBlock: number;
+  /** What a player is worth robbing for each card in their hand, up to `raidCards`. */
   raidSteal: number;
+  /** The most cards of a hand that count toward robbing it. */
   raidCards: number;
+  /** What a player is worth robbing for each of their Points. */
   raidPoints: number;
   /**
    * How much more a corner some other player's Path reaches is worth, for
@@ -138,8 +136,8 @@ const PACE = 2;
 /** A goal further off than this many rolls counts as this far. */
 const MAX_ROLLS = 60;
 
-/** How many of the 36 rolls give a number. */
-export const pips = (die: number | null): number => (die === null ? 0 : 6 - Math.abs(7 - die));
+/** How much of its worth a tile keeps while the Raider is on it: the Raider moves on. */
+const RAIDED_WORTH = 0.6;
 
 const indices = (length: number) => Array.from({ length }, (_, i) => i);
 const zero = () => Object.fromEntries(RESOURCES.map(r => [r, 0])) as Record<Resource, number>;
@@ -307,7 +305,7 @@ class Table {
   canPath(link: number): boolean {
     const v = this.v, l = v.links[link];
     return l.owner === null &&
-      [l.a, l.b].some(c => v.corners[c].owner === this.me || v.corners[c].owner === null && this.touchesOwn(c));
+      [l.a, l.b].some(c => v.corners[c].owner === this.me || (v.corners[c].owner === null && this.touchesOwn(c)));
   }
 
   /**
@@ -324,7 +322,7 @@ class Table {
       const r = YIELD[v.tiles[t].terrain];
       if (!r) continue;
       chances += pips(v.tiles[t].die);
-      value += pips(v.tiles[t].die) * this.weight[r] * RESOURCE_WORTH[r] * (t === v.raider ? 0.6 : 1);
+      value += pips(v.tiles[t].die) * this.weight[r] * RESOURCE_WORTH[r] * (t === v.raider ? RAIDED_WORTH : 1);
       if (!this.production[r] && !here.has(r)) value += 2.5;
       here.add(r);
     }
@@ -384,7 +382,7 @@ class Table {
     const v = this.v;
     return v.corners[corner].tiles.reduce((n, t) => {
       const r = YIELD[v.tiles[t].terrain];
-      return n + (r ? pips(v.tiles[t].die) * this.weight[r] * (t === v.raider ? 0.6 : 1) : 0);
+      return n + (r ? pips(v.tiles[t].die) * this.weight[r] * (t === v.raider ? RAIDED_WORTH : 1) : 0);
     }, 0);
   }
 

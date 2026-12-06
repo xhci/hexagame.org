@@ -14,6 +14,7 @@ import {
   generateBoard,
   newGame,
   pieceCount,
+  pips,
   viewFor,
 } from '../../shared/game.ts';
 
@@ -27,7 +28,7 @@ const TOWNS = [1, 0, 1, 1];
 /** How often a corner pays out: its tiles' chances in 36, added up. */
 function chances(s: GameState, corner: number): number {
   return s.corners[corner].tiles.reduce(
-    (sum, t) => sum + (s.tiles[t].die === null ? 0 : 6 - Math.abs(7 - s.tiles[t].die!)),
+    (sum, t) => sum + pips(s.tiles[t].die),
     0,
   );
 }
@@ -104,7 +105,7 @@ export function sampleState(seed: number): GameState {
   s.raider = best(
     s.tiles.length,
     t => built(t) > 0 && s.tiles[t].die !== null,
-    t => 10 * (6 - Math.abs(7 - s.tiles[t].die!)) + built(t),
+    t => 10 * pips(s.tiles[t].die) + built(t),
   );
   s.phase = 'play';
   s.turn = 1;

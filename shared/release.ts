@@ -34,13 +34,18 @@ export function withRelease(html: string, id: string): string {
  *   none     they match, or one of them doesn't say (a server from before
  *            this, or a page that couldn't read its own)
  *   reload   they differ: load the page again, which brings the server's
+ *            release
  *   stale    they differ although this page already reloaded for that very
  *            release. Something is serving it an old page, and reloading
  *            again would loop.
- *
- * `reloadedFor` is the server release this tab last reloaded for, or ''.
  */
 export type ReleaseAction = 'none' | 'reload' | 'stale';
+
+/**
+ * What a page of release `own` should do on hearing the server is on
+ * `server`. `reloadedFor` is the server release this tab last reloaded for,
+ * or ''.
+ */
 export function releaseAction(own: string, server: unknown, reloadedFor: string): ReleaseAction {
   if (typeof server !== 'string' || !server || !own || server === own) return 'none';
   return reloadedFor === server ? 'stale' : 'reload';

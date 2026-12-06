@@ -33,6 +33,7 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, createServer } from 'node:http';
 import { join } from 'node:path';
 import { type WebSocket, WebSocketServer } from 'ws';
+import { type LineKind, TOO_MANY_MESSAGES } from '../shared/admission.ts';
 import {
   AddressCounts, AddressRateLimit, LoadGate, RateLimit, clientAddress, closeFirmly, requestUrl, requireSeat,
   sendOrDrop, upgradeHandler,
@@ -40,18 +41,17 @@ import {
 import { diceFor } from './dice.ts';
 import { createHttpHandler } from './http.ts';
 import {
-  CREATE_BURST, CREATE_LIMIT, CREATE_RESUME, CREATES_PER_MINUTE, JOIN_LIMIT, JOIN_RESUME, JOIN_TIMEOUT_MS,
-  LISTEN_BACKLOG, MAX_BUFFERED_BYTES, MAX_CACHED_LAYOUTS, MAX_CONNECTIONS, MAX_MESSAGE_BYTES, MAX_PER_ADDRESS,
-  MAX_TICKETS_PER_ADDRESS, MESSAGE_BURST, MESSAGES_PER_SECOND, QUEUE_REQUEST_BURST, QUEUE_REQUESTS_PER_SECOND,
-  TICKET_BURST, TICKETS_PER_MINUTE,
+  CREATE_BURST_PER_ADDRESS, CREATE_LIMIT, CREATE_RESUME, CREATES_PER_MINUTE, JOIN_LIMIT, JOIN_RESUME,
+  JOIN_TIMEOUT_MS, LISTEN_BACKLOG, MAX_BUFFERED_BYTES, MAX_CACHED_LAYOUTS, MAX_CONNECTIONS,
+  MAX_CONNECTIONS_PER_ADDRESS, MAX_MESSAGE_BYTES, MAX_TICKETS_PER_ADDRESS, MESSAGE_BURST, MESSAGES_PER_SECOND,
+  QUEUE_REQUEST_BURST, QUEUE_REQUESTS_PER_SECOND, TICKET_BURST, TICKETS_PER_MINUTE,
 } from './limits.ts';
-import { loadSite, siteRelease } from './static-site.ts';
-import { databasePathFor, elsewhere, markOf, portFor, readProcesses } from './process.ts';
 import { forProcess, reportEvery } from './metrics.ts';
+import { databasePathFor, elsewhere, markOf, portFor, readProcesses } from './process.ts';
 import { AdmissionQueue } from './queue.ts';
 import { GameService } from './service.ts';
-import { type LineKind, TOO_MANY_MESSAGES } from '../shared/admission.ts';
 import { SqliteStore } from './sqlite-store.ts';
+import { loadSite, siteRelease } from './static-site.ts';
 
 const processes = readProcesses(process.env);
 const PORT = portFor(Number(process.env.PORT ?? 8787), processes);
@@ -104,7 +104,7 @@ const sockets = new Map<string, WebSocket>();
 /** The client address (see clientAddress) of each admitted connection. */
 const connectionAddresses = new Map<string, string>();
 /** How many new games each address may still start. */
-const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST);
+const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST_PER_ADDRESS);
 /**
  * How many requests to the line each address may still make, and how many of
  * those may take a ticket.
@@ -174,7 +174,7 @@ const queue = new AdmissionQueue({
     : MAX_CONNECTIONS,
   connections: () => sockets.size,
   connectionsFrom: (address) => addresses.get(address),
-  maxPerAddress: MAX_PER_ADDRESS,
+  maxPerAddress: MAX_CONNECTIONS_PER_ADDRESS,
   maxTicketsPerAddress: MAX_TICKETS_PER_ADDRESS,
   mark: markOf(processes),
 });
@@ -313,7 +313,7 @@ http.listen({ port: PORT, host: HOST, backlog: LISTEN_BACKLOG }, () => {
   const heap = process.execArgv.find((argument) => argument.startsWith('--max-old-space-size='))?.split('=')[1];
   console.log(
     `Limits: ${MAX_CONNECTIONS} WebSockets; new games pause at ${CREATE_LIMIT} and new seats at ${JOIN_LIMIT}; ` +
-    `${MAX_CACHED_LAYOUTS} board layouts kept; Node's memory cap ${heap ? `${heap} MB` : 'not set'}`,
+      `${MAX_CACHED_LAYOUTS} board layouts kept; Node's memory cap ${heap ? `${heap} MB` : 'not set'}`,
   );
 });
 

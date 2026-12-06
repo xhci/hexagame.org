@@ -2,7 +2,7 @@
 // Paths, and the Outposts and Towns, with a target over everything the player
 // can click.
 
-import { type GameView, type Tile, tilePoint } from '../../shared/game.ts';
+import { type GameView, type Tile, pips, tilePoint } from '../../shared/game.ts';
 import { canTakeBack, clickable, moveFor } from './moves.ts';
 import { PLAYER_COLORS, TERRAIN } from './palette.ts';
 import { RECENT_FADE_MS, RECENT_MS } from './recent-pieces.ts';
@@ -58,7 +58,7 @@ function underPiece(pieceClasses: string, shape: (attributes: string) => string)
 
 /** A tile's production number, over one small hexagon for each of its chances in 36. */
 function productionToken(die: number, cx: number, cy: number, rolled: boolean): string {
-  const probability = 6 - Math.abs(7 - die);
+  const probability = pips(die);
   const frequent = die === 6 || die === 8;
   const label = `${die}: ${probability} chances in 36${rolled ? ', rolled this turn' : ''}`;
   // One small hexagon for each chance in 36, pointing up like the tiles.

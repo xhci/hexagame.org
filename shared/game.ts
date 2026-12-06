@@ -233,6 +233,11 @@ const TERRAIN_COUNTS: Record<Terrain, number> = {
 };
 /** The production numbers in the order a standard board lays them out, along the spiral of tiles. */
 export const TOKEN_SEQUENCE = [5, 2, 6, 3, 8, 10, 9, 12, 11, 4, 8, 10, 9, 4, 5, 6, 3, 11];
+
+/** How many of the 36 rolls of two dice give a production number: none for a tile without one. */
+export function pips(die: number | null): number {
+  return die === null ? 0 : 6 - Math.abs(7 - die);
+}
 /**
  * How a new board lays out its production numbers: standard follows
  * TOKEN_SEQUENCE around the spiral; random shuffles them, with no two red numbers side by side.

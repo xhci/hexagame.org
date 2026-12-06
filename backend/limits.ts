@@ -183,13 +183,13 @@ export const TURN_AWAY_TIMEOUT_MS = envLimit('TURN_AWAY_TIMEOUT_MS', 5000);
  * can't take every slot. High enough for a classroom or a mobile carrier
  * putting many phones behind one address: about a dozen four-player games.
  */
-export const MAX_PER_ADDRESS = envLimit('MAX_CONNECTIONS_PER_ADDRESS', 50);
+export const MAX_CONNECTIONS_PER_ADDRESS = envLimit('MAX_CONNECTIONS_PER_ADDRESS', 50);
 /**
  * Places in the waiting line allowed from one address. Being let in from the
  * line holds room for RESERVATION_MS with no connection behind it, so this is
- * well below MAX_PER_ADDRESS: at 50, some 50 addresses could hold every slot
- * by asking for tickets alone. Enough for a classroom's worth of people to
- * wait at once; the rest are told to try again.
+ * well below MAX_CONNECTIONS_PER_ADDRESS: at 50, some 50 addresses could hold
+ * every slot by asking for tickets alone. Enough for a classroom's worth of
+ * people to wait at once; the rest are told to try again.
  */
 export const MAX_TICKETS_PER_ADDRESS = envLimit('MAX_TICKETS_PER_ADDRESS', 20);
 /**
@@ -222,7 +222,7 @@ export const MAX_RATE_LIMITED_ADDRESSES = envLimit('MAX_RATE_LIMITED_ADDRESSES',
 export const QUEUE_REQUESTS_PER_SECOND = envLimit('QUEUE_REQUESTS_PER_SECOND', MAX_TICKETS_PER_ADDRESS / 2);
 export const QUEUE_REQUEST_BURST = envLimit('QUEUE_REQUEST_BURST', MAX_TICKETS_PER_ADDRESS * 5);
 export const TICKETS_PER_MINUTE = envLimit('TICKETS_PER_MINUTE', MAX_TICKETS_PER_ADDRESS);
-export const TICKET_BURST = envLimit('TICKET_BURST', MAX_PER_ADDRESS);
+export const TICKET_BURST = envLimit('TICKET_BURST', MAX_CONNECTIONS_PER_ADDRESS);
 /**
  * Messages a socket may send: a player sends one per click, so a steady 10 a
  * second with bursts of 40 is never reached by hand. One that goes faster is
@@ -236,7 +236,7 @@ export const MESSAGE_BURST = envLimit('MESSAGE_BURST', 40);
  * classroom starting at once; after that, one every 6 seconds.
  */
 export const CREATES_PER_MINUTE = envLimit('CREATES_PER_MINUTE', 10);
-export const CREATE_BURST = envLimit('CREATE_BURST_PER_ADDRESS', 30);
+export const CREATE_BURST_PER_ADDRESS = envLimit('CREATE_BURST_PER_ADDRESS', 30);
 
 // ------------------------------------------------------------------ line ---
 

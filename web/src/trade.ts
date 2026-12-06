@@ -98,7 +98,7 @@ export function offerShortfalls(v: GameView, offer: Offer): string[] {
  * those who accepted theirs.
  */
 export function offerNeedsYou(v: Pick<GameView, 'turn' | 'you'>, offer: Offer): boolean {
-  return awaitsAnswer(v, offer, v.you) || offer.from === v.you && !!offer.accepted?.length;
+  return awaitsAnswer(v, offer, v.you) || (offer.from === v.you && !!offer.accepted?.length);
 }
 
 /**

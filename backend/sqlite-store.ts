@@ -45,11 +45,11 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { LRUCache } from 'lru-cache';
-import { DATABASE_BUSY_TIMEOUT_MS, MAX_CACHED_LAYOUTS } from './limits.ts';
 import {
   trimGameHistory, type Corner, type GameState, type Link, type Tile, type TradingPost,
 } from '../shared/game.ts';
 import { applyPatch, diff, type Patch } from '../shared/patch.ts';
+import { DATABASE_BUSY_TIMEOUT_MS, MAX_CACHED_LAYOUTS } from './limits.ts';
 import type { Store } from './service.ts';
 
 /**
