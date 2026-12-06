@@ -10,6 +10,10 @@ import { RESOURCES, describeBundle, emptyHand, type GameView } from '../../share
  */
 export function resourceWarning(previous: GameView | null, next: GameView): string | null {
   if (!previous || previous.id !== next.id || previous.you !== next.you || previous.active === null) return null;
+  // A server that restarted without its last moves may bring the game back as
+  // it was saved before it started, with other players in it. Nothing was
+  // stolen there, and the two views don't have the same seats to compare.
+  if (next.phase === 'lobby' || next.players.length !== previous.players.length) return null;
   const actor = previous.active;
   const before = previous.players[actor].played.filter(c => c === 'seizure').length;
   const after = next.players[actor].played.filter(c => c === 'seizure').length;

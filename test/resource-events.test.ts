@@ -43,3 +43,29 @@ test('Raider theft tells the victim and the thief, not observers; unrelated loss
   s.raider = 0;
   assert.equal(resourceWarning(before, viewFor(s, 1)), null);
 });
+
+test('a game that a restart took back to its lobby, or started again with other players, warns of nothing', () => {
+  const s = fixture();
+  s.mustRaid = true;
+  s.raider = 0;
+  s.turn = 2;
+  const victim = viewFor(structuredClone(s), 1);
+  // The server comes back with the lobby as it was saved, before C joined.
+  const lobby = newGame('events');
+  for (const name of ['A', 'B']) addPlayer(lobby, name, name);
+  assert.equal(resourceWarning(victim, viewFor(lobby, 1)), null);
+  // With everyone in it again, the cards B held in the lost game were not stolen.
+  addPlayer(lobby, 'C', 'C');
+  assert.equal(resourceWarning(victim, viewFor(lobby, 1)), null);
+
+  // The page was away while that lobby filled with four players and started.
+  s.turn = 0;
+  const thief = viewFor(structuredClone(s), 0);
+  const again = newGame('events');
+  for (const name of ['A', 'B', 'D', 'E']) addPlayer(again, name, name);
+  again.phase = 'play';
+  again.turn = 0;
+  again.raider = 1;
+  again.players[1].hand.timber = 3;
+  assert.equal(resourceWarning(thief, viewFor(again, 0)), null);
+});
