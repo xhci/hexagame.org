@@ -31,6 +31,8 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
+      - run: npm run lint
+      - run: npm run format:check
       - run: npm test
 
   # One whole game played in a real browser, against the server as it is

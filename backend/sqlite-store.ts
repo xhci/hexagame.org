@@ -46,7 +46,12 @@ import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { LRUCache } from 'lru-cache';
 import {
-  trimGameHistory, type Corner, type GameState, type Link, type Tile, type TradingPost,
+  trimGameHistory,
+  type Corner,
+  type GameState,
+  type Link,
+  type Tile,
+  type TradingPost,
 } from '../shared/game.ts';
 import { applyPatch, diff, type Patch } from '../shared/patch.ts';
 import { DATABASE_BUSY_TIMEOUT_MS, MAX_CACHED_LAYOUTS } from './limits.ts';
@@ -148,9 +153,9 @@ function withoutLayout(state: GameState): Saved {
   const { tiles, posts, corners, links, ...rest } = state;
   return {
     ...rest,
-    owners: corners.map((corner) => corner.owner),
+    owners: corners.map(corner => corner.owner),
     towns: corners.flatMap((corner, i) => (corner.town ? [i] : [])),
-    links: links.map((link) => link.owner),
+    links: links.map(link => link.owner),
   };
 }
 
@@ -186,6 +191,7 @@ function rename(object: Record<string, unknown>, names: Record<string, string>):
  * release that writes the current names.
  */
 function withNewNames<T extends GameState | Saved>(saved: T): T {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- a game saved under names the types no longer have
   const game = saved as Record<string, any>;
   if (!('freeConnections' in game)) return saved;
   const cardKind = (old: string) => (old === 'patrol' ? 'cavalry' : old === 'connections' ? 'freePaths' : old);
@@ -280,7 +286,12 @@ export class SqliteStore implements Store {
       PRAGMA temp_store = MEMORY;
     `);
     this.db.exec(SCHEMA);
-    const columns = new Set(this.db.prepare('PRAGMA table_info(games)').all().map((column) => column.name));
+    const columns = new Set(
+      this.db
+        .prepare('PRAGMA table_info(games)')
+        .all()
+        .map(column => column.name),
+    );
     for (const [name, type] of Object.entries(ADDED_COLUMNS)) {
       if (!columns.has(name)) this.db.exec(`ALTER TABLE games ADD COLUMN ${name} ${type}`);
     }
@@ -532,7 +543,7 @@ export class SqliteStore implements Store {
       this.writeWhole(id, held.text, held.expiresAt);
       this.wholeNow(id, held, held.text, held.expiresAt);
     }
-    const ids = this.deleteExpiredGames.all(now).map((row) => row.id as string);
+    const ids = this.deleteExpiredGames.all(now).map(row => row.id as string);
     for (const id of ids) {
       this.recent.delete(id);
       this.unfolded.delete(id);

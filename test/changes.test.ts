@@ -11,9 +11,25 @@ import { seededDice } from '../backend/dice.ts';
 import { FINISHED_TTL_SECONDS, GameService, IDLE_TTL_SECONDS, REJOIN_GONE } from '../backend/service.ts';
 import { CHANGES_KEPT_SECONDS, SqliteStore, WHOLE_SAVE_SECONDS } from '../backend/sqlite-store.ts';
 import {
-  type Action, type GameState, type GameView, type NumberLayout,
-  NUMBER_LAYOUTS, OUTPOST_COST, PATH_COST, PROGRESS_COST, RESOURCES, TOWN_COST,
-  addPlayer, applyAction, canBuildLink, canBuildOutpost, cornerOpen, hasPiece, newGame, raidVictims, viewFor,
+  type Action,
+  type GameState,
+  type GameView,
+  type NumberLayout,
+  NUMBER_LAYOUTS,
+  OUTPOST_COST,
+  PATH_COST,
+  PROGRESS_COST,
+  RESOURCES,
+  TOWN_COST,
+  addPlayer,
+  applyAction,
+  canBuildLink,
+  canBuildOutpost,
+  cornerOpen,
+  hasPiece,
+  newGame,
+  raidVictims,
+  viewFor,
 } from '../shared/game.ts';
 import { applyPatch } from '../shared/patch.ts';
 
@@ -62,7 +78,7 @@ function onDisk(path: string) {
       rows: db
         .prepare('SELECT id, state, expires_at, base FROM games ORDER BY id')
         .all()
-        .map((row) => ({
+        .map(row => ({
           id: row.id as string,
           state: JSON.parse(row.state as string),
           expiresAt: row.expires_at as number,
@@ -71,7 +87,7 @@ function onDisk(path: string) {
       changes: db
         .prepare('SELECT n, game, change FROM changes ORDER BY n')
         .all()
-        .map((row) => ({
+        .map(row => ({
           n: row.n as number,
           game: row.game as string,
           change: JSON.parse(row.change as string),
@@ -88,7 +104,7 @@ function onDisk(path: string) {
  * files as they are.
  */
 function afterAKill<T>(path: string, read: (store: SqliteStore) => T): T {
-  return withTempDatabase((copy) => {
+  return withTempDatabase(copy => {
     for (const suffix of ['', '-wal']) {
       if (existsSync(path + suffix)) copyFileSync(path + suffix, copy + suffix);
     }
@@ -104,7 +120,7 @@ function afterAKill<T>(path: string, read: (store: SqliteStore) => T): T {
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
 test("a move in a started game is saved as a change, and the game's row is not written", () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
     const row = onDisk(path).rows[0];
@@ -114,25 +130,31 @@ test("a move in a started game is saved as a change, and the game's row is not w
     const second = move(store, 'one', 5002);
     const disk = onDisk(path);
     assert.deepEqual(disk.rows[0], row, 'the row is as the whole save left it');
-    assert.deepEqual(disk.changes.map((change) => change.game), ['one', 'one']);
+    assert.deepEqual(
+      disk.changes.map(change => change.game),
+      ['one', 'one'],
+    );
     // A change holds what the move changed and no more.
     assert.ok(JSON.stringify(disk.changes[1].change).length < 200);
-    assert.deepEqual(
-      applyPatch(applyPatch(row.state, disk.changes[0].change), disk.changes[1].change).log.slice(-2),
-      ['Move 1', 'Move 2'],
-    );
+    assert.deepEqual(applyPatch(applyPatch(row.state, disk.changes[0].change), disk.changes[1].change).log.slice(-2), [
+      'Move 1',
+      'Move 2',
+    ]);
 
     // Loaded here, and by a process that starts after this one was killed, it is
     // the game that was saved.
     assert.deepEqual(store.getGame('one', 0), json(second));
     assert.notDeepEqual(json(first), json(second));
-    assert.deepEqual(afterAKill(path, (next) => next.getGame('one', 0)), json(second));
+    assert.deepEqual(
+      afterAKill(path, next => next.getGame('one', 0)),
+      json(second),
+    );
     store.close();
   });
 });
 
 test("a game's row is written whole once it is a minute behind, when the game ends, and when nothing but the expiry changed", () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
     for (let seconds = 1; seconds < WHOLE_SAVE_SECONDS; seconds += 10) move(store, 'one', 5000 + seconds);
@@ -164,7 +186,7 @@ test("a game's row is written whole once it is a minute behind, when the game en
 });
 
 test('a save that a change would not rebuild exactly is written whole', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
     move(store, 'one', 5001);
@@ -189,7 +211,7 @@ test('a save that a change would not rebuild exactly is written whole', () => {
 });
 
 test('changes are deleted after two minutes, once a game that went quiet has been written whole', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     let now = 10_000;
     const expiry = () => now + IDLE_TTL_SECONDS;
@@ -201,17 +223,18 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
 
     // The busy game goes on, a move every 5 seconds. The quiet one makes no more.
     let busy!: GameState;
-    const wholeRows = () => onDisk(path).rows
-      .filter((row) => row.state.moves === store.getGame(row.id, 0)!.moves)
-      .map((row) => row.id);
+    const wholeRows = () =>
+      onDisk(path)
+        .rows.filter(row => row.state.moves === store.getGame(row.id, 0)!.moves)
+        .map(row => row.id);
     for (let step = 0; step < CHANGES_KEPT_SECONDS / 5 - 1; step++) {
       now += 5;
-      busy = move(store, 'busy', expiry());
+      move(store, 'busy', expiry());
       store.foldChanges(now);
       assert.equal(onDisk(path).changes[0].n, 1, 'nothing is deleted before it is two minutes old');
     }
     assert.equal(
-      onDisk(path).rows.find((row) => row.id === 'quiet')!.state.moves ?? 0,
+      onDisk(path).rows.find(row => row.id === 'quiet')!.state.moves ?? 0,
       0,
       "the quiet game's row is still behind it",
     );
@@ -222,12 +245,12 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
     const disk = onDisk(path);
     assert.ok(disk.changes[0].n > 2, 'the two changes of the first moment are gone');
     assert.equal(
-      disk.rows.find((row) => row.id === 'quiet')!.state.moves,
+      disk.rows.find(row => row.id === 'quiet')!.state.moves,
       1,
       "and the quiet game's row was brought up to date first",
     );
     assert.equal(
-      disk.rows.find((row) => row.id === 'quiet')!.expiresAt,
+      disk.rows.find(row => row.id === 'quiet')!.expiresAt,
       10_000 + IDLE_TTL_SECONDS,
       'with the expiry of its last move',
     );
@@ -244,7 +267,7 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
     assert.deepEqual(store.getGame('quiet', 0), json(quiet));
     assert.deepEqual(store.getGame('busy', 0), json(busy));
     assert.deepEqual(
-      afterAKill(path, (next) => [next.getGame('quiet', 0), next.getGame('busy', 0)]),
+      afterAKill(path, next => [next.getGame('quiet', 0), next.getGame('busy', 0)]),
       [json(quiet), json(busy)],
     );
     store.close();
@@ -252,7 +275,7 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
 });
 
 test('closing leaves every row whole, so a release from before changes reads each game as it was left', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     let store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
     startedGame(store, 'two', 5000);
@@ -265,12 +288,18 @@ test('closing leaves every row whole, so a release from before changes reads eac
     // That release reads `state` and `layout` and nothing else.
     const disk = onDisk(path);
     assert.deepEqual(
-      disk.rows.map((row) => [row.id, row.state.moves, row.expiresAt]),
-      [['one', 2, 5002], ['two', 1, 5003]],
+      disk.rows.map(row => [row.id, row.state.moves, row.expiresAt]),
+      [
+        ['one', 2, 5002],
+        ['two', 1, 5003],
+      ],
     );
     assert.deepEqual(disk.rows[0].state.log, one.log);
     // One change is always kept, so that the next process counts on from its number.
-    assert.deepEqual(disk.changes.map((change) => change.n), [3]);
+    assert.deepEqual(
+      disk.changes.map(change => change.n),
+      [3],
+    );
 
     store = new SqliteStore(path);
     assert.deepEqual(store.getGame('one', 0), json(one));
@@ -278,14 +307,20 @@ test('closing leaves every row whole, so a release from before changes reads eac
     // The change that was kept is nobody's, and numbers go on from it.
     move(store, 'two', 5004);
     const again = move(store, 'two', 5005);
-    assert.deepEqual(onDisk(path).changes.map((change) => change.n), [3, 4]);
-    assert.deepEqual(afterAKill(path, (next) => next.getGame('two', 0)), json(again));
+    assert.deepEqual(
+      onDisk(path).changes.map(change => change.n),
+      [3, 4],
+    );
+    assert.deepEqual(
+      afterAKill(path, next => next.getGame('two', 0)),
+      json(again),
+    );
     store.close();
   });
 });
 
 test('changes are left out of a game that a release from before changes has saved since', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     let store = new SqliteStore(path);
     startedGame(store, 'theirs', 5000);
     startedGame(store, 'ours', 5000);
@@ -301,9 +336,7 @@ test('changes are left out of a game that a release from before changes has save
     assert.equal(state.moves ?? 0, 0);
     state.moves = 1;
     state.log.push('A move the older release saved');
-    older
-      .prepare('UPDATE games SET state = ?, expires_at = ? WHERE id = ?')
-      .run(JSON.stringify(state), 6000, 'theirs');
+    older.prepare('UPDATE games SET state = ?, expires_at = ? WHERE id = ?').run(JSON.stringify(state), 6000, 'theirs');
     older.close();
 
     // This release again. The two changes were made to a game that no longer exists.
@@ -331,7 +364,7 @@ test('changes are left out of a game that a release from before changes has save
 });
 
 test('a database from before changes is opened as it is, and its games are saved whole at first', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     // The table as it was, with a started game in it.
     const maker = new SqliteStore(join(path, '..', 'maker.db'));
     const made = startedGame(maker, 'old', 5000);
@@ -359,13 +392,16 @@ test('a database from before changes is opened as it is, and its games are saved
     const second = move(store, 'old', 5002);
     assert.equal(onDisk(path).changes.length, 1);
     assert.notDeepEqual(json(first), json(second));
-    assert.deepEqual(afterAKill(path, (next) => next.getGame('old', 0)), json(second));
+    assert.deepEqual(
+      afterAKill(path, next => next.getGame('old', 0)),
+      json(second),
+    );
     store.close();
   });
 });
 
 test("no game is refused or deleted because its row's expiry is behind", () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 1000 + IDLE_TTL_SECONDS);
     const last = move(store, 'one', 1030 + IDLE_TTL_SECONDS);
@@ -385,7 +421,7 @@ test("no game is refused or deleted because its row's expiry is behind", () => {
 });
 
 test('a game made with the ID of a deleted one takes none of its changes', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     let store = new SqliteStore(path);
     startedGame(store, 'again', 100);
     move(store, 'again', 101);
@@ -395,7 +431,10 @@ test('a game made with the ID of a deleted one takes none of its changes', () =>
 
     const second = startedGame(store, 'again', 5000);
     assert.deepEqual(store.getGame('again', 0), json(second));
-    assert.deepEqual(afterAKill(path, (next) => next.getGame('again', 0)), json(second));
+    assert.deepEqual(
+      afterAKill(path, next => next.getGame('again', 0)),
+      json(second),
+    );
     const moved = move(store, 'again', 5001);
     // Killed and started again, with the old game's changes still there.
     store = new SqliteStore(path);
@@ -405,7 +444,7 @@ test('a game made with the ID of a deleted one takes none of its changes', () =>
 });
 
 test('with room for one game in memory, games with changes outstanding are still held and saved right', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path, 1);
     const games = ['a', 'b', 'c'];
     for (const id of games) startedGame(store, id, 5000);
@@ -419,20 +458,23 @@ test('with room for one game in memory, games with changes outstanding are still
         last.set(id, move(store, id, 5000 + step));
         assert.equal(store.hasCachedLayout(id), true);
       }
-      assert.deepEqual(games.map((id) => store.hasCachedLayout(id)), [false, false, true]);
+      assert.deepEqual(
+        games.map(id => store.hasCachedLayout(id)),
+        [false, false, true],
+      );
     }
     assert.ok(onDisk(path).changes.length > 150, `${onDisk(path).changes.length} changes`);
     for (const id of games) assert.deepEqual(store.getGame(id, 0), json(last.get(id)));
     assert.deepEqual(
-      afterAKill(path, (next) => games.map((id) => next.getGame(id, 0))),
-      games.map((id) => json(last.get(id))),
+      afterAKill(path, next => games.map(id => next.getGame(id, 0))),
+      games.map(id => json(last.get(id))),
     );
     store.close();
   });
 });
 
 test('a process killed while it saves loses no move it had reported', async () => {
-  await withTempDatabase(async (path) => {
+  await withTempDatabase(async path => {
     const child = spawn(
       process.execPath,
       [new URL('./fixtures/save-until-killed.ts', import.meta.url).pathname, path],
@@ -467,7 +509,7 @@ test('a process killed while it saves loses no move it had reported', async () =
 });
 
 test('a player who re-joins is sent the whole game: by token, by rejoin link, and by a process started after a kill', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     let now = 1000;
     /** A service over the store, with what each connection holds and was last sent. */
     const network = (store: SqliteStore) => {
@@ -502,7 +544,7 @@ test('a player who re-joins is sent the whole game: by token, by rejoin link, an
       const seat = ['a', 'b', 'c'][view.active!];
       const corner = view.corners.findIndex((_, i) => cornerOpen(view as unknown as GameState, i));
       net.say(seat, { action: 'place', corner });
-      net.say(seat, { action: 'link', link: view.links.findIndex((link) => link.a === corner || link.b === corner) });
+      net.say(seat, { action: 'link', link: view.links.findIndex(link => link.a === corner || link.b === corner) });
       net.say(seat, { action: 'end' });
       now += 3;
     }
@@ -600,9 +642,9 @@ function chooseMove(v: GameView, random: () => number): Action | null {
   const me = v.you;
   const pick = <T>(items: T[]): T => items[Math.floor(random() * items.length)];
   const has = (cost: Partial<Record<(typeof RESOURCES)[number], number>>) =>
-    RESOURCES.every((r) => v.hand[r] >= (cost[r] ?? 0));
+    RESOURCES.every(r => v.hand[r] >= (cost[r] ?? 0));
   const indexes = <T>(items: T[], keep: (item: T, i: number) => boolean) =>
-    items.map((item, i) => (keep(item, i) ? i : -1)).filter((i) => i >= 0);
+    items.map((item, i) => (keep(item, i) ? i : -1)).filter(i => i >= 0);
   if (v.phase === 'setup') {
     if (v.active !== me) return null;
     if (v.setupCorner === null) {
@@ -614,7 +656,7 @@ function chooseMove(v: GameView, random: () => number): Action | null {
     if (typeof v.setupLink === 'number') return { action: 'end' };
     return {
       action: 'link',
-      link: pick(indexes(v.links, (l) => l.owner === null && (l.a === v.setupCorner || l.b === v.setupCorner))),
+      link: pick(indexes(v.links, l => l.owner === null && (l.a === v.setupCorner || l.b === v.setupCorner))),
     };
   }
   if (v.phase !== 'play') return null;
@@ -641,7 +683,7 @@ function chooseMove(v: GameView, random: () => number): Action | null {
   if (!v.rolled) return { action: 'roll' };
   // Only a move the rules allow: a refused one saves nothing, and is asked again and again.
   if (has(TOWN_COST) && hasPiece(state, me, 'town')) {
-    const own = indexes(v.corners, (c) => c.owner === me && !c.town);
+    const own = indexes(v.corners, c => c.owner === me && !c.town);
     if (own.length) return { action: 'upgrade', corner: pick(own) };
   }
   if (has(OUTPOST_COST) && hasPiece(state, me, 'outpost')) {
@@ -654,9 +696,9 @@ function chooseMove(v: GameView, random: () => number): Action | null {
   }
   if (has(PROGRESS_COST) && v.deckCount) return { action: 'buyProgress' };
   // Now and then something that leaves an offer on the table, for the clock to withdraw.
-  const give = RESOURCES.find((r) => v.hand[r] > 0);
+  const give = RESOURCES.find(r => v.hand[r] > 0);
   if (give && random() < 0.15) {
-    return { action: 'offer', give: { [give]: 1 }, want: { [RESOURCES.find((r) => r !== give)!]: 1 } };
+    return { action: 'offer', give: { [give]: 1 }, want: { [RESOURCES.find(r => r !== give)!]: 1 } };
   }
   return { action: 'end' };
 }
@@ -665,7 +707,7 @@ function chooseMove(v: GameView, random: () => number): Action | null {
 // are dropped and read back.
 for (const room of [2000, 2]) {
   test(`through whole games of bots, every save loads back as it was saved, here and after a kill (room for ${room} games, BOT_GAMES_SEED=${BOT_GAMES_SEED} BOT_GAMES_NUMBERS=${BOT_GAMES_NUMBERS})`, () => {
-    withTempDatabase((path) => {
+    withTempDatabase(path => {
       // The bots' choices and the game's dice both follow from the seed, each from its own,
       // so that the dice don't draw the same numbers as the bots.
       const seed = botGamesSeed() + room;
@@ -708,8 +750,8 @@ for (const room of [2000, 2]) {
         assert.deepEqual(refused, [], `the server refused ${JSON.stringify(message)}`);
       };
 
-      const games = ['a', 'b', 'c'].map((name) => {
-        const seats = [0, 1, 2, 3].map((seat) => `${name}${seat}`);
+      const games = ['a', 'b', 'c'].map(name => {
+        const seats = [0, 1, 2, 3].map(seat => `${name}${seat}`);
         say(seats[0], { action: 'create', name: 'Ada' });
         const gameId = views.get(seats[0])!.view.id;
         for (const [i, seat] of seats.entries()) {
@@ -743,11 +785,14 @@ for (const room of [2000, 2]) {
           }
         }
         for (const { gameId } of games) {
-          if (!live.some((game) => game.gameId === gameId)) assert.equal(store.getGame(gameId, now()), null);
+          if (!live.some(game => game.gameId === gameId)) assert.equal(store.getGame(gameId, now()), null);
         }
         if (!all) return;
         const here = games.map(({ gameId }) => store.getGame(gameId, now()));
-        assert.deepEqual(afterAKill(path, (next) => games.map(({ gameId }) => next.getGame(gameId, now()))), here);
+        assert.deepEqual(
+          afterAKill(path, next => games.map(({ gameId }) => next.getGame(gameId, now()))),
+          here,
+        );
       };
 
       let sent = 0;
