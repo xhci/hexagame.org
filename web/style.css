@@ -2818,6 +2818,10 @@ aside details.resource-picker {
   position: static;
   color: var(--muted);
 }
+.theme-slot .source-link {
+  margin: 6px 0 0;
+  text-align: left;
+}
 
 /* With no column beside the board, what waits for the player stays on screen. */
 @media (max-width: 740px), (max-height: 499px) {

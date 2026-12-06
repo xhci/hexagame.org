@@ -40,7 +40,16 @@ import { releaseAction } from '../../shared/release.ts';
 import logo from '../favicon.svg' with { type: 'text' };
 import { boardSvg } from './board-svg.ts';
 import { type ConnectionIntent, ConnectionClient } from './connection.ts';
-import { expiredCard, fatalCard, idleCard, invitePage, landingPage, movedAwayCard, rejoiningCard } from './front.ts';
+import {
+  SOURCE_LINK,
+  expiredCard,
+  fatalCard,
+  idleCard,
+  invitePage,
+  landingPage,
+  movedAwayCard,
+  rejoiningCard,
+} from './front.ts';
 import { esc } from './html.ts';
 import { inviteLink, rejoinLink } from './links.ts';
 import { lobbyCard } from './lobby.ts';
@@ -721,7 +730,7 @@ function gameTable(v: GameView): string {
     `<aside class="personal-sidebar" aria-label="Your hand and actions">${sidebar(v, narrow)}</aside></div>` +
     `<div class="turn-bar">${turnBar}</div>` +
     `<div class="board-area"><div class="board-wrap">${boardSvg(v)}</div></div>` +
-    '<div class="theme-slot"></div></div>'
+    `<div class="theme-slot">${SOURCE_LINK}</div></div>`
   );
 }
 
@@ -792,7 +801,8 @@ function render(): void {
   ui.coverDrawn = coverOn;
   if (themePicker) {
     const slot = app.querySelector('.theme-slot');
-    if (slot) slot.append(themePicker);
+    // The picker goes above the link, which is part of the slot's markup.
+    if (slot) slot.prepend(themePicker);
     else if (themePicker.parentElement !== document.body) document.body.prepend(themePicker);
     if (pickerFocused) themePicker.querySelector('select')?.focus({ preventScroll: true });
   }
