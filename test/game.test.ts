@@ -1,14 +1,42 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Action, addPlayer, cleanName, NAME_TAKEN, nameTaken, raidVictims, canBuildOutpost, applyAction, awaitsAnswer, canBuildLink, canPickUp, cornerOpen, emptyHand, expireOffers, generateBoard, handSize, longestPathway, newGame, nextOfferExpiry, OFFER_TTL_MS, piecesLeft, points, POST_RESOURCES, POST_SPOTS, POST_START_TILE, redNumbersApart, RESOURCES, setupPlayer, supplyRate, TOKEN_SEQUENCE, viewFor, YIELD, type GameState, type Hand, type Rng } from '../shared/game.ts';
-function seeded(seed = 1): Rng { return () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 2 ** 32; }; }
-const dice = (a: number, b: number): Rng => { let i = 0; return () => ((i++ % 2 ? b : a) - 0.5) / 6; };
-function lobby(n = 3) { const s = newGame('test'); for (let i = 0; i < n; i++) addPlayer(s, `Player ${i}`, `secret${i}`); return s; }
-function started(n = 3) { const s = lobby(n); applyAction(s, 0, { action: 'start' }, seeded()); return s; }
+import {
+  type Action, type GameState, type Hand, type Rng,
+  addPlayer, applyAction, awaitsAnswer, canBuildLink, canBuildOutpost, canPickUp, cleanName, cornerOpen,
+  emptyHand, expireOffers, generateBoard, handSize, longestPathway, NAME_TAKEN, nameTaken, newGame,
+  nextOfferExpiry, OFFER_TTL_MS, piecesLeft, points, POST_RESOURCES, POST_SPOTS, POST_START_TILE, raidVictims,
+  redNumbersApart, RESOURCES, setupPlayer, supplyRate, TOKEN_SEQUENCE, viewFor, YIELD,
+} from '../shared/game.ts';
+
+function seeded(seed = 1): Rng {
+  return () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 32;
+  };
+}
+
+const dice = (a: number, b: number): Rng => {
+  let i = 0;
+  return () => ((i++ % 2 ? b : a) - 0.5) / 6;
+};
+
+function lobby(n = 3) {
+  const s = newGame('test');
+  for (let i = 0; i < n; i++) addPlayer(s, `Player ${i}`, `secret${i}`);
+  return s;
+}
+
+function started(n = 3) {
+  const s = lobby(n);
+  applyAction(s, 0, { action: 'start' }, seeded());
+  return s;
+}
+
 function inPlay(n = 3) {
   const s = started(n);
   while (s.phase === 'setup') {
-    const p = setupPlayer(s), corner = s.corners.findIndex((_, i) => cornerOpen(s, i));
+    const p = setupPlayer(s);
+    const corner = s.corners.findIndex((_, i) => cornerOpen(s, i));
     applyAction(s, p, { action: 'place', corner }, seeded());
     const link = s.links.findIndex(l => l.owner === null && (l.a === corner || l.b === corner));
     applyAction(s, p, { action: 'link', link }, seeded());
@@ -16,14 +44,41 @@ function inPlay(n = 3) {
   }
   return s;
 }
-function grant(s: GameState, p: number, bundle: Partial<Hand>) { for (const r of RESOURCES) { s.supply[r] += s.players[p].hand[r] - (bundle[r] ?? 0); s.players[p].hand[r] = bundle[r] ?? 0; } }
-function conservation(s: GameState) { for (const r of RESOURCES) assert.equal(s.supply[r] + s.players.reduce((n, p) => n + p.hand[r], 0), 19, r); }
-function actionState() { const s = inPlay(); s.rolled = [1, 1]; return s; }
-function cardState(kind: 'cavalry' | 'freePaths' | 'discovery' | 'seizure') { const s = inPlay(); s.players[s.turn].progressCards.push({ kind, bought: 0, revealed: false }); return s; }
+
+function grant(s: GameState, p: number, bundle: Partial<Hand>) {
+  for (const r of RESOURCES) {
+    s.supply[r] += s.players[p].hand[r] - (bundle[r] ?? 0);
+    s.players[p].hand[r] = bundle[r] ?? 0;
+  }
+}
+
+function conservation(s: GameState) {
+  for (const r of RESOURCES) assert.equal(s.supply[r] + s.players.reduce((n, p) => n + p.hand[r], 0), 19, r);
+}
+
+function actionState() {
+  const s = inPlay();
+  s.rolled = [1, 1];
+  return s;
+}
+
+function cardState(kind: 'cavalry' | 'freePaths' | 'discovery' | 'seizure') {
+  const s = inPlay();
+  s.players[s.turn].progressCards.push({ kind, bought: 0, revealed: false });
+  return s;
+}
+
 function path(s: GameState, length: number, from = 0): number[] {
   function walk(c: number, vertices: Set<number>, links: number[]): number[] | null {
     if (links.length === length) return links;
-    for (let i = 0; i < s.links.length; i++) { const l = s.links[i]; if (l.a !== c && l.b !== c) continue; const next = l.a === c ? l.b : l.a; if (vertices.has(next)) continue; const found = walk(next, new Set([...vertices, next]), [...links, i]); if (found) return found; }
+    for (let i = 0; i < s.links.length; i++) {
+      const l = s.links[i];
+      if (l.a !== c && l.b !== c) continue;
+      const next = l.a === c ? l.b : l.a;
+      if (vertices.has(next)) continue;
+      const found = walk(next, new Set([...vertices, next]), [...links, i]);
+      if (found) return found;
+    }
     return null;
   }
   return walk(from, new Set([from]), [])!;
@@ -35,16 +90,28 @@ test('the Trading Posts sit in the same places on every board, as on a printed f
   const looks = new Set<string>(), starts = new Set<string>();
   for (let seed = 0; seed < 300; seed++) {
     const b = generateBoard(seeded(seed));
-    const corners = b.tiles.flatMap((t, i) => ([t.q, t.r, -t.q - t.r].includes(0) && Math.max(Math.abs(t.q), Math.abs(t.r), Math.abs(t.q + t.r)) === 2 ? [i] : []));
+    const corners = b.tiles.flatMap((t, i) => (
+      [t.q, t.r, -t.q - t.r].includes(0) && Math.max(Math.abs(t.q), Math.abs(t.r), Math.abs(t.q + t.r)) === 2
+        ? [i]
+        : []
+    ));
     const coastOnly = (c: number, i: number) => b.corners[c].tiles.length === 1 && b.corners[c].tiles[0] === i;
-    looks.add(corners.filter(i => b.posts.some(p => p.corners.every(c => coastOnly(c, i)))).map(i => `${b.tiles[i].q},${b.tiles[i].r}`).sort().join(' '));
+    looks.add(
+      corners
+        .filter(i => b.posts.some(p => p.corners.every(c => coastOnly(c, i))))
+        .map(i => `${b.tiles[i].q},${b.tiles[i].r}`)
+        .sort()
+        .join(' '),
+    );
     starts.add(`${b.tiles[0].q},${b.tiles[0].r}`);
   }
   assert.deepEqual([...looks], ['-2,2 0,-2 2,0']);
   assert.equal(starts.size, 6, 'the spiral still starts from all six corners');
 });
+
 test('random numbers are shuffled over the land, with no 6 or 8 beside another', () => {
-  const touch = (a: { q: number; r: number }, b: { q: number; r: number }) => Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q - b.q + a.r - b.r)) === 1;
+  const touch = (a: { q: number; r: number }, b: { q: number; r: number }) =>
+    Math.max(Math.abs(a.q - b.q), Math.abs(a.r - b.r), Math.abs(a.q - b.q + a.r - b.r)) === 1;
   const orders = new Set<string>();
   for (let seed = 0; seed < 300; seed++) {
     const b = generateBoard(seeded(seed), 'random');
@@ -52,24 +119,36 @@ test('random numbers are shuffled over the land, with no 6 or 8 beside another',
     assert.deepEqual(b.tiles.filter(t => t.die !== null).map(t => t.die).sort(), [...TOKEN_SEQUENCE].sort());
     assert.equal(b.tiles.find(t => t.terrain === 'barrenLand')!.die, null);
     const red = b.tiles.filter(t => t.die === 6 || t.die === 8);
-    red.forEach((a, i) => red.slice(i + 1).forEach(c => assert.ok(!touch(a, c), `seed ${seed}: ${a.die} at ${a.q},${a.r} beside ${c.die} at ${c.q},${c.r}`)));
+    red.forEach((a, i) => red.slice(i + 1).forEach(c => assert.ok(
+      !touch(a, c),
+      `seed ${seed}: ${a.die} at ${a.q},${a.r} beside ${c.die} at ${c.q},${c.r}`,
+    )));
     assert.ok(redNumbersApart(b.tiles));
     orders.add(b.tiles.map(t => t.die).join());
   }
   assert.equal(orders.size, 300, 'every seed lays the numbers out differently');
   // Standard boards follow the spiral, which never puts two red numbers side by side either.
-  for (let seed = 0; seed < 100; seed++) assert.ok(redNumbersApart(generateBoard(seeded(seed), 'standard').tiles), `seed ${seed}`);
+  for (let seed = 0; seed < 100; seed++) {
+    assert.ok(redNumbersApart(generateBoard(seeded(seed), 'standard').tiles), `seed ${seed}`);
+  }
 });
+
 test('the numbers layout leaves the rest of the board as it was', () => {
   for (let seed = 0; seed < 50; seed++) {
     assert.deepEqual(generateBoard(seeded(seed)), generateBoard(seeded(seed), 'standard'));
-    const random = generateBoard(seeded(seed), 'random'), standard = generateBoard(seeded(seed));
+    const random = generateBoard(seeded(seed), 'random');
+    const standard = generateBoard(seeded(seed));
     // The same seed gives the same terrain, places and Trading Posts; only the numbers move.
-    assert.deepEqual(random.tiles.map(({ q, r, terrain }) => ({ q, r, terrain })), standard.tiles.map(({ q, r, terrain }) => ({ q, r, terrain })), `seed ${seed}`);
+    assert.deepEqual(
+      random.tiles.map(({ q, r, terrain }) => ({ q, r, terrain })),
+      standard.tiles.map(({ q, r, terrain }) => ({ q, r, terrain })),
+      `seed ${seed}`,
+    );
     assert.deepEqual(random.posts, standard.posts, `seed ${seed}`);
     assert.deepEqual(random.links, standard.links, `seed ${seed}`);
   }
 });
+
 test('any player can choose the numbers layout in the lobby, and the game starts with it', () => {
   const s = lobby();
   assert.equal(s.numbers, 'standard');
@@ -77,7 +156,10 @@ test('any player can choose the numbers layout in the lobby, and the game starts
   assert.equal(viewFor(s, 0).numbers, 'random', 'every player sees the choice');
   applyAction(s, 1, { action: 'numbers', numbers: 'standard' }, seeded());
   applyAction(s, 0, { action: 'numbers', numbers: 'random' }, seeded());
-  assert.throws(() => applyAction(s, 0, { action: 'numbers', numbers: 'spiral' as never }, seeded()), /standard or random/);
+  assert.throws(
+    () => applyAction(s, 0, { action: 'numbers', numbers: 'spiral' as never }, seeded()),
+    /standard or random/,
+  );
   assert.equal(s.numbers, 'random');
   applyAction(s, 0, { action: 'start' }, seeded(9));
   const spiral = generateBoard(seeded(9)).tiles.map(t => t.die);
@@ -87,6 +169,7 @@ test('any player can choose the numbers layout in the lobby, and the game starts
   assert.throws(() => applyAction(s, 1, { action: 'numbers', numbers: 'standard' }, seeded()), /when the game starts/);
   assert.equal(s.numbers, 'random');
 });
+
 test('a game saved before the numbers layout starts with standard numbers', () => {
   const s = lobby();
   delete s.numbers;
@@ -94,6 +177,7 @@ test('a game saved before the numbers layout starts with standard numbers', () =
   assert.deepEqual(s.tiles.map(t => t.die), generateBoard(seeded(9)).tiles.map(t => t.die));
   assert.ok(!s.log.some(line => line.includes('at random')));
 });
+
 test('game history retains entries beyond forty events', () => {
   const s = newGame('history');
   const history = Array.from({ length: 80 }, (_, i) => `Event ${i}`);
@@ -106,12 +190,20 @@ test('game history retains entries beyond forty events', () => {
 test('variable boards have exact land/token counts, connected graph, and nine nonoverlapping coastal posts', () => {
   for (let seed = 0; seed < 30; seed++) {
     const b = generateBoard(seeded(seed));
-    assert.equal(b.tiles.length, 19); assert.equal(b.corners.length, 54); assert.equal(b.links.length, 72);
+    assert.equal(b.tiles.length, 19);
+    assert.equal(b.corners.length, 54);
+    assert.equal(b.links.length, 72);
     assert.deepEqual(b.tiles.filter(t => t.die !== null).map(t => t.die), TOKEN_SEQUENCE);
-    for (const [terrain, count] of Object.entries({ clayHills: 3, timberlands: 4, fiberMeadows: 4, grainFields: 4, rockyHighlands: 3, barrenLand: 1 })) assert.equal(b.tiles.filter(t => t.terrain === terrain).length, count);
-    assert.equal(b.posts.length, 9); assert.equal(new Set(b.posts.flatMap(p => p.corners)).size, 18);
+    for (const [terrain, count] of Object.entries({
+      clayHills: 3, timberlands: 4, fiberMeadows: 4, grainFields: 4, rockyHighlands: 3, barrenLand: 1,
+    })) {
+      assert.equal(b.tiles.filter(t => t.terrain === terrain).length, count);
+    }
+    assert.equal(b.posts.length, 9);
+    assert.equal(new Set(b.posts.flatMap(p => p.corners)).size, 18);
   }
 });
+
 test('the nine Trading Posts are shuffled freely onto the nine standard coast spots', () => {
   // Walk the coast counterclockwise (the token spiral's way: tiles 0-11 in order) from the first
   // edge of a ring-corner tile, and read which post sits on which edge.
@@ -124,7 +216,8 @@ test('the nine Trading Posts are shuffled freely onto the nine standard coast sp
     let ordered = [coast[0]];
     for (let end = coast[0].b; ordered.length < coast.length;) {
       const next = coast.find(l => !ordered.includes(l) && (l.a === end || l.b === end))!;
-      ordered.push(next); end = next.a === end ? next.b : next.a;
+      ordered.push(next);
+      end = next.a === end ? next.b : next.a;
     }
     const tile = (l: typeof coast[number]) => shared(l.a, l.b)[0];
     const i = ordered.findIndex((l, k) => k > 0 && tile(l) !== tile(ordered[k - 1]));
@@ -145,8 +238,13 @@ test('the nine Trading Posts are shuffled freely onto the nine standard coast sp
     at.forEach((k, n) => seen.add(`${n}:${postOn(ordered[k])!.resource ?? 'any'}`));
   }
   // Any kind of post can come on any spot: no post is tied to another, or to one side of the coast.
-  for (let n = 0; n < 9; n++) for (const kind of new Set(kinds)) assert.ok(seen.has(`${n}:${kind}`), `no ${kind} post on spot ${n} in 300 boards`);
+  for (let n = 0; n < 9; n++) {
+    for (const kind of new Set(kinds)) {
+      assert.ok(seen.has(`${n}:${kind}`), `no ${kind} post on spot ${n} in 300 boards`);
+    }
+  }
 });
+
 test('number tokens can start at all six corners while preserving ring order and barren skip', () => {
   const corners = [[0, -2], [2, -2], [2, 0], [0, 2], [-2, 2], [-2, 0]];
   for (let corner = 0; corner < 6; corner++) {
@@ -170,24 +268,38 @@ test('number tokens can start at all six corners while preserving ring order and
 });
 
 test('setup chooses highest roll, places paired pieces in snake order, grants only second resources', () => {
-  const s = started(4), first = s.firstPlayer, order: number[] = [];
-  assert.equal(s.deck.length, 25); assert.equal(s.deck.filter(c => c === 'cavalry').length, 14);
+  const s = started(4);
+  const first = s.firstPlayer;
+  const order: number[] = [];
+  assert.equal(s.deck.length, 25);
+  assert.equal(s.deck.filter(c => c === 'cavalry').length, 14);
   assert.equal(s.tiles[s.raider!].terrain, 'barrenLand');
   for (let step = 0; step < 8; step++) {
-    const p = setupPlayer(s); order.push(p); const c = s.corners.findIndex((_, i) => cornerOpen(s, i));
-    const expected = emptyHand(); if (step >= 4) for (const t of s.corners[c].tiles) { const r = YIELD[s.tiles[t].terrain]; if (r) expected[r]++; }
+    const p = setupPlayer(s);
+    order.push(p);
+    const c = s.corners.findIndex((_, i) => cornerOpen(s, i));
+    const expected = emptyHand();
+    if (step >= 4) for (const t of s.corners[c].tiles) {
+      const r = YIELD[s.tiles[t].terrain];
+      if (r) expected[r]++;
+    }
     applyAction(s, p, { action: 'place', corner: c }, seeded());
-    assert.deepEqual(s.players[p].hand, expected); assert.equal(s.setupStep, step);
+    assert.deepEqual(s.players[p].hand, expected);
+    assert.equal(s.setupStep, step);
     assert.throws(() => applyAction(s, p, { action: 'place', corner: c }, seeded()), /Path/);
     const l = s.links.findIndex(l => l.a === c || l.b === c);
-    const neighbor = s.links[l].a === c ? s.links[l].b : s.links[l].a; assert.equal(cornerOpen(s, neighbor), false);
+    const neighbor = s.links[l].a === c ? s.links[l].b : s.links[l].a;
+    assert.equal(cornerOpen(s, neighbor), false);
     applyAction(s, p, { action: 'link', link: l }, seeded());
     assert.equal(setupPlayer(s), p, 'placing the Path must not pass the turn');
     applyAction(s, p, { action: 'end' }, seeded());
   }
   assert.deepEqual(order, [0, 1, 2, 3, 3, 2, 1, 0].map(i => (i + first) % 4));
-  assert.equal(s.turn, first); assert.equal(s.phase, 'play'); conservation(s);
+  assert.equal(s.turn, first);
+  assert.equal(s.phase, 'play');
+  conservation(s);
 });
+
 test('only the active player can place or upgrade pieces, including setup and free Paths', () => {
   const setup = started();
   const other = (setupPlayer(setup) + 1) % setup.players.length;
@@ -200,7 +312,11 @@ test('only the active player can place or upgrade pieces, including setup and fr
     s.freePaths = freePaths;
     const snapshot = structuredClone(s);
     const inactive = (s.turn + 1) % s.players.length;
-    for (const action of [{ action: 'build', corner: 0 }, { action: 'upgrade', corner: 0 }, { action: 'link', link: 0 }] as const) {
+    for (const action of [
+      { action: 'build', corner: 0 },
+      { action: 'upgrade', corner: 0 },
+      { action: 'link', link: 0 },
+    ] as const) {
       assert.throws(() => applyAction(s, inactive, action, seeded()), /isn't your turn/);
       assert.deepEqual(s, snapshot);
     }
@@ -208,10 +324,22 @@ test('only the active player can place or upgrade pieces, including setup and fr
 });
 
 test('production uses the sum once, doubles pay once, Towns pay two, Raider blocks', () => {
-  const s = inPlay(); s.corners.forEach(c => { c.owner = null; c.town = false; });
-  s.tiles.forEach(t => { t.die = 12; }); const t = s.tiles.findIndex(t => YIELD[t.terrain]); s.tiles[t].die = 6;
-  const r = YIELD[s.tiles[t].terrain]!; const c = s.corners.find(c => c.tiles.includes(t))!; c.owner = 0; c.town = true;
-  const before = s.players[0].hand[r]; applyAction(s, s.turn, { action: 'roll' }, dice(3, 3)); assert.equal(s.players[0].hand[r], before + 2); assert.equal(s.mustRaid, false);
+  const s = inPlay();
+  s.corners.forEach(c => {
+    c.owner = null;
+    c.town = false;
+  });
+  s.tiles.forEach(t => { t.die = 12; });
+  const t = s.tiles.findIndex(t => YIELD[t.terrain]);
+  s.tiles[t].die = 6;
+  const r = YIELD[s.tiles[t].terrain]!;
+  const c = s.corners.find(c => c.tiles.includes(t))!;
+  c.owner = 0;
+  c.town = true;
+  const before = s.players[0].hand[r];
+  applyAction(s, s.turn, { action: 'roll' }, dice(3, 3));
+  assert.equal(s.players[0].hand[r], before + 2);
+  assert.equal(s.mustRaid, false);
   assert.ok(s.log.includes(`${s.players[0].name} received 2 ${r}.`));
   assert.ok(viewFor(s, 0).log.includes(`${s.players[0].name} received 2 ${r}.`));
   for (const other of [1, 2]) {
@@ -219,11 +347,17 @@ test('production uses the sum once, doubles pay once, Towns pay two, Raider bloc
     assert.ok(viewFor(s, other).log.some(line => line.includes(' rolled ')));
     assert.equal('logRecipients' in viewFor(s, other), false);
   }
-  s.rolled = null; s.raider = t; applyAction(s, s.turn, { action: 'roll' }, dice(3, 3)); assert.equal(s.players[0].hand[r], before + 2); conservation(s);
+  s.rolled = null;
+  s.raider = t;
+  applyAction(s, s.turn, { action: 'roll' }, dice(3, 3));
+  assert.equal(s.players[0].hand[r], before + 2);
+  conservation(s);
 });
+
 test('allocation log privacy uses player identities', () => {
   const s = lobby();
-  s.players[0].name = 'Same'; s.players[1].name = 'Same';
+  s.players[0].name = 'Same';
+  s.players[1].name = 'Same';
   s.log = ['Same received 2 fiber.', 'Same received 1 timber.', 'Same built a Path.'];
   s.logRecipients = { 0: 0, 1: 1 };
   const saved = JSON.parse(JSON.stringify(s));
@@ -234,134 +368,290 @@ test('allocation log privacy uses player identities', () => {
 
 test('shortage pays nobody with multiple recipients and pays remainder to a sole recipient', () => {
   for (const multiple of [false, true]) {
-    const s = inPlay(); s.corners.forEach(c => { c.owner = null; }); s.tiles.forEach(t => { t.die = 12; });
-    const t = s.tiles.findIndex(t => YIELD[t.terrain]); const r = YIELD[s.tiles[t].terrain]!; s.tiles[t].die = 6;
-    const corners = s.corners.filter(c => c.tiles.includes(t)); corners[0].owner = 0; corners[0].town = true;
+    const s = inPlay();
+    s.corners.forEach(c => { c.owner = null; });
+    s.tiles.forEach(t => { t.die = 12; });
+    const t = s.tiles.findIndex(t => YIELD[t.terrain]);
+    const r = YIELD[s.tiles[t].terrain]!;
+    s.tiles[t].die = 6;
+    const corners = s.corners.filter(c => c.tiles.includes(t));
+    corners[0].owner = 0;
+    corners[0].town = true;
     if (multiple) corners[1].owner = 1;
-    s.supply[r] = 1; const before = s.players[0].hand[r]; applyAction(s, s.turn, { action: 'roll' }, dice(2, 4));
+    s.supply[r] = 1;
+    const before = s.players[0].hand[r];
+    applyAction(s, s.turn, { action: 'roll' }, dice(2, 4));
     assert.equal(s.players[0].hand[r], before + (multiple ? 0 : 1));
     assert.equal(s.log.some(line => line.includes(' received ')), !multiple);
     if (!multiple) assert.ok(s.log.includes(`${s.players[0].name} received 1 ${r}.`));
   }
 });
+
 test('a shortage that pays nobody is in everyone\'s log, with what was owed and what is left', () => {
   // [who is owed some, what the supply holds, the log line, if any]. Player 0 has a Town, player 1 an Outpost.
-  for (const [owners, left, says] of [[[0, 1], 2, '3 owed, 2 in the supply'], [[0, 1], 0, '3 owed, 0 in the supply'], [[0], 0, '2 owed, 0 in the supply'], [[0], 1, null], [[0, 1], 3, null]] as const) {
-    const s = inPlay(); s.corners.forEach(c => { c.owner = null; c.town = false; }); s.tiles.forEach(t => { t.die = 12; });
-    const t = s.tiles.findIndex((t, i) => YIELD[t.terrain] && i !== s.raider); const r = YIELD[s.tiles[t].terrain]!; s.tiles[t].die = 6;
+  for (const [owners, left, says] of [
+    [[0, 1], 2, '3 owed, 2 in the supply'],
+    [[0, 1], 0, '3 owed, 0 in the supply'],
+    [[0], 0, '2 owed, 0 in the supply'],
+    [[0], 1, null],
+    [[0, 1], 3, null],
+  ] as const) {
+    const s = inPlay();
+    s.corners.forEach(c => {
+      c.owner = null;
+      c.town = false;
+    });
+    s.tiles.forEach(t => { t.die = 12; });
+    const t = s.tiles.findIndex((t, i) => YIELD[t.terrain] && i !== s.raider);
+    const r = YIELD[s.tiles[t].terrain]!;
+    s.tiles[t].die = 6;
     const corners = s.corners.filter(c => c.tiles.includes(t));
-    for (const owner of owners) { corners[owner].owner = owner; corners[owner].town = owner === 0; }
-    s.supply[r] = left; applyAction(s, s.turn, { action: 'roll' }, dice(2, 4));
+    for (const owner of owners) {
+      corners[owner].owner = owner;
+      corners[owner].town = owner === 0;
+    }
+    s.supply[r] = left;
+    applyAction(s, s.turn, { action: 'roll' }, dice(2, 4));
     const expected = says ? [`${r[0].toUpperCase()}${r.slice(1)} ran short: ${says}, so nobody got any.`] : [];
-    for (let p = 0; p < 3; p++) assert.deepEqual(viewFor(s, p).log.filter(line => line.includes('ran short')), expected);
+    for (let p = 0; p < 3; p++) {
+      assert.deepEqual(viewFor(s, p).log.filter(line => line.includes('ran short')), expected);
+    }
     assert.equal(s.supply[r], says ? left : 0);
   }
 });
+
 test('seven blocks actions until exact chosen discards and Raider theft resolve', () => {
-  const s = inPlay(), p = s.turn, victim = (p + 1) % 3; grant(s, p, { timber: 9 }); grant(s, victim, { rock: 7 });
-  applyAction(s, p, { action: 'roll' }, dice(3, 4)); assert.equal(s.discards[p], 4); assert.equal(s.discards[victim], 0);
+  const s = inPlay(), p = s.turn, victim = (p + 1) % 3;
+  grant(s, p, { timber: 9 });
+  grant(s, victim, { rock: 7 });
+  applyAction(s, p, { action: 'roll' }, dice(3, 4));
+  assert.equal(s.discards[p], 4);
+  assert.equal(s.discards[victim], 0);
   assert.throws(() => applyAction(s, p, { action: 'end' }, seeded()), /discards/);
   assert.throws(() => applyAction(s, p, { action: 'discard', resources: { timber: 3 } }, seeded()), /exactly 4/);
   applyAction(s, p, { action: 'discard', resources: { timber: 4 } }, seeded());
   const t = s.corners.find(c => c.owner === victim)!.tiles.find(t => t !== s.raider)!;
   assert.throws(() => applyAction(s, p, { action: 'raider', tile: s.raider! }, seeded()), /different/);
-  applyAction(s, p, { action: 'raider', tile: t, victim }, seeded()); assert.equal(s.players[p].hand.rock, 1); assert.equal(s.players[victim].hand.rock, 6); conservation(s);
-  assert.equal(s.log.at(-2), `${s.players[p].name} stole a resource from ${s.players[victim].name}.`, 'the public log does not say what was taken');
+  applyAction(s, p, { action: 'raider', tile: t, victim }, seeded());
+  assert.equal(s.players[p].hand.rock, 1);
+  assert.equal(s.players[victim].hand.rock, 6);
+  conservation(s);
+  assert.equal(
+    s.log.at(-2),
+    `${s.players[p].name} stole a resource from ${s.players[victim].name}.`,
+    'the public log does not say what was taken',
+  );
 });
+
 test('supply rates depend on structure ownership; stock, costs, and no gifts enforced', () => {
   const s = actionState(), p = s.turn;
-  s.corners.forEach(c => { c.owner = null; }); grant(s, p, { clay: 10 });
-  assert.equal(supplyRate(s, p, 'clay'), 4); applyAction(s, p, { action: 'supply', give: 'clay', get: 'rock' }, seeded()); assert.equal(s.players[p].hand.clay, 6);
-  s.corners[s.posts.find(post => post.resource === null)!.corners[0]].owner = p; assert.equal(supplyRate(s, p, 'clay'), 3);
-  s.corners[s.posts.find(post => post.resource === 'clay')!.corners[0]].owner = p; assert.equal(supplyRate(s, p, 'clay'), 2);
-  for (const offer of [{ give: { clay: 1 }, want: {} }, { give: { clay: 3 }, want: { clay: 1 } }]) assert.throws(() => applyAction(s, p, { action: 'offer', ...offer }, seeded()), /gifts/);
+  s.corners.forEach(c => { c.owner = null; });
+  grant(s, p, { clay: 10 });
+  assert.equal(supplyRate(s, p, 'clay'), 4);
+  applyAction(s, p, { action: 'supply', give: 'clay', get: 'rock' }, seeded());
+  assert.equal(s.players[p].hand.clay, 6);
+  s.corners[s.posts.find(post => post.resource === null)!.corners[0]].owner = p;
+  assert.equal(supplyRate(s, p, 'clay'), 3);
+  s.corners[s.posts.find(post => post.resource === 'clay')!.corners[0]].owner = p;
+  assert.equal(supplyRate(s, p, 'clay'), 2);
+  for (const offer of [{ give: { clay: 1 }, want: {} }, { give: { clay: 3 }, want: { clay: 1 } }]) {
+    assert.throws(() => applyAction(s, p, { action: 'offer', ...offer }, seeded()), /gifts/);
+  }
   conservation(s);
 });
+
 test('trades require the active player, valid quantities and resources still in both hands', () => {
   const s = actionState(), p = s.turn, a = (p + 1) % 3, b = (p + 2) % 3;
-  grant(s, a, { clay: 2 }); grant(s, b, { rock: 1 }); grant(s, p, { rock: 1 });
+  grant(s, a, { clay: 2 });
+  grant(s, b, { rock: 1 });
+  grant(s, p, { rock: 1 });
   applyAction(s, a, { action: 'offer', give: { clay: 2 }, want: { rock: 1 } }, seeded());
   assert.throws(() => applyAction(s, b, { action: 'accept', offer: s.offers[0].id }, seeded()), /turn/);
-  applyAction(s, p, { action: 'accept', offer: s.offers[0].id }, seeded()); assert.equal(s.players[p].hand.clay, 2); conservation(s);
-  assert.throws(() => applyAction(s, p, { action: 'offer', give: { clay: -1 }, want: { rock: 1 } }, seeded()), /Invalid/);
+  applyAction(s, p, { action: 'accept', offer: s.offers[0].id }, seeded());
+  assert.equal(s.players[p].hand.clay, 2);
+  conservation(s);
+  assert.throws(
+    () => applyAction(s, p, { action: 'offer', give: { clay: -1 }, want: { rock: 1 } }, seeded()),
+    /Invalid/,
+  );
 });
+
 test('Paths cannot cross opponents, costs return to supply, piece limits apply', () => {
-  const s = actionState(), p = s.turn; s.corners.forEach(c => { c.owner = null; }); s.links.forEach(l => { l.owner = null; });
-  const run = path(s, 16); s.links[run[0]].owner = p; grant(s, p, { clay: 3, timber: 3 });
-  applyAction(s, p, { action: 'link', link: run[1] }, seeded()); assert.equal(s.players[p].hand.clay, 2);
-  const second = s.links[run[1]], third = s.links[run[2]]; const joint = [second.a, second.b].find(c => c === third.a || c === third.b)!;
-  s.corners[joint].owner = (p + 1) % 3; assert.equal(canBuildLink(s, run[2], p), false); s.corners[joint].owner = null;
-  run.slice(0, 15).forEach(i => { s.links[i].owner = p; }); assert.throws(() => applyAction(s, p, { action: 'link', link: run[15] }, seeded()), /pieces/); conservation(s);
+  const s = actionState(), p = s.turn;
+  s.corners.forEach(c => { c.owner = null; });
+  s.links.forEach(l => { l.owner = null; });
+  const run = path(s, 16);
+  s.links[run[0]].owner = p;
+  grant(s, p, { clay: 3, timber: 3 });
+  applyAction(s, p, { action: 'link', link: run[1] }, seeded());
+  assert.equal(s.players[p].hand.clay, 2);
+  const second = s.links[run[1]], third = s.links[run[2]];
+  const joint = [second.a, second.b].find(c => c === third.a || c === third.b)!;
+  s.corners[joint].owner = (p + 1) % 3;
+  assert.equal(canBuildLink(s, run[2], p), false);
+  s.corners[joint].owner = null;
+  run.slice(0, 15).forEach(i => { s.links[i].owner = p; });
+  assert.throws(() => applyAction(s, p, { action: 'link', link: run[15] }, seeded()), /pieces/);
+  conservation(s);
 });
+
 test('Town costs and structure inventories, including returning an Outpost on upgrade', () => {
-  const s = actionState(), p = s.turn, c = s.corners.findIndex(c => c.owner === p); grant(s, p, { rock: 3, grain: 2 }); const before = points(s, p);
-  applyAction(s, p, { action: 'upgrade', corner: c }, seeded()); assert.equal(points(s, p), before + 1); assert.equal(handSize(s.players[p].hand), 0); conservation(s);
-  const targets = s.corners.filter(c => c.owner === null).slice(0, 3); targets.forEach(c => { c.owner = p; c.town = true; });
-  const other = s.corners.findIndex(c => c.owner === p && !c.town); assert.throws(() => applyAction(s, p, { action: 'upgrade', corner: other }, seeded()), /Town pieces/);
+  const s = actionState(), p = s.turn;
+  const c = s.corners.findIndex(c => c.owner === p);
+  grant(s, p, { rock: 3, grain: 2 });
+  const before = points(s, p);
+  applyAction(s, p, { action: 'upgrade', corner: c }, seeded());
+  assert.equal(points(s, p), before + 1);
+  assert.equal(handSize(s.players[p].hand), 0);
+  conservation(s);
+  const targets = s.corners.filter(c => c.owner === null).slice(0, 3);
+  targets.forEach(c => {
+    c.owner = p;
+    c.town = true;
+  });
+  const other = s.corners.findIndex(c => c.owner === p && !c.town);
+  assert.throws(() => applyAction(s, p, { action: 'upgrade', corner: other }, seeded()), /Town pieces/);
 });
+
 test('pieces left to place count down from the limits, and an upgrade gives the Outpost back', () => {
-  const s = actionState(), p = s.turn, left = () => (['path', 'outpost', 'town'] as const).map(kind => piecesLeft(s, p, kind));
+  const s = actionState(), p = s.turn;
+  const left = () => (['path', 'outpost', 'town'] as const).map(kind => piecesLeft(s, p, kind));
   assert.deepEqual(left(), [13, 3, 4], 'two Outposts and two Paths are down after setup');
   grant(s, p, { rock: 3, grain: 2 });
   applyAction(s, p, { action: 'upgrade', corner: s.corners.findIndex(c => c.owner === p) }, seeded());
   assert.deepEqual(left(), [13, 4, 3]);
   s.links.forEach(l => { l.owner = p; });
   assert.equal(piecesLeft(s, p, 'path'), 0, 'never below none');
-  assert.deepEqual((['path', 'outpost', 'town'] as const).map(kind => piecesLeft(s, (p + 1) % 3, kind)), [15, 3, 4], 'each player has their own');
+  assert.deepEqual(
+    (['path', 'outpost', 'town'] as const).map(kind => piecesLeft(s, (p + 1) % 3, kind)),
+    [15, 3, 4],
+    'each player has their own',
+  );
 });
+
 test('Progress deck is finite, private, purchased with correct resources, and new Action Cards wait', () => {
-  const s = actionState(), p = s.turn; grant(s, p, { rock: 1, grain: 1, fiber: 1 }); s.deck = ['cavalry'];
-  applyAction(s, p, { action: 'buyProgress' }, seeded()); assert.equal(s.deck.length, 0); assert.equal(handSize(s.players[p].hand), 0);
+  const s = actionState(), p = s.turn;
+  grant(s, p, { rock: 1, grain: 1, fiber: 1 });
+  s.deck = ['cavalry'];
+  applyAction(s, p, { action: 'buyProgress' }, seeded());
+  assert.equal(s.deck.length, 0);
+  assert.equal(handSize(s.players[p].hand), 0);
   assert.throws(() => applyAction(s, p, { action: 'playCard', card: 0 }, seeded()), /turn you took/);
   assert.throws(() => applyAction(s, p, { action: 'buyProgress' }, seeded()), /empty/);
-  const v = viewFor(s, (p + 1) % 3); assert.equal('deck' in v, false); assert.equal('progressCards' in v.players[p], false); assert.equal(v.players[p].progressCount, 1); assert.ok(!JSON.stringify(v).includes('secret')); conservation(s);
+  const v = viewFor(s, (p + 1) % 3);
+  assert.equal('deck' in v, false);
+  assert.equal('progressCards' in v.players[p], false);
+  assert.equal(v.players[p].progressCount, 1);
+  assert.ok(!JSON.stringify(v).includes('secret'));
+  conservation(s);
 });
+
 test('Cavalry can precede rolling, moves Raider without discards, awards Strongest Force and limits Action Cards', () => {
-  const s = cardState('cavalry'), p = s.turn; s.players[p].cavalry = 2; grant(s, p, { timber: 9 });
-  applyAction(s, p, { action: 'playCard', card: 0 }, seeded()); assert.equal(s.forceHolder, p); assert.ok(s.mustRaid); assert.ok(s.discards.every(n => n === 0));
+  const s = cardState('cavalry'), p = s.turn;
+  s.players[p].cavalry = 2;
+  grant(s, p, { timber: 9 });
+  applyAction(s, p, { action: 'playCard', card: 0 }, seeded());
+  assert.equal(s.forceHolder, p);
+  assert.ok(s.mustRaid);
+  assert.ok(s.discards.every(n => n === 0));
   assert.throws(() => applyAction(s, p, { action: 'roll' }, dice(1, 1)), /Raider/);
-  const t = s.tiles.findIndex((_, t) => t !== s.raider && !s.corners.some(c => c.owner !== null && c.owner !== p && c.tiles.includes(t)));
-  applyAction(s, p, { action: 'raider', tile: t }, seeded()); applyAction(s, p, { action: 'roll' }, dice(1, 1));
-  assert.throws(() => applyAction(s, p, { action: 'playCard', card: 0 }, seeded()), /only one/); conservation(s);
+  const t = s.tiles.findIndex((_, t) =>
+    t !== s.raider && !s.corners.some(c => c.owner !== null && c.owner !== p && c.tiles.includes(t)));
+  applyAction(s, p, { action: 'raider', tile: t }, seeded());
+  applyAction(s, p, { action: 'roll' }, dice(1, 1));
+  assert.throws(() => applyAction(s, p, { action: 'playCard', card: 0 }, seeded()), /only one/);
+  conservation(s);
 });
+
 test('Resource Seizure takes every opponent’s selected resource and Discovery takes two available cards', () => {
-  const s = cardState('seizure'), p = s.turn; s.players.forEach((_, i) => grant(s, i, { clay: i + 1 }));
-  applyAction(s, p, { action: 'playCard', card: 0, resource: 'clay' }, seeded()); assert.equal(s.players[p].hand.clay, 6); conservation(s);
+  const s = cardState('seizure'), p = s.turn;
+  s.players.forEach((_, i) => grant(s, i, { clay: i + 1 }));
+  applyAction(s, p, { action: 'playCard', card: 0, resource: 'clay' }, seeded());
+  assert.equal(s.players[p].hand.clay, 6);
+  conservation(s);
+
   const d = cardState('discovery'), q = d.turn, before = d.players[q].hand.rock;
   assert.throws(() => applyAction(d, q, { action: 'playCard', card: 0, resources: { rock: 3 } }, seeded()), /two/);
-  applyAction(d, q, { action: 'playCard', card: 0, resources: { rock: 2 } }, seeded()); assert.equal(d.players[q].hand.rock, before + 2); conservation(d);
+  applyAction(d, q, { action: 'playCard', card: 0, resources: { rock: 2 } }, seeded());
+  assert.equal(d.players[q].hand.rock, before + 2);
+  conservation(d);
 });
+
 test('Free Paths resolves before roll and stops at remaining piece count', () => {
-  const s = cardState('freePaths'), p = s.turn, before = { ...s.players[p].hand };
-  applyAction(s, p, { action: 'playCard', card: 0 }, seeded()); assert.equal(s.freePaths, 2);
+  const s = cardState('freePaths'), p = s.turn;
+  const before = { ...s.players[p].hand };
+  applyAction(s, p, { action: 'playCard', card: 0 }, seeded());
+  assert.equal(s.freePaths, 2);
   assert.throws(() => applyAction(s, p, { action: 'roll' }, dice(1, 1)), /free Paths/);
-  for (let i = 0; i < 2; i++) applyAction(s, p, { action: 'link', link: s.links.findIndex((_, i) => canBuildLink(s, i, p)) }, seeded());
-  assert.deepEqual(s.players[p].hand, before); assert.equal(s.freePaths, 0); conservation(s);
-  const t = cardState('freePaths'), q = t.turn; t.links.forEach(l => { l.owner = null; }); t.corners.forEach(c => { c.owner = null; });
-  const run = path(t, 15); run.slice(0, 14).forEach(i => { t.links[i].owner = q; });
-  applyAction(t, q, { action: 'playCard', card: 0 }, seeded()); applyAction(t, q, { action: 'link', link: run[14] }, seeded()); assert.equal(t.freePaths, 0);
+  for (let i = 0; i < 2; i++) {
+    applyAction(s, p, { action: 'link', link: s.links.findIndex((_, i) => canBuildLink(s, i, p)) }, seeded());
+  }
+  assert.deepEqual(s.players[p].hand, before);
+  assert.equal(s.freePaths, 0);
+  conservation(s);
+
+  const t = cardState('freePaths'), q = t.turn;
+  t.links.forEach(l => { l.owner = null; });
+  t.corners.forEach(c => { c.owner = null; });
+  const run = path(t, 15);
+  run.slice(0, 14).forEach(i => { t.links[i].owner = q; });
+  applyAction(t, q, { action: 'playCard', card: 0 }, seeded());
+  applyAction(t, q, { action: 'link', link: run[14] }, seeded());
+  assert.equal(t.freePaths, 0);
 });
+
 test('Longest Pathway counts trails, blocks at opposing structures, and awards the five-edge bonus', () => {
-  const s = actionState(), p = s.turn; s.corners.forEach(c => { c.owner = null; }); s.links.forEach(l => { l.owner = null; }); const run = path(s, 6);
-  run.slice(0, 4).forEach(i => { s.links[i].owner = p; }); grant(s, p, { clay: 2, timber: 2 });
-  applyAction(s, p, { action: 'link', link: run[4] }, seeded()); assert.equal(longestPathway(s, p), 5); assert.equal(s.pathwayHolder, p);
-  const a = s.links[run[2]], b = s.links[run[3]], joint = [a.a, a.b].find(c => c === b.a || c === b.b)!;
-  s.corners[joint].owner = (p + 1) % 3; assert.equal(longestPathway(s, p), 3);
-  applyAction(s, p, { action: 'link', link: run[5] }, seeded()); assert.equal(s.pathwayHolder, null);
+  const s = actionState(), p = s.turn;
+  s.corners.forEach(c => { c.owner = null; });
+  s.links.forEach(l => { l.owner = null; });
+  const run = path(s, 6);
+  run.slice(0, 4).forEach(i => { s.links[i].owner = p; });
+  grant(s, p, { clay: 2, timber: 2 });
+  applyAction(s, p, { action: 'link', link: run[4] }, seeded());
+  assert.equal(longestPathway(s, p), 5);
+  assert.equal(s.pathwayHolder, p);
+  const a = s.links[run[2]], b = s.links[run[3]];
+  const joint = [a.a, a.b].find(c => c === b.a || c === b.b)!;
+  s.corners[joint].owner = (p + 1) % 3;
+  assert.equal(longestPathway(s, p), 3);
+  applyAction(s, p, { action: 'link', link: run[5] }, seeded());
+  assert.equal(s.pathwayHolder, null);
 });
+
 test('Achievements remain hidden below ten, newly bought ones win immediately, only on own turn', () => {
-  const s = actionState(), p = s.turn; s.corners.forEach(c => { c.owner = null; c.town = false; });
-  s.corners.slice(0, 4).forEach(c => { c.owner = p; c.town = true; }); s.corners[4].owner = p;
-  assert.equal(points(s, p), 9); s.deck = ['achievement']; grant(s, p, { rock: 1, grain: 1, fiber: 1 });
-  applyAction(s, p, { action: 'buyProgress' }, seeded()); assert.equal(s.winner, p); assert.equal(points(s, p), 10); assert.ok(s.players[p].progressCards[0].revealed);
-  const t = actionState(), q = t.turn, next = (q + 1) % 3; t.players[next].progressCards = Array.from({ length: 8 }, () => ({ kind: 'achievement' as const, bought: 0, revealed: false }));
+  const s = actionState(), p = s.turn;
+  s.corners.forEach(c => {
+    c.owner = null;
+    c.town = false;
+  });
+  s.corners.slice(0, 4).forEach(c => {
+    c.owner = p;
+    c.town = true;
+  });
+  s.corners[4].owner = p;
+  assert.equal(points(s, p), 9);
+  s.deck = ['achievement'];
+  grant(s, p, { rock: 1, grain: 1, fiber: 1 });
+  applyAction(s, p, { action: 'buyProgress' }, seeded());
+  assert.equal(s.winner, p);
+  assert.equal(points(s, p), 10);
+  assert.ok(s.players[p].progressCards[0].revealed);
+
+  const t = actionState(), q = t.turn, next = (q + 1) % 3;
+  t.players[next].progressCards = Array.from(
+    { length: 8 },
+    () => ({ kind: 'achievement' as const, bought: 0, revealed: false }),
+  );
   grant(t, q, { clay: 1 });
-  applyAction(t, q, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded()); assert.equal(t.winner, null);
-  applyAction(t, q, { action: 'end' }, seeded()); assert.equal(t.winner, next);
+  applyAction(t, q, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
+  assert.equal(t.winner, null);
+  applyAction(t, q, { action: 'end' }, seeded());
+  assert.equal(t.winner, next);
 });
 
 test('colors can be selected without duplicates, and lavender is offered in three-player games', () => {
-  const s = lobby(); applyAction(s, 0, { action: 'color', color: 2 }, seeded());
+  const s = lobby();
+  applyAction(s, 0, { action: 'color', color: 2 }, seeded());
   assert.deepEqual(s.players.map(p => p.color), [2, 1, 0]);
   applyAction(s, 0, { action: 'color', color: 3 }, seeded());
   assert.deepEqual(s.players.map(p => p.color), [3, 1, 0]);
@@ -388,7 +678,8 @@ test('any color can be chosen before the other players join, and newcomers take 
   const s = lobby(1);
   // Alone in the lobby, the first player can still take the last color.
   applyAction(s, 0, { action: 'color', color: 3 }, seeded());
-  addPlayer(s, 'Bo', 'bo'); addPlayer(s, 'Cy', 'cy');
+  addPlayer(s, 'Bo', 'bo');
+  addPlayer(s, 'Cy', 'cy');
   assert.deepEqual(s.players.map(p => p.color), [3, 0, 1]);
   // A second player can take a color nobody holds yet.
   applyAction(s, 1, { action: 'color', color: 2 }, seeded());
@@ -397,14 +688,16 @@ test('any color can be chosen before the other players join, and newcomers take 
 });
 
 test('a three-player game can start holding lavender and keeps its colors', () => {
-  const s = lobby(); applyAction(s, 2, { action: 'color', color: 3 }, seeded());
+  const s = lobby();
+  applyAction(s, 2, { action: 'color', color: 3 }, seeded());
   applyAction(s, 0, { action: 'start' }, seeded());
   assert.equal(s.phase, 'setup');
   assert.deepEqual(viewFor(s, 0).players.map(p => p.color), [0, 1, 3]);
 });
 
 test('a color goes to the first player who chooses it; unchosen seats give way', () => {
-  const s = lobby(); applyAction(s, 0, { action: 'color', color: 2 }, seeded());
+  const s = lobby();
+  applyAction(s, 0, { action: 'color', color: 2 }, seeded());
   applyAction(s, 1, { action: 'color', color: 0 }, seeded());
   assert.deepEqual(s.players.map(p => p.color), [2, 0, 1]);
   assert.throws(() => applyAction(s, 2, { action: 'color', color: 2 }, seeded()), /Player 0 already chose/);
@@ -414,42 +707,76 @@ test('a color goes to the first player who chooses it; unchosen seats give way',
   applyAction(s, 2, { action: 'color', color: 1 }, seeded());
   assert.deepEqual(s.players.map(p => p.color), [2, 0, 1]);
 });
+
 test('Longest Pathway retains a tied holder, becomes unheld after a break, and transfers to a unique leader', () => {
   // Three disjoint straight pathways isolate bonus ownership from board geometry.
   const s = actionState(), p = s.turn, other = (p + 1) % 3;
   s.corners = Array.from({ length: 21 }, (_, i) => ({ x: i, y: 0, tiles: [], owner: null, town: false }));
-  s.links = Array.from({ length: 18 }, (_, i) => { const start = Math.floor(i / 6) * 7 + i % 6; return { a: start, b: start + 1, owner: i < 5 ? p : i >= 6 && i < 11 ? other : null }; });
-  s.posts = []; s.pathwayHolder = p; grant(s, p, { clay: 1, timber: 1 });
+  s.links = Array.from({ length: 18 }, (_, i) => {
+    const start = Math.floor(i / 6) * 7 + i % 6;
+    return { a: start, b: start + 1, owner: i < 5 ? p : i >= 6 && i < 11 ? other : null };
+  });
+  s.posts = [];
+  s.pathwayHolder = p;
+  grant(s, p, { clay: 1, timber: 1 });
   // A build refreshes bonuses, preserving an existing tie.
-  s.corners[14].owner = p; applyAction(s, p, { action: 'link', link: 12 }, seeded()); assert.equal(s.pathwayHolder, p);
-  s.corners[3].owner = other; grant(s, p, { clay: 1, timber: 1 });
-  applyAction(s, p, { action: 'link', link: 13 }, seeded()); assert.equal(s.pathwayHolder, other);
+  s.corners[14].owner = p;
+  applyAction(s, p, { action: 'link', link: 12 }, seeded());
+  assert.equal(s.pathwayHolder, p);
+  s.corners[3].owner = other;
+  grant(s, p, { clay: 1, timber: 1 });
+  applyAction(s, p, { action: 'link', link: 13 }, seeded());
+  assert.equal(s.pathwayHolder, other);
   // The holder now breaks below five and no pathway qualifies.
-  s.corners[10].owner = p; grant(s, p, { clay: 1, timber: 1 });
-  applyAction(s, p, { action: 'link', link: 14 }, seeded()); assert.equal(s.pathwayHolder, null);
+  s.corners[10].owner = p;
+  grant(s, p, { clay: 1, timber: 1 });
+  applyAction(s, p, { action: 'link', link: 14 }, seeded());
+  assert.equal(s.pathwayHolder, null);
 });
+
 test('closed pathways count each Path once and branches cannot reuse an edge', () => {
-  const s = actionState(); s.corners.forEach(c => { c.owner = null; }); s.links.forEach(l => { l.owner = null; });
-  const tile = 18; const corners = new Set(s.corners.map((c, i) => c.tiles.includes(tile) ? i : -1));
+  const s = actionState();
+  s.corners.forEach(c => { c.owner = null; });
+  s.links.forEach(l => { l.owner = null; });
+  const tile = 18;
+  const corners = new Set(s.corners.map((c, i) => c.tiles.includes(tile) ? i : -1));
   s.links.filter(l => corners.has(l.a) && corners.has(l.b)).forEach(l => { l.owner = 0; });
   assert.equal(longestPathway(s, 0), 6);
-  const branch = s.links.find(l => l.owner === null && (corners.has(l.a) || corners.has(l.b)))!; branch.owner = 0;
+  const branch = s.links.find(l => l.owner === null && (corners.has(l.a) || corners.has(l.b)))!;
+  branch.owner = 0;
   assert.equal(longestPathway(s, 0), 7);
 });
+
 test('Strongest Force retains ties and transfers only to a larger played cavalry', () => {
   const s = cardState('cavalry'), p = s.turn, other = (p + 1) % 3;
-  s.players[p].cavalry = 2; s.players[other].cavalry = 3; s.forceHolder = other;
-  applyAction(s, p, { action: 'playCard', card: 0 }, seeded()); assert.equal(s.forceHolder, other);
-  s.mustRaid = false; s.actionPlayed = false; s.turnNumber++;
+  s.players[p].cavalry = 2;
+  s.players[other].cavalry = 3;
+  s.forceHolder = other;
+  applyAction(s, p, { action: 'playCard', card: 0 }, seeded());
+  assert.equal(s.forceHolder, other);
+  s.mustRaid = false;
+  s.actionPlayed = false;
+  s.turnNumber++;
   s.players[p].progressCards.push({ kind: 'cavalry', bought: 0, revealed: false });
-  applyAction(s, p, { action: 'playCard', card: 1 }, seeded()); assert.equal(s.forceHolder, p);
+  applyAction(s, p, { action: 'playCard', card: 1 }, seeded());
+  assert.equal(s.forceHolder, p);
 });
+
 test('malformed indices and unknown resources do not mutate a working game', () => {
   const s = actionState(), p = s.turn;
-  for (const bad of [{ action: 'raider', tile: 'length' }, { action: 'link', link: -1 }, { action: 'playCard', card: 1.5 }]) {
-    const before = JSON.stringify(s); assert.throws(() => applyAction(s, p, bad as any, seeded()), /valid/); assert.equal(JSON.stringify(s), before);
+  for (const bad of [
+    { action: 'raider', tile: 'length' },
+    { action: 'link', link: -1 },
+    { action: 'playCard', card: 1.5 },
+  ]) {
+    const before = JSON.stringify(s);
+    assert.throws(() => applyAction(s, p, bad as any, seeded()), /valid/);
+    assert.equal(JSON.stringify(s), before);
   }
-  assert.throws(() => applyAction(s, p, { action: 'offer', give: { gold: 1 } as any, want: { clay: 1 } }, seeded()), /Invalid/);
+  assert.throws(
+    () => applyAction(s, p, { action: 'offer', give: { gold: 1 } as any, want: { clay: 1 } }, seeded()),
+    /Invalid/,
+  );
 });
 
 test('every setup turn requires a free Outpost and adjacent Path before advancing, for three or four players', () => {
@@ -457,7 +784,10 @@ test('every setup turn requires a free Outpost and adjacent Path before advancin
     const s = started(count);
     for (let step = 0; step < count * 2; step++) {
       const player = setupPlayer(s);
-      assert.throws(() => applyAction(s, player, { action: 'link', link: s.links.findIndex(l => l.owner === null) }, seeded()), /new Outpost/);
+      assert.throws(
+        () => applyAction(s, player, { action: 'link', link: s.links.findIndex(l => l.owner === null) }, seeded()),
+        /new Outpost/,
+      );
       const corner = s.corners.findIndex((_, i) => cornerOpen(s, i));
       applyAction(s, player, { action: 'place', corner }, seeded());
       assert.equal(setupPlayer(s), player, 'placing the Outpost must not pass the turn');
@@ -489,7 +819,8 @@ test('server rejects all trade actions before production completes or while effe
   ];
   for (const change of blocked) {
     const s = actionState(), p = s.turn, other = (p + 1) % 3;
-    grant(s, p, { clay: 4 }); grant(s, other, { timber: 2 });
+    grant(s, p, { clay: 4 });
+    grant(s, other, { timber: 2 });
     s.offers = [{ id: 1, from: other, give: { timber: 1 }, want: { clay: 1 } }];
     Object.assign(s, change);
     for (const action of [
@@ -509,7 +840,9 @@ test('server rejects all trade actions before production completes or while effe
 
 test('either side can initiate player trades, but every acceptance involves the active player', () => {
   const s = actionState(), active = s.turn, a = (active + 1) % 3, b = (active + 2) % 3;
-  grant(s, active, { clay: 4 }); grant(s, a, { timber: 3 }); grant(s, b, { rock: 3 });
+  grant(s, active, { clay: 4 });
+  grant(s, a, { timber: 3 });
+  grant(s, b, { rock: 3 });
   applyAction(s, a, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, seeded());
   const first = s.offers[0].id;
   assert.throws(() => applyAction(s, b, { action: 'accept', offer: first }, seeded()), /whose turn/);
@@ -517,16 +850,20 @@ test('either side can initiate player trades, but every acceptance involves the 
   applyAction(s, active, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
   applyAction(s, b, { action: 'accept', offer: s.offers[0].id }, seeded());
   applyAction(s, active, { action: 'trade', offer: s.offers[0].id, player: b }, seeded());
-  assert.equal(s.players[active].hand.timber, 1); assert.equal(s.players[active].hand.rock, 1);
+  assert.equal(s.players[active].hand.timber, 1);
+  assert.equal(s.players[active].hand.rock, 1);
   applyAction(s, a, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, seeded());
-  applyAction(s, active, { action: 'end' }, seeded()); assert.equal(s.offers.length, 0);
+  applyAction(s, active, { action: 'end' }, seeded());
+  assert.equal(s.offers.length, 0);
   conservation(s);
 });
 
 test('an offer lists who rejected it and goes once everyone it is open to has', () => {
   for (const count of [3, 4]) {
-    const s = inPlay(count); s.rolled = [1, 1];
-    const active = s.turn, others = [...Array(count).keys()].filter(i => i !== active);
+    const s = inPlay(count);
+    s.rolled = [1, 1];
+    const active = s.turn;
+    const others = [...Array(count).keys()].filter(i => i !== active);
     grant(s, active, { clay: 1 });
     applyAction(s, active, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
     const { id } = s.offers[0];
@@ -541,14 +878,17 @@ test('an offer lists who rejected it and goes once everyone it is open to has', 
     });
     assert.deepEqual(s.offers, []);
     const line = `Your offer of 1 clay for 1 rock was rejected by ${others.map(i => s.players[i].name).join(', ')}.`;
-    for (let i = 0; i < count; i++) assert.equal(viewFor(s, i).log.includes(line), i === active, 'only its maker is told');
+    for (let i = 0; i < count; i++) {
+      assert.equal(viewFor(s, i).log.includes(line), i === active, 'only its maker is told');
+    }
     conservation(s);
   }
 });
 
 test('a rejection leaves the offer open to the others, and a new offer starts with none', () => {
   const s = actionState(), active = s.turn, a = (active + 1) % 3, b = (active + 2) % 3;
-  grant(s, active, { clay: 1 }); grant(s, b, { rock: 1 });
+  grant(s, active, { clay: 1 });
+  grant(s, b, { rock: 1 });
   applyAction(s, active, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
   applyAction(s, a, { action: 'reject', offer: s.offers[0].id }, seeded());
   applyAction(s, active, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded());
@@ -556,12 +896,15 @@ test('a rejection leaves the offer open to the others, and a new offer starts wi
   applyAction(s, a, { action: 'reject', offer: s.offers[0].id }, seeded());
   applyAction(s, b, { action: 'accept', offer: s.offers[0].id }, seeded());
   applyAction(s, active, { action: 'trade', offer: s.offers[0].id, player: b }, seeded());
-  assert.equal(s.players[active].hand.rock, 1); assert.deepEqual(s.offers, []); conservation(s);
+  assert.equal(s.players[active].hand.rock, 1);
+  assert.deepEqual(s.offers, []);
+  conservation(s);
 });
 
 test('an offer to the active player goes once they reject it, and nobody else can, or touches other offers', () => {
   const s = actionState(), active = s.turn, a = (active + 1) % 3, b = (active + 2) % 3;
-  grant(s, a, { timber: 1 }); grant(s, b, { rock: 1 });
+  grant(s, a, { timber: 1 });
+  grant(s, b, { rock: 1 });
   applyAction(s, a, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, seeded());
   applyAction(s, b, { action: 'offer', give: { rock: 1 }, want: { clay: 1 } }, seeded());
   const [first, second] = s.offers;
@@ -574,10 +917,13 @@ test('an offer to the active player goes once they reject it, and nobody else ca
 
 /** Player `s.turn` offers 1 clay for 1 rock at time 0 to three others, who each hold a rock. */
 function offered() {
-  const s = inPlay(4); s.rolled = [1, 1];
-  const active = s.turn, others = [1, 2, 3].map(i => (active + i) % 4);
+  const s = inPlay(4);
+  s.rolled = [1, 1];
+  const active = s.turn;
+  const others = [1, 2, 3].map(i => (active + i) % 4);
   s.players.forEach((_, i) => grant(s, i, {}));
-  grant(s, active, { clay: 1 }); for (const i of others) grant(s, i, { rock: 1 });
+  grant(s, active, { clay: 1 });
+  for (const i of others) grant(s, i, { rock: 1 });
   const act = (player: number, action: Action) => applyAction(s, player, action, seeded(), 0);
   act(active, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } });
   return { s, active, others, act, offer: s.offers[0].id };
@@ -595,11 +941,16 @@ test('accepting the active player’s offer moves nothing until they choose whom
   assert.throws(() => act(a, { action: 'accept', offer }), /already accepted/);
   assert.throws(() => act(a, { action: 'trade', offer, player: a }), /isn't your turn/);
   assert.throws(() => act(active, { action: 'trade', offer, player: c }), /has accepted/);
-  for (const player of ['length', null, 1.5]) assert.throws(() => act(active, { action: 'trade', offer, player } as any), /has accepted/);
+  for (const player of ['length', null, 1.5]) {
+    assert.throws(() => act(active, { action: 'trade', offer, player } as any), /has accepted/);
+  }
   assert.throws(() => act(active, { action: 'trade', offer: offer + 1, player: a }), /current offer/);
   act(active, { action: 'trade', offer, player: b });
-  assert.equal(s.players[b].hand.clay, 1); assert.equal(s.players[b].hand.rock, 0);
-  assert.equal(s.players[a].hand.rock, 1); assert.equal(s.players[active].hand.rock, 1); assert.equal(s.players[active].hand.clay, 0);
+  assert.equal(s.players[b].hand.clay, 1);
+  assert.equal(s.players[b].hand.rock, 0);
+  assert.equal(s.players[a].hand.rock, 1);
+  assert.equal(s.players[active].hand.rock, 1);
+  assert.equal(s.players[active].hand.clay, 0);
   assert.deepEqual(s.offers, []);
   assert.equal(s.log.at(-1), `${s.players[active].name} traded 1 clay to ${s.players[b].name} for 1 rock.`);
 });
@@ -608,9 +959,11 @@ test('an acceptance needs the cards, can be changed to a rejection, and is check
   const { s, active, others: [a, b, c], act, offer } = offered();
   grant(s, c, {});
   assert.throws(() => act(c, { action: 'accept', offer }), /don’t have/);
-  act(a, { action: 'accept', offer }); act(b, { action: 'accept', offer });
+  act(a, { action: 'accept', offer });
+  act(b, { action: 'accept', offer });
   act(a, { action: 'reject', offer });
-  assert.deepEqual(s.offers[0].accepted, [b]); assert.deepEqual(s.offers[0].rejected, [a]);
+  assert.deepEqual(s.offers[0].accepted, [b]);
+  assert.deepEqual(s.offers[0].rejected, [a]);
   assert.throws(() => act(active, { action: 'trade', offer, player: a }), /has accepted/);
   assert.throws(() => act(a, { action: 'accept', offer }), /already rejected/);
   grant(s, b, {});
@@ -628,33 +981,44 @@ test('the active player can reject everyone, and the log says so only if someone
     const { s, active, others: [a], act, offer } = offered();
     if (accepts) act(a, { action: 'accept', offer });
     act(active, { action: 'cancelOffer' });
-    assert.deepEqual(s.offers, []); assert.equal(s.players[a].hand.rock, 1);
+    assert.deepEqual(s.offers, []);
+    assert.equal(s.players[a].hand.rock, 1);
     assert.equal(/without trading/.test(s.log.at(-1)!), accepts);
   }
 });
 
 test('running out of time rejects for those who have not answered, and withdraws an offer nobody accepted', () => {
   const { s, active, others: [a, b, c], act, offer } = offered();
-  act(a, { action: 'accept', offer }); act(b, { action: 'reject', offer });
+  act(a, { action: 'accept', offer });
+  act(b, { action: 'reject', offer });
   assert.equal(expireOffers(s, OFFER_TTL_MS - 1), false);
   assert.equal(awaitsAnswer(s, s.offers[0], c), true);
   assert.equal(expireOffers(s, OFFER_TTL_MS), true);
-  assert.deepEqual(s.offers[0].rejected, [b, c]); assert.deepEqual(s.offers[0].accepted, [a]);
+  assert.deepEqual(s.offers[0].rejected, [b, c]);
+  assert.deepEqual(s.offers[0].accepted, [a]);
   assert.equal(nextOfferExpiry(s), null, 'the accepted offer waits for its maker');
   assert.equal(expireOffers(s, OFFER_TTL_MS * 9), false);
   assert.throws(() => act(c, { action: 'accept', offer }), /ran out of time/);
   act(active, { action: 'trade', offer, player: a });
-  assert.equal(s.players[a].hand.clay, 1); conservation(s);
+  assert.equal(s.players[a].hand.clay, 1);
+  conservation(s);
 
   const quiet = offered();
   expireOffers(quiet.s, OFFER_TTL_MS);
   assert.deepEqual(quiet.s.offers, []);
-  for (let i = 0; i < 4; i++) assert.equal(viewFor(quiet.s, i).log.at(-1) === 'Your offer of 1 clay for 1 rock ran out of time.', i === quiet.active);
+  for (let i = 0; i < 4; i++) {
+    assert.equal(
+      viewFor(quiet.s, i).log.at(-1) === 'Your offer of 1 clay for 1 rock ran out of time.',
+      i === quiet.active,
+    );
+  }
 });
 
 test('only the active player uses supply or Trading Posts, and trades may alternate with builds', () => {
   const s = actionState(), active = s.turn, other = (active + 1) % 3;
-  s.posts = []; grant(s, active, { clay: 6, timber: 1 }); grant(s, other, { rock: 4 });
+  s.posts = [];
+  grant(s, active, { clay: 6, timber: 1 });
+  grant(s, other, { rock: 4 });
   const ownCorner = s.corners.findIndex(c => c.owner === other);
   s.posts.push({ corners: [ownCorner, ownCorner], resource: 'rock' });
   assert.equal(supplyRate(s, other, 'rock'), 2);
@@ -664,7 +1028,8 @@ test('only the active player uses supply or Trading Posts, and trades may altern
   applyAction(s, active, { action: 'offer', give: { grain: 1 }, want: { rock: 1 } }, seeded());
   applyAction(s, other, { action: 'accept', offer: s.offers[0].id }, seeded());
   applyAction(s, active, { action: 'trade', offer: s.offers[0].id, player: other }, seeded());
-  assert.equal(s.players[active].hand.rock, 1); conservation(s);
+  assert.equal(s.players[active].hand.rock, 1);
+  conservation(s);
 });
 
 test('history trims to 100 entries and keeps private recipients aligned across trims', () => {
@@ -688,20 +1053,37 @@ test('the pathway lengths kept on the game match the board after every action', 
   const rng = seeded(7), s = inPlay(4);
   const act = (p: number, action: Action) => {
     applyAction(s, p, action, rng);
-    assert.deepEqual(viewFor(s, 0).players.map(v => v.pathway), s.players.map((_, i) => longestPathway(s, i)), action.action);
+    assert.deepEqual(
+      viewFor(s, 0).players.map(v => v.pathway),
+      s.players.map((_, i) => longestPathway(s, i)),
+      action.action,
+    );
     assert.ok(!('pathways' in viewFor(s, 0)));
   };
   let built = 0;
   for (let turn = 0; turn < 120 && s.phase === 'play'; turn++) {
     const p = s.turn;
     act(p, { action: 'roll' });
-    if (s.mustRaid) act(p, { action: 'raider', tile: (s.raider! + 1) % s.tiles.length, victim: raidVictims(s, (s.raider! + 1) % s.tiles.length, p)[0] });
-    for (const r of RESOURCES) { s.supply[r] = 19; for (const q of s.players) q.hand[r] = 0; }
+    if (s.mustRaid) act(p, {
+      action: 'raider',
+      tile: (s.raider! + 1) % s.tiles.length,
+      victim: raidVictims(s, (s.raider! + 1) % s.tiles.length, p)[0],
+    });
+    for (const r of RESOURCES) {
+      s.supply[r] = 19;
+      for (const q of s.players) q.hand[r] = 0;
+    }
     grant(s, p, { clay: 2, timber: 2, fiber: 1, grain: 1 });
     const link = s.links.findIndex((_, i) => canBuildLink(s, i, p));
-    if (link >= 0 && s.links.filter(l => l.owner === p).length < 15) { act(p, { action: 'link', link }); built++; }
+    if (link >= 0 && s.links.filter(l => l.owner === p).length < 15) {
+      act(p, { action: 'link', link });
+      built++;
+    }
     const corner = s.corners.findIndex((_, i) => canBuildOutpost(s, i, p));
-    if (corner >= 0 && s.corners.filter(c => c.owner === p && !c.town).length < 5) { act(p, { action: 'build', corner }); built++; }
+    if (corner >= 0 && s.corners.filter(c => c.owner === p && !c.town).length < 5) {
+      act(p, { action: 'build', corner });
+      built++;
+    }
     if (s.phase === 'play') act(p, { action: 'end' });
   }
   assert.ok(built > 40, `only ${built} structures were built`);
@@ -745,35 +1127,67 @@ test('two players in a game cannot have the same name', () => {
 
 /** A setup game where the next player has placed an Outpost, and its Path if asked. */
 function placing(s: GameState, withLink: boolean) {
-  const p = setupPlayer(s), corner = s.corners.findIndex((_, i) => cornerOpen(s, i));
+  const p = setupPlayer(s);
+  const corner = s.corners.findIndex((_, i) => cornerOpen(s, i));
   applyAction(s, p, { action: 'place', corner }, seeded());
   const link = s.links.findIndex(l => l.owner === null && (l.a === corner || l.b === corner));
   if (withLink) applyAction(s, p, { action: 'link', link }, seeded());
   return { p, corner, link };
 }
-/** What a game is worth comparing after a piece is picked up: everything but the log, the move count and the record of builds. */
-function withoutHistory(s: GameState) { const { log, logRecipients, moves, pathways, ...rest } = structuredClone(s); return rest; }
+
+/**
+ * What a game is worth comparing after a piece is picked up: everything but the log, the move count
+ * and the pathway lengths the rules keep.
+ */
+function withoutHistory(s: GameState) {
+  const { log, logRecipients, moves, pathways, ...rest } = structuredClone(s);
+  return rest;
+}
+
 /** A bare board in play with one Outpost for player 0 at the start of a straight run of edges. */
 function builder(hand: Partial<Hand>) {
-  const s = actionState(); s.turn = 0;
-  s.corners.forEach(c => { c.owner = null; c.town = false; }); s.links.forEach(l => { l.owner = null; });
-  const run = path(s, 4); s.corners[0].owner = 0;
+  const s = actionState();
+  s.turn = 0;
+  s.corners.forEach(c => {
+    c.owner = null;
+    c.town = false;
+  });
+  s.links.forEach(l => { l.owner = null; });
+  const run = path(s, 4);
+  s.corners[0].owner = 0;
   grant(s, 0, hand);
-  const at = (i: number) => { const a = s.links[run[i]], b = s.links[run[i + 1]]; return a.a === b.a || a.a === b.b ? a.a : a.b; };
+  const at = (i: number) => {
+    const a = s.links[run[i]], b = s.links[run[i + 1]];
+    return a.a === b.a || a.a === b.b ? a.a : a.b;
+  };
   return { s, run, at };
 }
 
 test('setup pieces can be picked up and placed elsewhere until their player ends the turn', () => {
   for (const round of [1, 2]) {
     const s = started();
-    while (s.setupStep < (round === 1 ? 0 : s.players.length)) { const { p } = placing(s, true); applyAction(s, p, { action: 'end' }, seeded()); }
+    while (s.setupStep < (round === 1 ? 0 : s.players.length)) {
+      const { p } = placing(s, true);
+      applyAction(s, p, { action: 'end' }, seeded());
+    }
     const clean = withoutHistory(s);
 
     // The Outpost alone.
     let { p, corner } = placing(s, false);
     const other = (p + 1) % s.players.length;
-    assert.throws(() => applyAction(structuredClone(s), other, { action: 'pickup', corner }, seeded()), /isn't your turn/);
-    assert.throws(() => applyAction(structuredClone(s), p, { action: 'pickup', corner: s.corners.findIndex((c, i) => i !== corner) }, seeded()), /only pick up/);
+    assert.throws(
+      () => applyAction(structuredClone(s), other, { action: 'pickup', corner }, seeded()),
+      /isn't your turn/,
+    );
+    assert.throws(
+      () => applyAction(
+        structuredClone(s),
+        p,
+        { action: 'pickup', corner: s.corners.findIndex((c, i) => i !== corner) },
+        seeded(),
+      ),
+      /only pick up/,
+    );
     applyAction(s, p, { action: 'pickup', corner }, seeded());
     assert.deepEqual(withoutHistory(s), clean, `round ${round}: resources and board go back`);
 
@@ -784,12 +1198,22 @@ test('setup pieces can be picked up and placed elsewhere until their player ends
 
     // The Path alone, moved to another edge; nothing else can be placed meanwhile.
     const first = placing(s, true);
-    const spare = s.links.findIndex((l, i) => i !== first.link && l.owner === null && (l.a === first.corner || l.b === first.corner));
+    const spare = s.links.findIndex((l, i) =>
+      i !== first.link && l.owner === null && (l.a === first.corner || l.b === first.corner));
     assert.throws(() => applyAction(structuredClone(s), p, { action: 'link', link: spare }, seeded()), /End your turn/);
-    assert.throws(() => applyAction(structuredClone(s), p, { action: 'place', corner: s.corners.findIndex((_, i) => cornerOpen(s, i)) }, seeded()), /End your turn/);
+    assert.throws(
+      () => applyAction(
+        structuredClone(s),
+        p,
+        { action: 'place', corner: s.corners.findIndex((_, i) => cornerOpen(s, i)) },
+        seeded(),
+      ),
+      /End your turn/,
+    );
     const hand = { ...s.players[p].hand };
     applyAction(s, p, { action: 'pickup', link: first.link }, seeded());
-    assert.equal(s.links[first.link].owner, null); assert.equal(s.corners[first.corner].owner, p);
+    assert.equal(s.links[first.link].owner, null);
+    assert.equal(s.corners[first.corner].owner, p);
     assert.throws(() => applyAction(structuredClone(s), p, { action: 'end' }, seeded()), /Outpost and its Path/);
     applyAction(s, p, { action: 'link', link: spare }, seeded());
     assert.deepEqual(s.players[p].hand, hand);
@@ -803,7 +1227,9 @@ test('the last setup turn waits for its player too, and a game saved mid-turn by
   const s = started();
   // Saved by a version without these fields, with the Outpost down.
   const { p, corner, link } = placing(s, false);
-  delete s.setupLink; delete s.builds; delete s.beforeBuilds;
+  delete s.setupLink;
+  delete s.builds;
+  delete s.beforeBuilds;
   applyAction(s, p, { action: 'link', link }, seeded());
   applyAction(s, p, { action: 'pickup', corner }, seeded());
   while (s.phase === 'setup') {
@@ -813,7 +1239,10 @@ test('the last setup turn waits for its player too, and a game saved mid-turn by
   }
   assert.equal(s.turnNumber, 1);
   // Nothing from setup can be picked up in play.
-  assert.throws(() => applyAction(s, s.turn, { action: 'pickup', corner: s.corners.findIndex(c => c.owner === s.turn) }, seeded()), /only pick up/);
+  assert.throws(
+    () => applyAction(s, s.turn, { action: 'pickup', corner: s.corners.findIndex(c => c.owner === s.turn) }, seeded()),
+    /only pick up/,
+  );
 });
 
 test('picking up a piece in play returns its cost, and is refused while another piece depends on it', () => {
@@ -825,29 +1254,51 @@ test('picking up a piece in play returns its cost, and is refused while another 
   conservation(s);
   for (const i of [0, 1]) {
     assert.equal(canPickUp(s, 0, 'link', run[i]), false);
-    assert.throws(() => applyAction(structuredClone(s), 0, { action: 'pickup', link: run[i] }, seeded()), /depends on this one/);
+    assert.throws(
+      () => applyAction(structuredClone(s), 0, { action: 'pickup', link: run[i] }, seeded()),
+      /depends on this one/,
+    );
   }
-  assert.throws(() => applyAction(structuredClone(s), 1, { action: 'pickup', corner: at(1) }, seeded()), /isn't your turn/);
+  assert.throws(
+    () => applyAction(structuredClone(s), 1, { action: 'pickup', corner: at(1) }, seeded()),
+    /isn't your turn/,
+  );
   // The Town comes off first, then the Outpost under it.
   applyAction(s, 0, { action: 'pickup', corner: at(1) }, seeded());
-  assert.equal(s.corners[at(1)].town, false); assert.equal(s.players[0].hand.rock, 3); assert.equal(s.players[0].hand.grain, 2);
+  assert.equal(s.corners[at(1)].town, false);
+  assert.equal(s.players[0].hand.rock, 3);
+  assert.equal(s.players[0].hand.grain, 2);
   applyAction(s, 0, { action: 'pickup', corner: at(1) }, seeded());
   assert.equal(s.corners[at(1)].owner, null);
-  assert.equal(canPickUp(s, 0, 'link', run[0]), false); assert.equal(canPickUp(s, 0, 'link', run[1]), true);
+  assert.equal(canPickUp(s, 0, 'link', run[0]), false);
+  assert.equal(canPickUp(s, 0, 'link', run[1]), true);
   applyAction(s, 0, { action: 'pickup', link: run[1] }, seeded());
   applyAction(s, 0, { action: 'pickup', link: run[0] }, seeded());
-  assert.deepEqual(withoutHistory(s), clean); conservation(s);
+  assert.deepEqual(withoutHistory(s), clean);
+  conservation(s);
 });
 
 test('a Town cannot be turned back once its Outpost piece has been used again', () => {
   const { s, run, at } = builder({ clay: 1, timber: 1, fiber: 1, grain: 3, rock: 3 });
-  s.links[run[0]].owner = 0; s.links[run[1]].owner = 0;
+  s.links[run[0]].owner = 0;
+  s.links[run[1]].owner = 0;
   let spare = 4;
-  s.corners.forEach((c, i) => { if (spare && i !== at(1) && i !== 0 && c.owner === null && !s.links.some(l => (l.a === i || l.b === i) && (l.a === at(1) || l.b === at(1)))) { c.owner = 0; spare--; } });
+  s.corners.forEach((c, i) => {
+    if (
+      spare && i !== at(1) && i !== 0 && c.owner === null &&
+      !s.links.some(l => (l.a === i || l.b === i) && (l.a === at(1) || l.b === at(1)))
+    ) {
+      c.owner = 0;
+      spare--;
+    }
+  });
   applyAction(s, 0, { action: 'upgrade', corner: 0 }, seeded());
   applyAction(s, 0, { action: 'build', corner: at(1) }, seeded());
   assert.equal(canPickUp(s, 0, 'corner', 0), false);
-  assert.throws(() => applyAction(structuredClone(s), 0, { action: 'pickup', corner: 0 }, seeded()), /depends on this one/);
+  assert.throws(
+    () => applyAction(structuredClone(s), 0, { action: 'pickup', corner: 0 }, seeded()),
+    /depends on this one/,
+  );
   assert.equal(canPickUp(s, 0, 'corner', at(1)), true);
 });
 
@@ -855,10 +1306,31 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
   const settle: [string, (s: GameState) => void][] = [
     ['supply trade', s => applyAction(s, 0, { action: 'supply', give: 'rock', get: 'fiber' }, seeded())],
     ['Progress Card', s => applyAction(s, 0, { action: 'buyProgress' }, seeded())],
-    ['Action Card', s => { s.players[0].progressCards.push({ kind: 'discovery', bought: 0, revealed: false }); applyAction(s, 0, { action: 'playCard', card: s.players[0].progressCards.length - 1, resources: { clay: 2 } }, seeded()); }],
-    ['accepted trade', s => { grant(s, 1, { timber: 1 }); applyAction(s, 1, { action: 'offer', give: { timber: 1 }, want: { rock: 1 } }, seeded()); applyAction(s, 0, { action: 'accept', offer: s.offers[0].id }, seeded()); }],
-    ['own offer traded', s => { grant(s, 1, { timber: 1 }); applyAction(s, 0, { action: 'offer', give: { rock: 1 }, want: { timber: 1 } }, seeded()); applyAction(s, 1, { action: 'accept', offer: s.offers[0].id }, seeded()); applyAction(s, 0, { action: 'trade', offer: s.offers[0].id, player: 1 }, seeded()); }],
-    ['end of turn', s => { applyAction(s, 0, { action: 'end' }, seeded()); s.turn = 0; s.rolled = [1, 1]; }],
+    ['Action Card', s => {
+      s.players[0].progressCards.push({ kind: 'discovery', bought: 0, revealed: false });
+      applyAction(
+        s,
+        0,
+        { action: 'playCard', card: s.players[0].progressCards.length - 1, resources: { clay: 2 } },
+        seeded(),
+      );
+    }],
+    ['accepted trade', s => {
+      grant(s, 1, { timber: 1 });
+      applyAction(s, 1, { action: 'offer', give: { timber: 1 }, want: { rock: 1 } }, seeded());
+      applyAction(s, 0, { action: 'accept', offer: s.offers[0].id }, seeded());
+    }],
+    ['own offer traded', s => {
+      grant(s, 1, { timber: 1 });
+      applyAction(s, 0, { action: 'offer', give: { rock: 1 }, want: { timber: 1 } }, seeded());
+      applyAction(s, 1, { action: 'accept', offer: s.offers[0].id }, seeded());
+      applyAction(s, 0, { action: 'trade', offer: s.offers[0].id, player: 1 }, seeded());
+    }],
+    ['end of turn', s => {
+      applyAction(s, 0, { action: 'end' }, seeded());
+      s.turn = 0;
+      s.rolled = [1, 1];
+    }],
   ];
   for (const [name, act] of settle) {
     const { s, run } = builder({ clay: 1, timber: 1, fiber: 1, grain: 1, rock: 4 });
@@ -867,6 +1339,7 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
     assert.equal(canPickUp(s, 0, 'link', run[0]), false, name);
     assert.throws(() => applyAction(s, 0, { action: 'pickup', link: run[0] }, seeded()), /only pick up/, name);
   }
+
   const { s, run } = builder({ clay: 1, timber: 1, rock: 1 });
   grant(s, 1, { timber: 1 });
   applyAction(s, 0, { action: 'link', link: run[0] }, seeded());
@@ -878,7 +1351,8 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
   applyAction(s, 0, { action: 'offer', give: { rock: 1 }, want: { timber: 1 } }, seeded());
   applyAction(s, 1, { action: 'accept', offer: s.offers[0].id }, seeded());
   applyAction(s, 0, { action: 'pickup', link: run[0] }, seeded());
-  assert.equal(s.players[0].hand.clay, 1); conservation(s);
+  assert.equal(s.players[0].hand.clay, 1);
+  conservation(s);
   // A refused action settles nothing.
   applyAction(s, 0, { action: 'link', link: run[0] }, seeded());
   assert.throws(() => applyAction(s, 0, { action: 'buyProgress' }, seeded()), /costs/);
@@ -887,29 +1361,42 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
 
 test('free Paths picked up are free again, and a paid one takes the place of one picked up', () => {
   const { s, run } = builder({ clay: 1, timber: 1 });
-  s.rolled = null; s.players[0].progressCards.push({ kind: 'freePaths', bought: 0, revealed: false });
+  s.rolled = null;
+  s.players[0].progressCards.push({ kind: 'freePaths', bought: 0, revealed: false });
   applyAction(s, 0, { action: 'playCard', card: s.players[0].progressCards.length - 1 }, seeded());
   applyAction(s, 0, { action: 'link', link: run[0] }, seeded());
   assert.equal(s.freePaths, 1);
   applyAction(s, 0, { action: 'pickup', link: run[0] }, seeded());
-  assert.equal(s.freePaths, 2); assert.equal(s.players[0].hand.clay, 1);
+  assert.equal(s.freePaths, 2);
+  assert.equal(s.players[0].hand.clay, 1);
   for (const i of [0, 1]) applyAction(s, 0, { action: 'link', link: run[i] }, seeded());
   assert.equal(s.freePaths, 0);
   // With both placed, another may be bought after the roll; before it, rolling settles the free ones.
-  const rolled = structuredClone(s); applyAction(rolled, 0, { action: 'roll' }, dice(1, 1));
+  const rolled = structuredClone(s);
+  applyAction(rolled, 0, { action: 'roll' }, dice(1, 1));
   assert.equal(canPickUp(rolled, 0, 'link', run[1]), false);
   s.rolled = [1, 1];
   applyAction(s, 0, { action: 'link', link: run[2] }, seeded());
   assert.equal(s.players[0].hand.clay, 0);
   // Picking up the last free one is refused while the paid one rests on it; picking up the paid one refunds it.
-  assert.throws(() => applyAction(structuredClone(s), 0, { action: 'pickup', link: run[1] }, seeded()), /depends on this one/);
+  assert.throws(
+    () => applyAction(structuredClone(s), 0, { action: 'pickup', link: run[1] }, seeded()),
+    /depends on this one/,
+  );
   applyAction(s, 0, { action: 'pickup', link: run[2] }, seeded());
-  assert.equal(s.players[0].hand.clay, 1); assert.equal(s.freePaths, 0);
+  assert.equal(s.players[0].hand.clay, 1);
+  assert.equal(s.freePaths, 0);
   // Built as a branch instead, the paid one takes over the free one's place.
-  const end = s.links[run[0]], side = s.links.findIndex((l, i) => !run.includes(i) && l.owner === null && (l.a === end.a || l.b === end.a || l.a === end.b || l.b === end.b) && canBuildLink(s, i, 0));
+  const end = s.links[run[0]];
+  const side = s.links.findIndex((l, i) =>
+    !run.includes(i) && l.owner === null &&
+    (l.a === end.a || l.b === end.a || l.a === end.b || l.b === end.b) &&
+    canBuildLink(s, i, 0));
   applyAction(s, 0, { action: 'link', link: side }, seeded());
   applyAction(s, 0, { action: 'pickup', link: run[1] }, seeded());
-  assert.equal(s.links[side].owner, 0); assert.equal(s.players[0].hand.clay, 1); assert.equal(s.freePaths, 0);
+  assert.equal(s.links[side].owner, 0);
+  assert.equal(s.players[0].hand.clay, 1);
+  assert.equal(s.freePaths, 0);
   conservation(s);
 });
 
