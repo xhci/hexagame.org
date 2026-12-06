@@ -22,7 +22,10 @@ function harness(maxLayouts: number, path = ':memory:') {
     if (message.type === 'update') {
       const held = views.get(connection)!;
       assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
-      views.set(connection, { seq: message.seq, view: message.changes ? applyPatch(held.view, message.changes) : held.view });
+      views.set(connection, {
+        seq: message.seq,
+        view: message.changes ? applyPatch(held.view, message.changes) : held.view,
+      });
     }
   });
   let now = 1000;
@@ -31,11 +34,11 @@ function harness(maxLayouts: number, path = ':memory:') {
     advance: (seconds: number) => (now += seconds),
     now: () => now,
     say: (connection: string, message: object) => service.handleMessage(connection, JSON.stringify(message), now),
-    last: (connection: string, type: string) => (inbox.get(connection) ?? []).filter((m) => m.type === type).at(-1),
+    last: (connection: string, type: string) => (inbox.get(connection) ?? []).filter(m => m.type === type).at(-1),
     view: (connection: string): GameView => views.get(connection)!.view,
     /** Creates a three-player game and starts it. Returns its ID and each seat's connection. */
     start(name: string): { gameId: string; conns: string[] } {
-      const conns = [0, 1, 2].map((seat) => `${name}${seat}`);
+      const conns = [0, 1, 2].map(seat => `${name}${seat}`);
       net.say(conns[0], { action: 'create', name: 'Ada' });
       const { gameId } = net.last(conns[0], 'joined');
       net.say(conns[1], { action: 'join', gameId, name: 'Bo' });
@@ -50,8 +53,11 @@ function harness(maxLayouts: number, path = ':memory:') {
 
 /** The next legal setup placement for whoever's turn it is, from a client's view. */
 function nextPlacement(view: GameView): { seat: number; action: Action } {
-  const corner = view.corners.findIndex((c, i) => c.owner === null && view.links.every((l) =>
-    (l.a !== i && l.b !== i) || view.corners[l.a === i ? l.b : l.a].owner === null));
+  const corner = view.corners.findIndex(
+    (c, i) =>
+      c.owner === null &&
+      view.links.every(l => (l.a !== i && l.b !== i) || view.corners[l.a === i ? l.b : l.a].owner === null),
+  );
   return { seat: view.active!, action: { action: 'place', corner } as Action };
 }
 
@@ -61,7 +67,7 @@ function setupStep(net: ReturnType<typeof harness>, conns: string[]): void {
   const { seat, action } = nextPlacement(view);
   const corner = (action as { corner: number }).corner;
   net.say(conns[seat], action);
-  net.say(conns[seat], { action: 'link', link: view.links.findIndex((l) => l.a === corner || l.b === corner) });
+  net.say(conns[seat], { action: 'link', link: view.links.findIndex(l => l.a === corner || l.b === corner) });
   net.say(conns[seat], { action: 'end' });
 }
 
@@ -117,7 +123,9 @@ test('a finished game leaves the cache at once and reloads on sync', () => {
   // Give the player whose turn it is ten hidden points; revealing them wins.
   const game = net.store.getGame(gameId, net.now())!;
   const winner = game.turn;
-  for (let i = 0; i < 10; i++) game.players[winner].progressCards.push({ kind: 'achievement', bought: 0, revealed: false });
+  for (let i = 0; i < 10; i++) {
+    game.players[winner].progressCards.push({ kind: 'achievement', bought: 0, revealed: false });
+  }
   net.store.saveGame(game, net.now() + IDLE_TTL_SECONDS);
   const reference: GameState = structuredClone(net.store.getGame(gameId, net.now())!);
   applyAction(reference, winner, { action: 'reveal' } as Action, Math.random);
@@ -179,7 +187,11 @@ test('eviction never causes the layout column to be written again', () => {
       CREATE TRIGGER count_layout_writes AFTER UPDATE OF layout ON games
       BEGIN INSERT INTO layout_writes VALUES (NEW.id); END;
     `);
-    const writes = () => watcher.prepare('SELECT id FROM layout_writes ORDER BY rowid').all().map((row) => row.id);
+    const writes = () =>
+      watcher
+        .prepare('SELECT id FROM layout_writes ORDER BY rowid')
+        .all()
+        .map(row => row.id);
 
     const a = net.start('a');
     const b = net.start('b');

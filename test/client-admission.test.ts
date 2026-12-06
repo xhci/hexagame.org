@@ -4,7 +4,17 @@ import { createContext, runInContext } from 'node:vm';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { TRY_AGAIN_LATER, GAME_IDLE, JOIN_TIMEOUT, type LineStatus } from '../shared/admission.ts';
-import { GAME_GONE, MAX_PLAYERS, REJOIN_GONE, RESOURCES, addPlayer, applyAction, cornerOpen, newGame, viewFor } from '../shared/game.ts';
+import {
+  GAME_GONE,
+  MAX_PLAYERS,
+  REJOIN_GONE,
+  RESOURCES,
+  addPlayer,
+  applyAction,
+  cornerOpen,
+  newGame,
+  viewFor,
+} from '../shared/game.ts';
 import { seededDice } from '../backend/dice.ts';
 import { diff } from '../shared/patch.ts';
 
@@ -16,13 +26,15 @@ const bundled = await build({
   write: false,
   format: 'iife',
 });
+
 const flush = () => new Promise<void>(resolve => setImmediate(resolve));
+
 /**
  * The request that takes a ticket. A join and a return name their game in the
- * address; a create has none yet.
- * Every page here is at `#g=game`.
+ * address; a create has none yet. Every page here is at `#g=game`.
  */
-const ticketFor = (kind: 'create' | 'join' | 'return') => (kind === 'create' ? '/queue?kind=create' : `/queue?kind=${kind}&game=game`);
+const ticketFor = (kind: 'create' | 'join' | 'return') =>
+  kind === 'create' ? '/queue?kind=create' : `/queue?kind=${kind}&game=game`;
 
 function browser(
   kind: 'create' | 'join' | 'return' | 'rejoin' = 'create',
@@ -45,8 +57,16 @@ function browser(
   /** The document's own listeners: whether the tab is in view. */
   const documentListeners = new Map<string, (event: any) => void>();
   /** The window's width, as the page's one media query sees it. */
-  const narrow = { matches: false, changed: () => {}, addEventListener(_: string, listener: () => void) { narrow.changed = listener; } };
-  const storage = new Map<string, string>(saved.browser ?? (kind === 'return' ? [['hexagame:token:game', 'secret']] : []));
+  const narrow = {
+    matches: false,
+    changed: () => {},
+    addEventListener(_: string, listener: () => void) {
+      narrow.changed = listener;
+    },
+  };
+  const storage = new Map<string, string>(
+    saved.browser ?? (kind === 'return' ? [['hexagame:token:game', 'secret']] : []),
+  );
   const tabStorage = new Map<string, string>(saved.tab ?? []);
   const requests: string[] = [];
   const bodies: (string | undefined)[] = [];
@@ -54,7 +74,12 @@ function browser(
   /** Addresses the page opened in new tabs. */
   const opened: string[] = [];
   const timers = new Map<number, { at: number; run: () => void }>();
-  let time = 0, nextTimer = 0, skipped = 0, reloads = 0;
+  /** The page's clock stands still at the time it was loaded, until a test moves it on. */
+  const loaded = Date.now();
+  let time = 0,
+    nextTimer = 0,
+    skipped = 0,
+    reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
   const app = {
@@ -72,28 +97,53 @@ function browser(
     onopen!: () => void;
     onclose!: (event: { code: number }) => void;
     onmessage!: (event: { data: string }) => void;
-    constructor(url: string) { this.url = url; sockets.push(this); }
-    send(data: string) { this.sent.push(JSON.parse(data)); }
-    open() { this.readyState = 1; this.onopen(); }
-    close(code = 1000) { this.readyState = 3; this.onclose({ code }); }
-    receive(message: object) { this.onmessage({ data: JSON.stringify(message) }); }
+    constructor(url: string) {
+      this.url = url;
+      sockets.push(this);
+    }
+    send(data: string) {
+      this.sent.push(JSON.parse(data));
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen();
+    }
+    close(code = 1000) {
+      this.readyState = 3;
+      this.onclose({ code });
+    }
+    receive(message: object) {
+      this.onmessage({ data: JSON.stringify(message) });
+    }
   }
   const setTimeout = (run: () => void, ms: number) => {
     timers.set(++nextTimer, { at: time + ms, run });
     return nextTimer;
   };
   const document = {
-    getElementById: () => app, activeElement: null, visibilityState: visible ? 'visible' : 'hidden',
+    getElementById: () => app,
+    activeElement: null,
+    visibilityState: visible ? 'visible' : 'hidden',
     addEventListener: (name: string, listener: (event: any) => void) => documentListeners.set(name, listener),
-    querySelector: (selector: string) => (release.page && selector === 'meta[name="hexagame-release"]' ? { content: release.page } : null),
+    querySelector: (selector: string) =>
+      release.page && selector === 'meta[name="hexagame-release"]' ? { content: release.page } : null,
   };
   const context = createContext({
     URLSearchParams,
     performance,
-    Date: { now: () => Date.now() + skipped },
+    Date: { now: () => loaded + skipped },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
     document,
-    location: { protocol: 'http:', host: 'localhost', hash, pathname: '/', origin: 'http://localhost', reload: () => { reloads++; } },
+    location: {
+      protocol: 'http:',
+      host: 'localhost',
+      hash,
+      pathname: '/',
+      origin: 'http://localhost',
+      reload: () => {
+        reloads++;
+      },
+    },
     history: { replaceState: (_: unknown, __: string, url: string) => urls.push(url) },
     localStorage: {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -108,7 +158,11 @@ function browser(
       },
       removeItem: (key: string) => tabStorage.delete(key),
     },
-    FormData: class { get() { return 'Ada'; } },
+    FormData: class {
+      get() {
+        return 'Ada';
+      }
+    },
     matchMedia: () => narrow,
     WebSocket: Socket,
     setTimeout,
@@ -116,7 +170,10 @@ function browser(
     window: {
       setTimeout,
       addEventListener: (name: string, listener: (event: any) => void) => listeners.set(name, listener),
-      open: (url: string) => { opened.push(url); return null; },
+      open: (url: string) => {
+        opened.push(url);
+        return null;
+      },
     },
     fetch: async (url: string, init?: RequestInit) => {
       requests.push(url);
@@ -125,8 +182,14 @@ function browser(
       const status = asksStatus ? 200 : queueHttpStatus;
       if (status === 0) throw new TypeError('Load failed'); // Safari's wording for an unreachable server
       // As the server does: only the answer to taking a ticket says the release.
-      const taken = init?.method === 'POST' && release.server ? { ...queueStatus, release: release.server } : queueStatus;
-      return { ok: status === 200, status, json: async () => asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: 'Queue request refused.' } };
+      const taken =
+        init?.method === 'POST' && release.server ? { ...queueStatus, release: release.server } : queueStatus;
+      return {
+        ok: status === 200,
+        status,
+        json: async () =>
+          asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: 'Queue request refused.' },
+      };
     },
   });
   runInContext(bundled.outputFiles[0].text, context);
@@ -139,27 +202,54 @@ function browser(
     next[1].run();
   }
   return {
-    app, sockets, requests, bodies, storage, tabStorage, urls, opened,
+    app,
+    sockets,
+    requests,
+    bodies,
+    storage,
+    tabStorage,
+    urls,
+    opened,
     /** How many times the page has reloaded itself. */
-    get reloads() { return reloads; },
-    waitInLine() { queueStatus = { ticket: 'ticket', position: 1, checkAgainMs: 15_000 }; },
+    get reloads() {
+      return reloads;
+    },
+    waitInLine() {
+      queueStatus = { ticket: 'ticket', position: 1, checkAgainMs: 15_000 };
+    },
     /** Answers queue requests with this HTTP status, or fails them as unreachable with 0. */
-    failQueue(status: number) { queueHttpStatus = status; },
+    failQueue(status: number) {
+      queueHttpStatus = status;
+    },
     /** Clicks a spot on the board. */
     tap(kind: 'corner' | 'link' | 'tile', index: number) {
-      listeners.get('click')!({ target: { closest: (selector: string) => selector.includes('[data-corner]') ? { dataset: { [kind]: String(index) } } : null } });
+      listeners.get('click')!({
+        target: {
+          closest: (selector: string) =>
+            selector.includes('[data-corner]') ? { dataset: { [kind]: String(index) } } : null,
+        },
+      });
     },
-    leavePage() { listeners.get('pagehide')!({ persisted: false }); },
+    leavePage() {
+      listeners.get('pagehide')!({ persisted: false });
+    },
     /** The tab goes out of view, as when another tab is chosen, or comes back into it. */
     look(to: 'away' | 'back') {
       document.visibilityState = to === 'away' ? 'hidden' : 'visible';
       documentListeners.get('visibilitychange')!({});
     },
     /** Makes the window too narrow for a left column, or wide enough for one. */
-    resize(to: 'narrow' | 'wide') { narrow.matches = to === 'narrow'; narrow.changed(); },
+    resize(to: 'narrow' | 'wide') {
+      narrow.matches = to === 'narrow';
+      narrow.changed();
+    },
     nextTimerRuns,
+    /** The time by the page's clock. */
+    now: () => loaded + skipped,
     /** Moves the page's clock on, without running timers. */
-    later(ms: number) { skipped += ms; },
+    later(ms: number) {
+      skipped += ms;
+    },
     /** Runs the next timer and returns how long it waited. */
     async step(): Promise<number> {
       const started = time;
@@ -167,10 +257,22 @@ function browser(
       await flush();
       return time - started;
     },
-    async submit() { listeners.get('submit')!({ preventDefault() {}, target: { dataset: { form: kind } } }); await flush(); },
+    async submit() {
+      listeners.get('submit')!({ preventDefault() {}, target: { dataset: { form: kind } } });
+      await flush();
+    },
     /** Clicks a `data-act` button and returns it, to be clicked again. */
-    async click(act: string, button: { dataset: Record<string, string>; disabled: boolean; textContent: string } = { dataset: { act }, disabled: false, textContent: '' }) {
-      listeners.get('click')!({ target: { closest: (selector: string) => selector === 'button[data-act]' ? button : null } });
+    async click(
+      act: string,
+      button: { dataset: Record<string, string>; disabled: boolean; textContent: string } = {
+        dataset: { act },
+        disabled: false,
+        textContent: '',
+      },
+    ) {
+      listeners.get('click')!({
+        target: { closest: (selector: string) => (selector === 'button[data-act]' ? button : null) },
+      });
       await flush();
       return button;
     },
@@ -180,8 +282,12 @@ function browser(
       await flush();
     },
     async retry(): Promise<number> {
-      const started = time, count = sockets.length;
-      for (let i = 0; i < 20 && sockets.length === count; i++) { nextTimerRuns(); await flush(); }
+      const started = time,
+        count = sockets.length;
+      for (let i = 0; i < 20 && sockets.length === count; i++) {
+        nextTimerRuns();
+        await flush();
+      }
       assert.equal(sockets.length, count + 1, 'the retry opens a socket');
       return time - started;
     },
@@ -242,7 +348,10 @@ for (const kind of ['create', 'join'] as const) {
     assert.match(page.app.innerHTML, /Waiting for players/);
   });
 
-  for (const [status, text] of [[429, /too many connections from your network/], [503, /The server is full right now/]] as const) {
+  for (const [status, text] of [
+    [429, /too many connections from your network/],
+    [503, /The server is full right now/],
+  ] as const) {
     test(`${kind} waits out a capacity refusal (${status}) instead of failing, and can cancel`, async () => {
       const page = browser(kind);
       page.failQueue(status);
@@ -471,21 +580,40 @@ test('a rejoin link from another browser returns through the line, then keeps th
 });
 
 /** The browser holds Ada's seat in the game. */
-const adaSeat: [string, string][] = [['hexagame:token:game', 'secret'], ['hexagame:name:game', 'Ada']];
+const adaSeat: [string, string][] = [
+  ['hexagame:token:game', 'secret'],
+  ['hexagame:name:game', 'Ada'],
+];
 
 test('a rejoin link where the browser holds another seat takes the linked seat, kept to this tab', async () => {
   const page = browser('return', '#g=game&r=code', { browser: adaSeat });
   await flush();
-  assert.deepEqual(JSON.parse(page.bodies[0]!), { gameId: 'game', rejoin: 'code' }, 'the line isn’t told the browser’s token');
+  assert.deepEqual(
+    JSON.parse(page.bodies[0]!),
+    { gameId: 'game', rejoin: 'code' },
+    'the line isn’t told the browser’s token',
+  );
   page.sockets[0].open();
-  assert.deepEqual(page.sockets[0].sent[0], { action: 'join', gameId: 'game', rejoin: 'code', held: 'secret' }, 'the game is, to say whose seat it is');
+  assert.deepEqual(
+    page.sockets[0].sent[0],
+    { action: 'join', gameId: 'game', rejoin: 'code', held: 'secret' },
+    'the game is, to say whose seat it is',
+  );
   page.sockets[0].receive({ type: 'joined', gameId: 'game', token: 'bo' });
   // Settled by the token alone, before any view, since the address has lost the code.
   assert.equal(page.tabStorage.get('hexagame:token:game'), 'bo');
   assert.equal(page.tabStorage.get('hexagame:tab:game'), '1', 'a reload comes back to this tab’s seat');
   assert.equal(page.storage.get('hexagame:token:game'), 'secret', 'the other seat is left alone');
   assert.deepEqual(page.urls, ['#g=game'], 'the address stays a plain invite');
-  page.sockets[0].receive({ type: 'state', seq: 0, state: (() => { const s = newGame('game'); addPlayer(s, 'Bo', 'bo'); return viewFor(s, 0); })() });
+  page.sockets[0].receive({
+    type: 'state',
+    seq: 0,
+    state: (() => {
+      const s = newGame('game');
+      addPlayer(s, 'Bo', 'bo');
+      return viewFor(s, 0);
+    })(),
+  });
   assert.equal(page.tabStorage.get('hexagame:name:game'), 'Bo');
   assert.equal(page.storage.get('hexagame:name:game'), 'Ada');
 
@@ -529,7 +657,11 @@ test('a tab=new address whose code the browser didn’t issue, or already spent,
 test('an expired game takes every seat the browser and the tab held in it', async () => {
   const page = browser('return', '#g=game', {
     browser: [...adaSeat, ['hexagame:newtabs:game', 'i']],
-    tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'bo'], ['hexagame:name:game', 'Bo']],
+    tab: [
+      ['hexagame:tab:game', '1'],
+      ['hexagame:token:game', 'bo'],
+      ['hexagame:name:game', 'Bo'],
+    ],
   });
   await flush();
   page.sockets[0].open();
@@ -544,11 +676,18 @@ test('an expired game takes every seat the browser and the tab held in it', asyn
 test('a tab for another player joins with a name and keeps its seat to itself', async () => {
   const page = browser('join', '#g=game&tab=new&n=i', {
     browser: [...adaSeat, ['hexagame:name', 'Ada Lovelace'], ['hexagame:newtabs:game', 'other i']],
-    tab: [['hexagame:token:game', 'inherited'], ['hexagame:name', 'Ada Lovelace']],
+    tab: [
+      ['hexagame:token:game', 'inherited'],
+      ['hexagame:name', 'Ada Lovelace'],
+    ],
   });
   assert.equal(page.tabStorage.has('hexagame:token:game'), false, 'a seat copied from the opener is dropped');
   assert.equal(page.tabStorage.get('hexagame:tab:game'), '1');
-  assert.equal(page.storage.get('hexagame:newtabs:game'), 'other', 'the code is spent, so a reload or a copy is not a new tab');
+  assert.equal(
+    page.storage.get('hexagame:newtabs:game'),
+    'other',
+    'the code is spent, so a reload or a copy is not a new tab',
+  );
   assert.deepEqual(page.urls, ['#g=game'], 'a copied address is a plain invite');
   assert.equal(page.sockets.length, 0, 'the browser’s own seat is not taken back');
   assert.match(page.app.innerHTML, /Join game/);
@@ -569,7 +708,13 @@ test('a tab for another player joins with a name and keeps its seat to itself', 
 });
 
 test('a tab that holds its own seat returns to it, not to the browser’s', async () => {
-  const page = browser('return', '#g=game', { browser: adaSeat, tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'bo']] });
+  const page = browser('return', '#g=game', {
+    browser: adaSeat,
+    tab: [
+      ['hexagame:tab:game', '1'],
+      ['hexagame:token:game', 'bo'],
+    ],
+  });
   await flush();
   assert.deepEqual(JSON.parse(page.bodies[0]!), { gameId: 'game', token: 'bo' });
 });
@@ -616,7 +761,11 @@ test('a rejoin link refused for any reason but a spent link doesn’t offer the 
   await page.step();
   assert.deepEqual(JSON.parse(page.bodies.at(-1)!), { gameId: 'game', rejoin: 'code' });
   assert.match(page.app.innerHTML, /Queue request refused/);
-  assert.doesNotMatch(page.app.innerHTML, /returnHere/, 'the link may still work, and the browser’s seat may be someone else’s');
+  assert.doesNotMatch(
+    page.app.innerHTML,
+    /returnHere/,
+    'the link may still work, and the browser’s seat may be someone else’s',
+  );
   assert.equal(page.storage.get('hexagame:token:game'), 'secret');
 });
 
@@ -625,7 +774,11 @@ test('the lobby offers a tab for another player until the game is full', async (
   await page.submit();
   page.sockets[0].open();
   page.joined(page.sockets[0]);
-  assert.match(page.app.innerHTML, /<h3>Invite players<\/h3>.*More than one person on this device\?.*data-act="newTab">\+ Open a tab for another player<\/button>.*<h3>Players/s, 'a second way to invite, under the link');
+  assert.match(
+    page.app.innerHTML,
+    /<h3>Invite players<\/h3>.*More than one person on this device\?.*data-act="newTab">\+ Open a tab for another player<\/button>.*<h3>Players/s,
+    'a second way to invite, under the link',
+  );
   assert.doesNotMatch(page.app.innerHTML, /tab=new/, 'no address to copy that would seat another device in one tab');
   await page.click('newTab');
   assert.deepEqual(page.opened, ['http://localhost/#g=game&tab=new&n=i']);
@@ -636,7 +789,11 @@ test('the lobby offers a tab for another player until the game is full', async (
   page.sockets[0].receive({ type: 'state', seq: 1, state: viewFor(full, 0) });
   assert.match(page.app.innerHTML, /Waiting for players/);
   assert.doesNotMatch(page.app.innerHTML, /newTab/, 'a full game has no seat for another tab');
-  assert.match(page.app.innerHTML, /class="same-device full"/, 'its space is kept, so the start button stays where it was');
+  assert.match(
+    page.app.innerHTML,
+    /class="same-device full"/,
+    'its space is kept, so the start button stays where it was',
+  );
 });
 
 test('the lobby boxes the seats a game needs to start, and says how many bots would fill them', async () => {
@@ -649,10 +806,19 @@ test('the lobby boxes the seats a game needs to start, and says how many bots wo
   addPlayer(lobby, 'Ada', 'tokenAda');
   const rng = seededDice(1);
   let seq = 0;
-  const show = () => { socket.receive({ type: 'state', seq: ++seq, state: viewFor(lobby, 0) }); return page.app.innerHTML; };
-  /** The seats in the box, the seats after it, the line over the add-bot button, and the start button's words. */
+  const show = () => {
+    socket.receive({ type: 'state', seq: ++seq, state: viewFor(lobby, 0) });
+    return page.app.innerHTML;
+  };
+  /**
+   * The seats in the box, the seats after it, the line over the add-bot button,
+   * and the start button's words.
+   */
   const parts = (html: string) => {
-    const [, label, needed, optional] = html.match(/<div class="needed[^"]*"[^>]*><p class="needed-label"[^>]*>(.*?)<\/p><ul class="players">(.*?)<\/ul><\/div><ul class="players optional">(.*?)<\/ul>/s) ?? assert.fail('no box of needed seats');
+    const [, label, needed, optional] =
+      html.match(
+        /<div class="needed[^"]*"[^>]*><p class="needed-label"[^>]*>(.*?)<\/p><ul class="players">(.*?)<\/ul><\/div><ul class="players optional">(.*?)<\/ul>/s,
+      ) ?? assert.fail('no box of needed seats');
     const count = (list: string) => list.match(/<li/g)?.length ?? 0;
     const open = (list: string) => list.match(/class="open-seat"/g)?.length ?? 0;
     return {
@@ -666,23 +832,39 @@ test('the lobby boxes the seats a game needs to start, and says how many bots wo
   };
 
   assert.deepEqual(parts(show()), {
-    ready: false, label: '3 needed to start', needed: [3, 2], optional: [1, 1, 1],
-    hint: 'Just you? Add 2 bots to start, or invite others.', start: 'Needs 2 more players to start',
+    ready: false,
+    label: '3 needed to start',
+    needed: [3, 2],
+    optional: [1, 1, 1],
+    hint: 'Just you? Add 2 bots to start, or invite others.',
+    start: 'Needs 2 more players to start',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: false, label: '3 needed to start', needed: [3, 1], optional: [1, 1, 1],
-    hint: 'Just you? Add a bot to start, or invite others.', start: 'Needs 1 more player to start',
+    ready: false,
+    label: '3 needed to start',
+    needed: [3, 1],
+    optional: [1, 1, 1],
+    hint: 'Just you? Add a bot to start, or invite others.',
+    start: 'Needs 1 more player to start',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: true, label: 'Ready to start', needed: [3, 0], optional: [1, 1, 1],
-    hint: 'One seat is still open, for a person or a bot.', start: 'Start game',
+    ready: true,
+    label: 'Ready to start',
+    needed: [3, 0],
+    optional: [1, 1, 1],
+    hint: 'One seat is still open, for a person or a bot.',
+    start: 'Start game',
   });
   applyAction(lobby, 0, { action: 'addBot' }, rng);
   assert.deepEqual(parts(show()), {
-    ready: true, label: 'Ready to start', needed: [3, 0], optional: [1, 0, 0],
-    hint: 'Every seat is taken. A person can take a bot’s.', start: 'Start game',
+    ready: true,
+    label: 'Ready to start',
+    needed: [3, 0],
+    optional: [1, 0, 0],
+    hint: 'Every seat is taken. A person can take a bot’s.',
+    start: 'Start game',
   });
 
   // Two people still need a third; with three, bots aren't needed, and the line says why.
@@ -703,18 +885,23 @@ function startedGame(id: string): ReturnType<typeof newGame> {
   return state;
 }
 
-/** Gives Ada an Outpost and two Paths on from it. Returns the open corner at their end, where she can build an Outpost. */
+/**
+ * Gives Ada an Outpost and two Paths on from it. Returns the open corner at
+ * their end, where she can build an Outpost.
+ */
 function roomForOutpost(game: ReturnType<typeof newGame>): number {
   const from = (corner: number) => game.links.filter(l => l.owner === null && (l.a === corner || l.b === corner));
   const other = (link: { a: number; b: number }, corner: number) => (link.a === corner ? link.b : link.a);
   for (let home = 0; home < game.corners.length; home++) {
     if (!cornerOpen(game, home)) continue;
-    for (const first of from(home)) for (const second of from(other(first, home)).filter(l => l !== first)) {
-      const end = other(second, other(first, home));
-      if (!cornerOpen(game, end)) continue;
-      game.corners[home].owner = 0;
-      first.owner = second.owner = 0;
-      return end;
+    for (const first of from(home)) {
+      for (const second of from(other(first, home)).filter(l => l !== first)) {
+        const end = other(second, other(first, home));
+        if (!cornerOpen(game, end)) continue;
+        game.corners[home].owner = 0;
+        first.owner = second.owner = 0;
+        return end;
+      }
     }
   }
   throw new Error('no room for an Outpost');
@@ -743,7 +930,10 @@ async function tablePage() {
   let parts = new Map<string, any>();
   Object.defineProperty(page.app, 'innerHTML', {
     get: () => html,
-    set: (next: string) => { html = next; parts = new Map(); },
+    set: (next: string) => {
+      html = next;
+      parts = new Map();
+    },
   });
   const part = (selector: string): any => {
     if (selector.startsWith('.sidebars ')) return inColumn(selector.slice('.sidebars '.length));
@@ -754,7 +944,9 @@ async function tablePage() {
       parts.set(selector, {
         scrollTop: 0,
         // Scrolling to a prompt or card moves the column it is in.
-        scrollIntoView: () => { part('.sidebars')!.scrollTop = 777; },
+        scrollIntoView: () => {
+          part('.sidebars')!.scrollTop = 777;
+        },
         focus() {},
         // A side column moves with .sidebars, which is the one that scrolls in a medium window.
         getBoundingClientRect: () => {
@@ -770,7 +962,7 @@ async function tablePage() {
     if (at < 0) return null;
     const column = part(at < html.indexOf('class="personal-sidebar"') ? '.public-sidebar' : '.personal-sidebar');
     return {
-      closest: (outer: string) => outer === 'aside' ? column : part(outer),
+      closest: (outer: string) => (outer === 'aside' ? column : part(outer)),
       getBoundingClientRect: () => {
         const top = column.getBoundingClientRect().top + 50 - column.scrollTop;
         return { top, bottom: top + 100 };
@@ -782,17 +974,25 @@ async function tablePage() {
   const socket = page.sockets[0];
   socket.open();
   page.joined(socket);
-  let seq = 0, last: ReturnType<typeof viewFor> | null = null;
+  let seq = 0,
+    last: ReturnType<typeof viewFor> | null = null;
   const seen = (state: ReturnType<typeof newGame>, you: number) => (last = structuredClone(viewFor(state, you)));
   return {
-    page, socket,
-    show: (state: ReturnType<typeof newGame>, you = 0) => socket.receive({ type: 'state', seq: ++seq, state: seen(state, you) }),
-    /** Sends what changed since the last view, as the server does after a move: `event` says who made it. */
+    page,
+    socket,
+    show: (state: ReturnType<typeof newGame>, you = 0) =>
+      socket.receive({ type: 'state', seq: ++seq, state: seen(state, you) }),
+    /**
+     * Sends what changed since the last view, as the server does after a move:
+     * `event` says who made it.
+     */
     update: (state: ReturnType<typeof newGame>, event: { player: number; action: string }, you = 0) => {
       const before = last;
       socket.receive({ type: 'update', seq: ++seq, event, changes: diff(before, seen(state, you)) ?? undefined });
     },
-    scroll: (selector: string, top: number) => { part(selector)!.scrollTop = top; },
+    scroll: (selector: string, top: number) => {
+      part(selector)!.scrollTop = top;
+    },
     top: (selector: string) => part(selector)!.scrollTop,
   };
 }
@@ -862,8 +1062,12 @@ test('a player is shown their next setup step, and the others are left where the
   const game = startedGame('game');
   const first = viewFor(game, 0).active!;
   const other = (first + 1) % 3;
-  const mine = await tablePage(), theirs = await tablePage();
-  const show = () => { mine.show(game, first); theirs.show(game, other); };
+  const mine = await tablePage();
+  const theirs = await tablePage();
+  const show = () => {
+    mine.show(game, first);
+    theirs.show(game, other);
+  };
   show();
   for (const table of [mine, theirs]) table.scroll('.public-sidebar', 300);
   show();
@@ -889,8 +1093,14 @@ test('a player is shown their next setup step, and the others are left where the
 test('the reference cards are in the shared column, or above the log where there is no left column', async () => {
   const table = await tablePage();
   table.show(startedGame('game'));
-  const order = () => ['class="personal-sidebar"', 'aria-label="Shared supply"', 'aria-label="Building costs"', 'aria-label="Points"', 'class="compact-details log-panel"']
-    .map(mark => {
+  const order = () =>
+    [
+      'class="personal-sidebar"',
+      'aria-label="Shared supply"',
+      'aria-label="Building costs"',
+      'aria-label="Points"',
+      'class="compact-details log-panel"',
+    ].map(mark => {
       const html = table.page.app.innerHTML;
       assert.equal(html.split(mark).length, 2, `${mark} is on the page once`);
       return html.indexOf(mark);
@@ -900,7 +1110,11 @@ test('the reference cards are in the shared column, or above the log where there
   assert.ok(sorted([...cards.slice(0, 3), personal]), 'in a wide window, the shared column has them');
   table.page.resize('narrow');
   assert.ok(sorted(order()), 'in a narrow one, they are the last things before the log');
-  assert.match(table.page.app.innerHTML, /<\/section><details class="compact-details log-panel"/, 'with nothing between Points and the log');
+  assert.match(
+    table.page.app.innerHTML,
+    /<\/section><details class="compact-details log-panel"/,
+    'with nothing between Points and the log',
+  );
   table.page.resize('wide');
   assert.deepEqual(order(), [personal, ...cards], 'and they go back');
 });
@@ -909,17 +1123,27 @@ test('a double-click that places a setup piece does not pick it up again', async
   const game = startedGame('game');
   const first = viewFor(game, 0).active!;
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent.map((m: { action: string }) => m.action).filter((a: string) => ['place', 'link', 'pickup'].includes(a));
+  const sent = () =>
+    table.page.sockets[0].sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['place', 'link', 'pickup'].includes(a));
   table.show(game, first);
   const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
   const link = game.links.findIndex(l => l.a === corner || l.b === corner);
-  for (const [kind, index, action] of [['corner', corner, { action: 'place', corner }], ['link', link, { action: 'link', link }]] as const) {
+  for (const [kind, index, action] of [
+    ['corner', corner, { action: 'place', corner }],
+    ['link', link, { action: 'link', link }],
+  ] as const) {
     const before = sent().length;
     table.page.tap(kind, index);
     applyAction(game, first, action, () => 0.5);
     table.show(game, first);
     table.page.tap(kind, index);
-    assert.deepEqual(sent().slice(before), [action.action], 'the second click, after the piece has appeared, does nothing');
+    assert.deepEqual(
+      sent().slice(before),
+      [action.action],
+      'the second click, after the piece has appeared, does nothing',
+    );
     table.page.later(600);
     table.page.tap(kind, index);
     assert.deepEqual(sent().slice(before), [action.action, 'pickup'], 'a later click picks it up');
@@ -935,7 +1159,10 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   // Built on an earlier turn.
   Object.assign(game, { builds: [], beforeBuilds: null });
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent.filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   const link = game.links.findIndex(l => l.owner === null && (l.a === outpost || l.b === outpost));
   table.page.tap('link', link);
@@ -953,7 +1180,11 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   table.show(game);
 
   table.page.tap('corner', outpost);
-  assert.deepEqual(sent().at(-1), { action: 'upgrade', corner: outpost }, 'an Outpost from an earlier turn becomes a Town at once');
+  assert.deepEqual(
+    sent().at(-1),
+    { action: 'upgrade', corner: outpost },
+    'an Outpost from an earlier turn becomes a Town at once',
+  );
   applyAction(game, 0, { action: 'upgrade', corner: outpost }, () => 0.5);
   table.show(game);
   table.page.later(600);
@@ -976,7 +1207,10 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   const outpost = buildOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent.filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', outpost);
   assert.match(html(), /class="selection-panel"/, 'an Outpost built this turn, with the cards for a Town');
@@ -993,13 +1227,19 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   // A Path from the Town, and one on from it, which needs the first.
   const near = game.links.findIndex(l => l.owner === null && (l.a === outpost || l.b === outpost));
   const middle = game.links[near].a === outpost ? game.links[near].b : game.links[near].a;
-  const far = game.links.findIndex(l => l.owner === null && l !== game.links[near] && (l.a === middle || l.b === middle));
+  const far = game.links.findIndex(
+    l => l.owner === null && l !== game.links[near] && (l.a === middle || l.b === middle),
+  );
   applyAction(game, 0, { action: 'link', link: near }, () => 0.5);
   applyAction(game, 0, { action: 'link', link: far }, () => 0.5);
   table.show(game);
   table.page.later(600);
   table.page.tap('link', near);
-  assert.match(html(), /Pick up the piece that depends on it first\./, 'the panel says why the first can’t be picked up');
+  assert.match(
+    html(),
+    /Pick up the piece that depends on it first\./,
+    'the panel says why the first can’t be picked up',
+  );
   assert.equal(sent().length, 1, 'and the click sends nothing');
   table.page.tap('link', far);
   assert.deepEqual(sent().at(-1), { action: 'pickup', link: far }, 'the one on from it can be');
@@ -1015,20 +1255,28 @@ test('in play, a double-click that picks a piece up does not put it back', async
   const link = game.links.findIndex(l => l.owner === null && (l.a === outpost || l.b === outpost));
   applyAction(game, 0, { action: 'link', link }, () => 0.5);
   const table = await tablePage();
-  const sent = () => table.page.sockets[0].sent.filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
 
   table.page.tap('link', link);
   applyAction(game, 0, { action: 'pickup', link }, () => 0.5);
   table.show(game);
   table.page.tap('link', link);
-  assert.deepEqual(sent(), [{ action: 'pickup', link }], 'the second click, after the Path is gone, does not build it again');
+  assert.deepEqual(
+    sent(),
+    [{ action: 'pickup', link }],
+    'the second click, after the Path is gone, does not build it again',
+  );
   table.page.later(600);
   table.page.tap('link', link);
   assert.deepEqual(sent().at(-1), { action: 'link', link }, 'a later click does');
   table.show(game);
 
-  // A click turns a Town built this turn back into an Outpost, which the second click must not upgrade again.
+  // A click turns a Town built this turn back into an Outpost, which the second
+  // click must not upgrade again.
   table.page.tap('corner', outpost);
   applyAction(game, 0, { action: 'upgrade', corner: outpost }, () => 0.5);
   table.show(game);
@@ -1037,7 +1285,14 @@ test('in play, a double-click that picks a piece up does not put it back', async
   applyAction(game, 0, { action: 'pickup', corner: outpost }, () => 0.5);
   table.show(game);
   table.page.tap('corner', outpost);
-  assert.deepEqual(sent().slice(-2), [{ action: 'upgrade', corner: outpost }, { action: 'pickup', corner: outpost }], 'the Town stays turned back');
+  assert.deepEqual(
+    sent().slice(-2),
+    [
+      { action: 'upgrade', corner: outpost },
+      { action: 'pickup', corner: outpost },
+    ],
+    'the Town stays turned back',
+  );
 });
 
 test('in play, a double-click that builds an Outpost does not open its panel, though a Town could go on it', async () => {
@@ -1047,7 +1302,10 @@ test('in play, a double-click that builds an Outpost does not open its panel, th
   const corner = roomForOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent.filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', corner);
   applyAction(game, 0, { action: 'build', corner }, () => 0.5);
@@ -1068,7 +1326,10 @@ test('in play, a second click waits for the answer to the first, not for whateve
   const corner = roomForOutpost(game);
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
-  const sent = () => table.page.sockets[0].sent.filter((m: { action: string }) => ['link', 'build', 'upgrade', 'pickup'].includes(m.action));
+  const sent = () =>
+    table.page.sockets[0].sent.filter((m: { action: string }) =>
+      ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
+    );
   table.show(game);
   table.page.tap('corner', corner);
   // Bo's offer reaches the server just before the Outpost does.
@@ -1090,22 +1351,34 @@ test('the turn panel says whose turn it is, then the step', async () => {
   const table = await tablePage();
   const game = startedGame('game');
   const lines = (change: Partial<typeof game>) => {
-    Object.assign(game, { phase: 'play', turn: 0, rolled: null, mustRaid: false, discards: [0, 0, 0], freePaths: 0 }, change);
+    Object.assign(
+      game,
+      { phase: 'play', turn: 0, rolled: null, mustRaid: false, discards: [0, 0, 0], freePaths: 0 },
+      change,
+    );
     table.show(game);
-    const [, title, step] = /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(table.page.app.innerHTML)!;
+    const [, title, step] = /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(
+      table.page.app.innerHTML,
+    )!;
     return [title.replace(/<[^>]+>/g, ''), step];
   };
   assert.deepEqual(lines({}), ['Your turn', 'Roll dice']);
   assert.deepEqual(lines({ rolled: [2, 3] }), ['Your turn', 'Action phase']);
   assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true }), ['Your turn', 'Move the Raider']);
   assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), ['Your turn', 'Discard 3 cards']);
-  assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true, discards: [0, 2, 0] }), ['Your turn', 'Waiting for discards']);
+  assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true, discards: [0, 2, 0] }), [
+    'Your turn',
+    'Waiting for discards',
+  ]);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 2 }), ['Your turn', 'Place 2 free Paths']);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 1 }), ['Your turn', 'Place 1 free Path']);
   assert.deepEqual(lines({ turn: 1 }), ['Bo’s turn', 'About to roll']);
   assert.deepEqual(lines({ turn: 1, rolled: [2, 3] }), ['Bo’s turn', 'Action phase']);
   assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true }), ['Bo’s turn', 'Moving the Raider']);
-  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), ['Bo’s turn', 'Discard 3 cards']);
+  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), [
+    'Bo’s turn',
+    'Discard 3 cards',
+  ]);
   assert.deepEqual(lines({ turn: 1, rolled: [2, 3], freePaths: 2 }), ['Bo’s turn', 'Placing free Paths']);
 });
 
@@ -1146,12 +1419,15 @@ test('the panel for a selected spot is scrolled to when it appears, at a click o
   Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 2] });
   for (const resource of RESOURCES) game.players[0].hand[resource] = 9;
   // Outposts built this turn, with the cards for a Town: a click on one opens its panel.
-  const corner = buildOutpost(game), another = buildOutpost(game);
+  const corner = buildOutpost(game);
+  const another = buildOutpost(game);
   table.show(game);
   table.page.tap('corner', corner);
   assert.match(table.page.app.innerHTML, /selection-panel/);
-  // A supply trade settles them and spends the cards: the spot stays chosen, but there is nothing to do with it.
-  const hand = { ...game.players[0].hand }, builds = game.builds;
+  // A supply trade settles them and spends the cards: the spot stays chosen, but
+  // there is nothing to do with it.
+  const hand = { ...game.players[0].hand };
+  const builds = game.builds;
   for (const resource of RESOURCES) game.players[0].hand[resource] = 0;
   game.builds = [];
   table.show(game);
@@ -1182,7 +1458,10 @@ test('only a spot a click acts on takes the click, and shows a hand', async () =
   const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
   game.corners[corner].owner = 0;
   const html = () => table.page.app.innerHTML;
-  const clickable = () => [...html().matchAll(/class="([^"]*\bclickable\b[^"]*)" data-(tile|corner|link)="(\d+)"/g)].map(([, , kind, index]) => `${kind} ${index}`);
+  const clickable = () =>
+    [...html().matchAll(/class="([^"]*\bclickable\b[^"]*)" data-(tile|corner|link)="(\d+)"/g)].map(
+      ([, , kind, index]) => `${kind} ${index}`,
+    );
   const tapped = (kind: 'corner' | 'link' | 'tile', index: number) => {
     table.page.tap(kind, index);
     return /class="[^"]*\bselected\b[^"]*" data-/.test(html());
@@ -1273,8 +1552,13 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
   }
   const [first, second] = game.offers.map(o => o.id);
   const show = (n: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, 0) });
-  const reject = (offer: number) => ({ dataset: { act: 'reject', offer: String(offer) }, disabled: false, textContent: '' });
-  const sent = () => socket.sent.filter((m: { action: string }) => m.action === 'reject').map((m: { offer: number }) => m.offer);
+  const reject = (offer: number) => ({
+    dataset: { act: 'reject', offer: String(offer) },
+    disabled: false,
+    textContent: '',
+  });
+  const sent = () =>
+    socket.sent.filter((m: { action: string }) => m.action === 'reject').map((m: { offer: number }) => m.offer);
   show(1);
   assert.match(page.app.innerHTML, /data-act="reject"/);
   await page.click('reject', reject(first));
@@ -1305,10 +1589,19 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   for (const name of ['Bo', 'Ada', 'Cy']) addPlayer(game, name, `token${name}`);
   applyAction(game, 0, { action: 'start' }, () => 0.5);
   Object.assign(game, { phase: 'play', turn: 0, rolled: [1, 1] });
-  game.players[0].hand.clay = 1; game.players[1].hand.timber = 1;
+  game.players[0].hand.clay = 1;
+  game.players[1].hand.timber = 1;
   const show = (n: number, seat: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, seat) });
-  const press = (act: string, data: Record<string, string> = {}) => page.click(act, { dataset: { act, offer: String(game.offers[0].id), ...data }, disabled: false, textContent: '' });
-  const sent = () => socket.sent.map((m: { action: string }) => m.action).filter((a: string) => ['accept', 'reject', 'trade', 'cancelOffer'].includes(a));
+  const press = (act: string, data: Record<string, string> = {}) =>
+    page.click(act, {
+      dataset: { act, offer: String(game.offers[0].id), ...data },
+      disabled: false,
+      textContent: '',
+    });
+  const sent = () =>
+    socket.sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['accept', 'reject', 'trade', 'cancelOffer'].includes(a));
   show(1, 1);
   applyAction(game, 0, { action: 'offer', give: { clay: 1 }, want: { timber: 1 } }, Math.random);
   show(2, 1);
@@ -1331,10 +1624,14 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   assert.match(page.app.innerHTML, /Waiting…/);
   assert.match(page.app.innerHTML, /Reject all/);
   await press('trade', { player: '1' });
-  assert.deepEqual(JSON.parse(JSON.stringify(socket.sent.at(-1))), { action: 'trade', offer: game.offers[0].id, player: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(socket.sent.at(-1))), {
+    action: 'trade',
+    offer: game.offers[0].id,
+    player: 1,
+  });
 });
 
-test('a spent rejoin link ends with the server\u2019s message, from the line or from the game', async () => {
+test('a spent rejoin link ends with the server’s message, from the line or from the game', async () => {
   const line = browser('rejoin');
   await flush();
   line.sockets[0].close(1006);
@@ -1364,7 +1661,12 @@ test('a page from another release reloads itself as it returns to its seat, and 
   assert.equal(old.tabStorage.get('hexagame:reloaded-for'), 'bbb222');
   assert.equal(old.tabStorage.has('hexagame:resume'), false, 'a saved seat needs nothing carried over');
 
-  const fresh = browser('return', '#g=game', { browser: [...old.storage], tab: [...old.tabStorage] }, { page: 'bbb222', server: 'bbb222' });
+  const fresh = browser(
+    'return',
+    '#g=game',
+    { browser: [...old.storage], tab: [...old.tabStorage] },
+    { page: 'bbb222', server: 'bbb222' },
+  );
   await flush();
   assert.equal(fresh.reloads, 0);
   assert.equal(fresh.sockets.length, 1);
@@ -1382,24 +1684,44 @@ for (const kind of ['create', 'join'] as const) {
     assert.equal(old.sockets.length, 0);
     assert.ok(old.requests.includes('/queue/ticket'), 'the ticket is given back');
 
-    const fresh = browser(kind, undefined, { browser: [...old.storage], tab: [...old.tabStorage] }, { page: 'bbb222', server: 'bbb222' });
+    const fresh = browser(
+      kind,
+      undefined,
+      { browser: [...old.storage], tab: [...old.tabStorage] },
+      { page: 'bbb222', server: 'bbb222' },
+    );
     await flush();
     assert.deepEqual(fresh.requests, [ticketFor(kind)], 'with no second click');
     assert.equal(fresh.tabStorage.has('hexagame:resume'), false, 'it is carried on with once');
     fresh.sockets[0].open();
-    assert.deepEqual(fresh.sockets[0].sent, [kind === 'create' ? { action: 'create', name: 'Ada' } : { action: 'join', gameId: 'game', name: 'Ada' }]);
+    assert.deepEqual(fresh.sockets[0].sent, [
+      kind === 'create' ? { action: 'create', name: 'Ada' } : { action: 'join', gameId: 'game', name: 'Ada' },
+    ]);
     fresh.joined(fresh.sockets[0]);
     assert.match(fresh.app.innerHTML, /Waiting for players/);
 
     // Loaded once more in a tab with no seat, the page has nothing left to carry on with.
-    const again = browser(kind, undefined, { browser: [], tab: [...fresh.tabStorage] }, { page: 'bbb222', server: 'bbb222' });
+    const again = browser(
+      kind,
+      undefined,
+      { browser: [], tab: [...fresh.tabStorage] },
+      { page: 'bbb222', server: 'bbb222' },
+    );
     await flush();
-    assert.deepEqual(again.requests.filter(url => url.startsWith('/queue')), []);
+    assert.deepEqual(
+      again.requests.filter(url => url.startsWith('/queue')),
+      [],
+    );
   });
 }
 
 test('a page that reloaded for a release and is still not on it does not reload again, and says so', async () => {
-  const page = browser('return', '#g=game', { browser: [['hexagame:token:game', 'secret']], tab: [['hexagame:reloaded-for', 'bbb222']] }, { page: 'aaa111', server: 'bbb222' });
+  const page = browser(
+    'return',
+    '#g=game',
+    { browser: [['hexagame:token:game', 'secret']], tab: [['hexagame:reloaded-for', 'bbb222']] },
+    { page: 'aaa111', server: 'bbb222' },
+  );
   await flush();
   assert.equal(page.reloads, 0);
   assert.equal(page.sockets.length, 1, 'it carries on as it is');
@@ -1409,7 +1731,12 @@ test('a page that reloaded for a release and is still not on it does not reload 
 });
 
 test('a later release than the one a page reloaded for reloads it again', async () => {
-  const page = browser('return', '#g=game', { browser: [['hexagame:token:game', 'secret']], tab: [['hexagame:reloaded-for', 'bbb222']] }, { page: 'bbb222', server: 'ccc333' });
+  const page = browser(
+    'return',
+    '#g=game',
+    { browser: [['hexagame:token:game', 'secret']], tab: [['hexagame:reloaded-for', 'bbb222']] },
+    { page: 'bbb222', server: 'ccc333' },
+  );
   await flush();
   assert.equal(page.reloads, 1);
   assert.equal(page.tabStorage.get('hexagame:reloaded-for'), 'ccc333');
@@ -1425,7 +1752,7 @@ test('a page that cannot remember reloading does not reload, since nothing would
   assert.match(page.app.innerHTML, /This page is out of date/);
 });
 
-test('a server that names the page\'s own release, or none, leaves the page alone', async () => {
+test("a server that names the page's own release, or none, leaves the page alone", async () => {
   for (const release of [{ page: 'aaa111', server: 'aaa111' }, { page: 'aaa111' }, { server: 'bbb222' }]) {
     const page = browser('return', '#g=game', {}, release);
     await flush();
@@ -1438,19 +1765,25 @@ test('a server that names the page\'s own release, or none, leaves the page alon
 });
 
 test('a create or join left over from a reload is dropped when it is old, or for another game', async () => {
-  const stash = (intent: object, at = Date.now()): [string, string][] => [['hexagame:resume', JSON.stringify({ at, intent })]];
-  const create = { kind: 'create', message: { action: 'create', name: 'Ada' } };
-  const cases: [Parameters<typeof browser>[0], string | undefined, [string, string][]][] = [
-    ['create', undefined, stash(create, Date.now() - 5 * 60_000)],
-    ['join', undefined, stash({ kind: 'join', message: { action: 'join', gameId: 'another', name: 'Ada' } })],
-    ['join', undefined, stash(create)],
-    ['create', undefined, stash({ kind: 'return', message: { action: 'join', gameId: 'game', token: 'stolen' } })],
-    ['create', undefined, [['hexagame:resume', '{"at":']]],
+  const stash = (intent: object, at = Date.now()): [string, string][] => [
+    ['hexagame:resume', JSON.stringify({ at, intent })],
   ];
-  for (const [kind, hash, tab] of cases) {
-    const page = browser(kind, hash, { tab });
+  const create = { kind: 'create', message: { action: 'create', name: 'Ada' } };
+  const cases: ['create' | 'join', [string, string][]][] = [
+    ['create', stash(create, Date.now() - 5 * 60_000)],
+    ['join', stash({ kind: 'join', message: { action: 'join', gameId: 'another', name: 'Ada' } })],
+    ['join', stash(create)],
+    ['create', stash({ kind: 'return', message: { action: 'join', gameId: 'game', token: 'stolen' } })],
+    ['create', [['hexagame:resume', '{"at":']]],
+  ];
+  for (const [kind, tab] of cases) {
+    const page = browser(kind, undefined, { tab });
     await flush();
-    assert.deepEqual(page.requests.filter(url => url.startsWith('/queue')), [], JSON.stringify(tab));
+    assert.deepEqual(
+      page.requests.filter(url => url.startsWith('/queue')),
+      [],
+      JSON.stringify(tab),
+    );
     assert.equal(page.sockets.length, 0);
     assert.equal(page.tabStorage.has('hexagame:resume'), false, 'and is not kept');
     assert.match(page.app.innerHTML, kind === 'create' ? /Create game/ : /Join game/);
@@ -1462,17 +1795,27 @@ test('a create or join left over from a reload is dropped when it is old, or for
 test('a join, a return and a rejoin name their game in the address, and a create names none', async () => {
   const create = browser('create');
   await create.submit();
-  assert.deepEqual(create.requests.filter(url => url.startsWith('/queue')), ['/queue?kind=create']);
+  assert.deepEqual(
+    create.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=create'],
+  );
   assert.equal(create.bodies[create.requests.indexOf('/queue?kind=create')], undefined);
 
   const join = browser('join', '#g=k7m2p9xwtz');
   await join.submit();
-  assert.deepEqual(join.requests.filter(url => url.startsWith('/queue')), ['/queue?kind=join&game=k7m2p9xwtz']);
+  assert.deepEqual(
+    join.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=join&game=k7m2p9xwtz'],
+  );
 
   const back = browser('return', '#g=k7m2p9xwtz', { browser: [['hexagame:token:k7m2p9xwtz', 'secret']] });
   await flush();
   assert.deepEqual(back.requests, ['/queue?kind=return&game=k7m2p9xwtz']);
-  assert.deepEqual(JSON.parse(back.bodies[0]!), { gameId: 'k7m2p9xwtz', token: 'secret' }, 'the seat still goes in the body, never the address');
+  assert.deepEqual(
+    JSON.parse(back.bodies[0]!),
+    { gameId: 'k7m2p9xwtz', token: 'secret' },
+    'the seat still goes in the body, never the address',
+  );
 
   const rejoin = browser('rejoin', '#g=k7m2p9xwtz&r=code');
   await flush();
@@ -1483,7 +1826,10 @@ test('a join, a return and a rejoin name their game in the address, and a create
 test('a game ID from the address is escaped before it goes into a request', async () => {
   const page = browser('join', '#g=a%26b%3Dc%20d%2F%3F');
   await page.submit();
-  assert.deepEqual(page.requests.filter(url => url.startsWith('/queue')), ['/queue?kind=join&game=a%26b%3Dc%20d%2F%3F']);
+  assert.deepEqual(
+    page.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=join&game=a%26b%3Dc%20d%2F%3F'],
+  );
 });
 
 test('a ticket retaken after it lapsed, or after the server forgot it, still names the game', async () => {
@@ -1492,7 +1838,21 @@ test('a ticket retaken after it lapsed, or after the server forgot it, still nam
   page.sockets[0].open();
   page.sockets[0].close(TRY_AGAIN_LATER);
   await page.retry();
-  assert.deepEqual(page.requests.filter(url => url.startsWith('/queue?')), ['/queue?kind=join&game=game', '/queue?kind=join&game=game']);
+  assert.deepEqual(
+    page.requests.filter(url => url.startsWith('/queue?')),
+    ['/queue?kind=join&game=game', '/queue?kind=join&game=game'],
+  );
+
+  // The server forgets the ticket of a page that is waiting in line: its next check finds none.
+  const inLine = browser('join');
+  inLine.waitInLine();
+  await inLine.submit();
+  inLine.failQueue(404);
+  await inLine.step();
+  assert.deepEqual(
+    inLine.requests.filter(url => url.startsWith('/queue')),
+    ['/queue?kind=join&game=game', '/queue/ticket', '/queue?kind=join&game=game'],
+  );
 });
 
 test('an invite link asks what is paused for its own game, and the landing page for none', async () => {
@@ -1509,12 +1869,13 @@ test('an invite link asks what is paused for its own game, and the landing page 
 
 // ---- several game processes on one machine ----
 
-test('a page told its game\'s process is restarting tries again soon, and does not say the server is full', async () => {
+test("a page told its game's process is restarting tries again soon, and does not say the server is full", async () => {
   const page = browser('return');
   await flush();
   page.sockets[0].open();
   page.joined(page.sockets[0]);
-  // The process restarts: the socket drops, and the proxy sends the page's next request to another process.
+  // The process restarts: the socket drops, and the proxy sends the page's next
+  // request to another process.
   page.sockets[0].close(1006);
   page.failQueue(502);
   assert.equal(await page.step(), 500);
@@ -1529,7 +1890,7 @@ test('a page told its game\'s process is restarting tries again soon, and does n
   assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', token: 'secret' }]);
 });
 
-test('a page told it is out of date keeps its seat and stops, with the server\'s words', async () => {
+test("a page told it is out of date keeps its seat and stops, with the server's words", async () => {
   const page = browser('return');
   await flush();
   page.sockets[0].open();
@@ -1554,7 +1915,10 @@ test('a join refused over the socket as out of date leaves a seat the browser ho
 
 // ------------------------------------------ the cover on a shared device ---
 
-/** A game in play, Ada's, Bo's and Cy's, with `turn` the player whose turn it is and three rock in Bo's hand. */
+/**
+ * A game in play, Ada's, Bo's and Cy's, with `turn` the player whose turn it is
+ * and three rock in Bo's hand.
+ */
 function gameInPlay(turn = 1): ReturnType<typeof newGame> {
   const game = startedGame('game');
   Object.assign(game, { phase: 'play', turn });
@@ -1564,18 +1928,36 @@ function gameInPlay(turn = 1): ReturnType<typeof newGame> {
 
 /** A tab the lobby's button opened, in view, as it opens, and seated as Bo, the second player. */
 async function bosTab() {
-  const page = browser('join', '#g=game&tab=new&n=i', { browser: [...adaSeat, ['hexagame:newtabs:game', 'i']] }, {}, true);
+  const page = browser(
+    'join',
+    '#g=game&tab=new&n=i',
+    { browser: [...adaSeat, ['hexagame:newtabs:game', 'i']] },
+    {},
+    true,
+  );
   await page.submit();
   const socket = page.sockets[0];
   socket.open();
   page.joined(socket, 'tokenBo', 'Bo');
   let seq = 0;
-  return { page, show: (game: ReturnType<typeof newGame>) => socket.receive({ type: 'state', seq: ++seq, state: viewFor(game, 1) }) };
+  return {
+    page,
+    show: (game: ReturnType<typeof newGame>) => socket.receive({ type: 'state', seq: ++seq, state: viewFor(game, 1) }),
+  };
 }
 
 /** What the cover must never show: the hand, the cards, the board, the log or the trade forms. */
 function assertNothingPrivate(html: string): void {
-  for (const part of [/Your resources/, /Progress Cards/, /class="board"/, /Game log/, /Player trades/, /Supply trades/, /rock/, /held/]) {
+  for (const part of [
+    /Your resources/,
+    /Progress Cards/,
+    /class="board"/,
+    /Game log/,
+    /Player trades/,
+    /Supply trades/,
+    /rock/,
+    /held/,
+  ]) {
     assert.doesNotMatch(html, part);
   }
 }
@@ -1676,24 +2058,37 @@ test('the cover says what waits for its player, without their hand', async () =>
   show(game);
   page.look('away');
   const html = page.app.innerHTML;
-  assert.match(html, /class="card hand-cover needs-you blocking"/, 'a discard is filled in the warning color, as its prompt is');
+  assert.match(
+    html,
+    /class="card hand-cover needs-you blocking"/,
+    'a discard is filled in the warning color, as its prompt is',
+  );
   assert.match(html, /<p>Ada’s turn · Discard 4 cards<\/p>/);
   assert.match(html, /<div class="cover-status" id="cover-status">/, 'which describes the button, which has the focus');
   assert.doesNotMatch(html, /role="status"/, 'not a live region, which a redraw would put on the page anew');
   assertNothingPrivate(html);
 
   Object.assign(game, { discards: [0, 0, 0], mustRaid: false });
-  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 30_000 }];
+  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 30_000 }];
   show(game);
   assert.match(page.app.innerHTML, /class="card hand-cover needs-you"/);
-  assert.match(page.app.innerHTML, /<li data-offer="1"><b>Ada<\/b> offers you a trade<span class="offer-timer" title="Closes in 30 s"/, 'with the time left to answer');
+  assert.match(
+    page.app.innerHTML,
+    /<li data-offer="1"><b>Ada<\/b> offers you a trade<span class="offer-timer" title="Closes in 30 s"/,
+    'with the time left to answer',
+  );
   assert.doesNotMatch(page.app.innerHTML, /data-act="accept"/, 'answered once the table shows');
   assertNothingPrivate(page.app.innerHTML);
 
   Object.assign(game, { turn: 1 });
-  game.offers = [{ id: 2, from: 1, give: { rock: 1 }, want: { clay: 1 }, expiresAt: Date.now() + 30_000, accepted: [0, 2] }];
+  game.offers = [
+    { id: 2, from: 1, give: { rock: 1 }, want: { clay: 1 }, expiresAt: page.now() + 30_000, accepted: [0, 2] },
+  ];
   show(game);
-  assert.match(page.app.innerHTML, /<li data-offer="2"><b>Ada and Cy<\/b> accepted your offer<span class="offer-timer"/);
+  assert.match(
+    page.app.innerHTML,
+    /<li data-offer="2"><b>Ada and Cy<\/b> accepted your offer<span class="offer-timer"/,
+  );
   assertNothingPrivate(page.app.innerHTML);
 
   Object.assign(game, { turn: 2, rolled: null });
@@ -1715,7 +2110,19 @@ test('a shared tab that loads, out of view or in view, is covered, and keeps the
   // Reloaded out of view for a new release, or loaded again by a browser that
   // discarded it, as someone switches to it.
   for (const visible of [false, true]) {
-    const page = browser('return', '#g=game', { browser: adaSeat, tab: [['hexagame:tab:game', '1'], ['hexagame:token:game', 'tokenBo']] }, {}, visible);
+    const page = browser(
+      'return',
+      '#g=game',
+      {
+        browser: adaSeat,
+        tab: [
+          ['hexagame:tab:game', '1'],
+          ['hexagame:token:game', 'tokenBo'],
+        ],
+      },
+      {},
+      visible,
+    );
     await flush();
     if (!visible) page.look('back');
     assert.match(page.app.innerHTML, /Rejoining your game/, 'its table may be next');
@@ -1732,7 +2139,11 @@ test('a shared tab that loads, out of view or in view, is covered, and keeps the
   own.joined(own.sockets[0]);
   assert.match(own.app.innerHTML, /Waiting for players/, 'the lobby has nothing to hide');
   own.sockets[0].receive({ type: 'state', seq: 1, state: viewFor(gameInPlay(0), 0) });
-  assert.match(own.app.innerHTML, /Your resources/, 'and having been seen in view, it drops the cover, so a game started in front of its player isn’t covered');
+  assert.match(
+    own.app.innerHTML,
+    /Your resources/,
+    'and having been seen in view, it drops the cover, so a game started in front of its player isn’t covered',
+  );
 });
 
 test('Play again takes a shared device into the next game, so the tab with the browser’s own seat covers there too', async () => {
@@ -1762,7 +2173,13 @@ test('Play again takes a shared device into the next game, so the tab with the b
 });
 
 test('a cover put on at the join form comes off there, so a game started in front of its player isn’t covered', async () => {
-  const page = browser('join', '#g=game&tab=new&n=i', { browser: [...adaSeat, ['hexagame:newtabs:game', 'i']] }, {}, true);
+  const page = browser(
+    'join',
+    '#g=game&tab=new&n=i',
+    { browser: [...adaSeat, ['hexagame:newtabs:game', 'i']] },
+    {},
+    true,
+  );
   // Someone switches back to the tab that opened it, and here again, before Bo joins.
   page.look('away');
   page.look('back');
@@ -1803,17 +2220,24 @@ test('what updates under the cover would bring into view is brought into view on
 test('an update that changes nothing on the cover leaves it on the page, offer bar and all', async () => {
   const { page, show } = await bosTab();
   const game = gameInPlay(0);
-  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 30_000 }];
+  game.offers = [{ id: 1, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 30_000 }];
   show(game);
   page.look('away');
-  let html = page.app.innerHTML, draws = 0;
-  Object.defineProperty(page.app, 'innerHTML', { get: () => html, set: (next: string) => { html = next; draws++; } });
+  let html = page.app.innerHTML,
+    draws = 0;
+  Object.defineProperty(page.app, 'innerHTML', {
+    get: () => html,
+    set: (next: string) => {
+      html = next;
+      draws++;
+    },
+  });
   page.later(1000);
   game.log.push('Cy built a Path.');
   show(game);
   assert.equal(draws, 0, 'a second later, the bar would be drawn a second further on, but it runs on where it is');
   // Ada posts again: a new offer, with its own 60 seconds.
-  game.offers = [{ id: 2, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: Date.now() + 60_000 }];
+  game.offers = [{ id: 2, from: 0, give: { clay: 1 }, want: { rock: 1 }, expiresAt: page.now() + 60_000 }];
   show(game);
   assert.equal(draws, 1);
   Object.assign(game, { turn: 1 });

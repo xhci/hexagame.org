@@ -3,6 +3,7 @@
 //   dist/server.js  the server as plain JavaScript
 // Both are done here and not at startup because doing them in the server
 // costs memory it never gives back.
+
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
@@ -38,14 +39,21 @@ await build({
   sourcemap: true,
 });
 cpSync('web/index.html', 'web/dist/index.html');
-// Icons, and the files search engines read. None is in
-// the release: none changes what a page does.
-for (const file of ['favicon.svg', 'favicon.ico', 'apple-touch-icon.png', 'og-image.png', 'robots.txt', 'sitemap.xml']) {
+// Icons, and the files search engines read. None is in the release: none
+// changes what a page does.
+for (const file of [
+  'favicon.svg',
+  'favicon.ico',
+  'apple-touch-icon.png',
+  'og-image.png',
+  'robots.txt',
+  'sitemap.xml',
+]) {
   cpSync(`web/${file}`, `web/dist/${file}`);
 }
 // The page's release: the server reads it from here and tells every page that
-// connects, and a page from another release reloads itself.
-// Written before the files are compressed.
+// connects, and a page from another release reloads itself. Written before
+// the files are compressed.
 const release = releaseId('web/dist');
 writeFileSync('web/dist/index.html', withRelease(readFileSync('web/dist/index.html', 'utf8'), release));
 
@@ -53,9 +61,12 @@ writeFileSync('web/dist/index.html', withRelease(readFileSync('web/dist/index.ht
 for (const name of readdirSync('web/dist')) {
   const identity = readFileSync(`web/dist/${name}`);
   writeFileSync(`web/dist/${name}.gz`, gzipSync(identity, { level: 9 }));
-  writeFileSync(`web/dist/${name}.br`, brotliCompressSync(identity, {
-    params: { [constants.BROTLI_PARAM_SIZE_HINT]: identity.length },
-  }));
+  writeFileSync(
+    `web/dist/${name}.br`,
+    brotliCompressSync(identity, {
+      params: { [constants.BROTLI_PARAM_SIZE_HINT]: identity.length },
+    }),
+  );
 }
 console.log(`Built web/dist (release ${release})`);
 

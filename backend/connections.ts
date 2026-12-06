@@ -92,7 +92,7 @@ export function upgradeHandler(wss: WebSocketServer, path: string, redeem: (requ
     if (pathname !== path) return refuse(socket, 400, 'Bad Request');
     // A plain refusal, not a close code: another site's page is owed no explanation.
     if (!sameOrigin(request)) return refuse(socket, 403, 'Forbidden');
-    wss.handleUpgrade(request, socket, head, (ws) => {
+    wss.handleUpgrade(request, socket, head, ws => {
       // Only once the handshake has succeeded: a ticket spent on one that
       // fails would lose its holder their place in line.
       if (!redeem(request)) return turnAway(ws, TRY_AGAIN_LATER, 'Admission ticket required');
@@ -104,12 +104,12 @@ export function upgradeHandler(wss: WebSocketServer, path: string, redeem: (requ
 /**
  * The address a connection comes from, for the per-address limit.
  *
- * Behind a proxy on the same machine every connection reaches us
- * from loopback, so for those we take the last X-Forwarded-For entry: the
- * address the proxy itself saw. Whether a proxy replaces a client-supplied
- * header or appends to it, the peer it saw comes last, so a
- * client can't choose this value. A connection
- * from anywhere else is taken at its word: its own address, header ignored.
+ * Behind a proxy on the same machine every connection reaches us from
+ * loopback, so for those we take the last X-Forwarded-For entry: the address
+ * the proxy itself saw. Whether a proxy replaces a client-supplied header or
+ * appends to it, the peer it saw comes last, so a client can't choose this
+ * value. A connection from anywhere else is taken at its word: its own
+ * address, header ignored.
  *
  * IPv6 addresses are grouped by /48. A /64 is what one phone or one home
  * network picks addresses from, but homes are commonly handed a /56 (256 of
@@ -121,7 +121,10 @@ export function clientAddress(request: IncomingMessage): string {
   let address = peer;
   if (isLoopback(peer)) {
     const forwarded = request.headers['x-forwarded-for'];
-    const last = String(Array.isArray(forwarded) ? forwarded.at(-1) : (forwarded ?? '')).split(',').at(-1)?.trim();
+    const last = String(Array.isArray(forwarded) ? forwarded.at(-1) : (forwarded ?? ''))
+      .split(',')
+      .at(-1)
+      ?.trim();
     if (last) address = last;
   }
   return addressKey(address);
@@ -139,8 +142,12 @@ export function addressKey(address: string): string {
   const [head, tail] = bare.split('::');
   const front = head ? head.split(':') : [];
   const back = tail === undefined ? [] : tail ? tail.split(':') : [];
-  const groups = tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
-  return `${groups.slice(0, 3).map((g) => (parseInt(g, 16) || 0).toString(16)).join(':')}::/48`;
+  const groups =
+    tail === undefined ? front : [...front, ...Array(Math.max(0, 8 - front.length - back.length)).fill('0'), ...back];
+  return `${groups
+    .slice(0, 3)
+    .map(g => (parseInt(g, 16) || 0).toString(16))
+    .join(':')}::/48`;
 }
 
 /** How many admitted connections each client address has. */
@@ -188,7 +195,9 @@ export class LoadGate {
   private isOpen = true;
 
   constructor(pauseAt: number, resumeBelow: number) {
-    if (!(resumeBelow < pauseAt)) throw new Error(`The resume level (${resumeBelow}) must be below the pause level (${pauseAt}).`);
+    if (!(resumeBelow < pauseAt)) {
+      throw new Error(`The resume level (${resumeBelow}) must be below the pause level (${pauseAt}).`);
+    }
     this.pauseAt = pauseAt;
     this.resumeBelow = resumeBelow;
   }

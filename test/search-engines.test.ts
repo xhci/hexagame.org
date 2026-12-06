@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, '..', path), 'utf8');
+
 /** The page's own address for itself, which the other two files must give too. */
 const site = /<link rel="canonical" href="(https:\/\/[^"/]+\/)" \/>/.exec(read('web/index.html'))?.[1] ?? '';
 
@@ -22,7 +23,10 @@ test('robots.txt, sitemap.xml and the page name one site', () => {
   assert.ok(site, 'index.html has a canonical address: a site, and nothing after it');
   const sitemaps = [...read('web/robots.txt').matchAll(/^Sitemap: (\S+)$/gm)].map(m => m[1]);
   assert.deepEqual(sitemaps, [`${site}sitemap.xml`]);
-  assert.deepEqual([...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]), [site]);
+  assert.deepEqual(
+    [...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]),
+    [site],
+  );
   const page = read('web/index.html');
   assert.deepEqual(tagValues(page, 'rel', 'canonical', 'href'), [site]);
   assert.deepEqual(tagValues(page, 'property', 'og:url', 'content'), [site]);

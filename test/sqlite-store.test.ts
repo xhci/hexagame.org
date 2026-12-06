@@ -80,9 +80,15 @@ test('games survive a restart as they were saved', () => {
 
     store = new SqliteStore(path);
     const loaded = store.getGame('kept', 0)!;
-    assert.deepEqual(loaded.players.map((p) => p.name), ['Ada', 'Bo']);
+    assert.deepEqual(
+      loaded.players.map(p => p.name),
+      ['Ada', 'Bo'],
+    );
     // The service, not the store, decides that an old connection is gone.
-    assert.deepEqual(loaded.players.map((p) => p.conn), ['connection-from-the-old-process', null]);
+    assert.deepEqual(
+      loaded.players.map(p => p.conn),
+      ['connection-from-the-old-process', null],
+    );
     assert.equal(loaded.players[0].token, 'token-a');
     store.close();
   } finally {
@@ -112,7 +118,7 @@ function withTempDatabase(run: (path: string) => void): void {
 }
 
 test('a started game is saved without its layout and loads back the same', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     let store = new SqliteStore(path);
     store.insertGame(newGame('split'), 1000);
     const state = startedGame('split');
@@ -150,8 +156,12 @@ test('copies of a loaded game share its layout, which cannot be changed', () => 
   const first = store.getGame('shared', 0)!;
   const second = store.getGame('shared', 0)!;
   assert.equal(first.tiles, second.tiles);
-  assert.throws(() => { first.tiles[0].die = 12; }, TypeError);
-  assert.throws(() => { first.corners[0].tiles.push(1); }, TypeError);
+  assert.throws(() => {
+    first.tiles[0].die = 12;
+  }, TypeError);
+  assert.throws(() => {
+    first.corners[0].tiles.push(1);
+  }, TypeError);
 
   // What is built on the layout belongs to each copy.
   first.corners[0].owner = 0;
@@ -166,7 +176,7 @@ test('copies of a loaded game share its layout, which cannot be changed', () => 
 });
 
 test('space left by deleted games is given back, a limited amount at a time', () => {
-  withTempDatabase((path) => {
+  withTempDatabase(path => {
     const store = new SqliteStore(path);
     for (let i = 0; i < 300; i++) {
       store.insertGame(newGame(`old-${i}`), 100);
@@ -213,18 +223,26 @@ for (const { file, holder } of [
   { file: 'saved-game-paths.json', holder: 'pathHolder' },
 ]) {
   test(`a game saved by an earlier release (${file}) loads with the current names`, () => {
-    withTempDatabase((path) => {
+    withTempDatabase(path => {
       let store = new SqliteStore(path);
       store.insertGame(newGame('lobby'), 1000);
       const lobby = structuredClone(store.getGame('lobby', 0));
       store.close();
 
-      const row = JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as { state: string; layout: string };
+      const row = JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as {
+        state: string;
+        layout: string;
+      };
       assert.match(row.state, new RegExp(`"${holder}"`));
       assert.match(row.state, /"freeConnections"/);
       const db = new DatabaseSync(path);
       const id = (JSON.parse(row.state) as { id: string }).id;
-      db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)').run(id, row.state, 2000, row.layout);
+      db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)').run(
+        id,
+        row.state,
+        2000,
+        row.layout,
+      );
       db.close();
 
       store = new SqliteStore(path);
@@ -235,11 +253,17 @@ for (const { file, holder } of [
       assert.deepEqual(game.builds, [{ kind: 'path', index: 0, paid: false }]);
       assert.deepEqual(game.beforeBuilds, { pathwayHolder: null, freePaths: 2 });
       assert.deepEqual(game.deck, ['cavalry', 'freePaths', 'achievement']);
-      assert.deepEqual(game.players[0].progressCards.map(c => c.kind), ['cavalry', 'freePaths', 'achievement']);
+      assert.deepEqual(
+        game.players[0].progressCards.map(c => c.kind),
+        ['cavalry', 'freePaths', 'achievement'],
+      );
       assert.equal(game.players[0].cavalry, 3);
       // The log is part of the saved game, so its lines take the current words too.
       assert.ok(game.log.includes('Ada built a Path.'));
-      assert.equal(game.log.some(line => /Connection|Special/.test(line)), false);
+      assert.equal(
+        game.log.some(line => /Connection|Special/.test(line)),
+        false,
+      );
       assert.deepEqual(store.getGame('lobby', 0), lobby);
 
       // Saved again, it is written with the current names only.
@@ -248,7 +272,10 @@ for (const { file, holder } of [
       const after = new DatabaseSync(path);
       const saved = after.prepare('SELECT state FROM games WHERE id = ?').get(id)!.state as string;
       after.close();
-      assert.doesNotMatch(saved, /chain|patrol|specials|freeConnections|connection|Connection|Special|pathHolder|"paths"/);
+      assert.doesNotMatch(
+        saved,
+        /chain|patrol|specials|freeConnections|connection|Connection|Special|pathHolder|"paths"/,
+      );
       assert.match(saved, /"pathwayHolder":null/);
     });
   });

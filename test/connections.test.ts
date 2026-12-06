@@ -33,8 +33,10 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
   const addresses = new AddressCounts();
   let now = 0;
   const queue = new AdmissionQueue({
-    limit: () => maxConnections, connections: () => admitted.size,
-    connectionsFrom: address => addresses.get(address), maxPerAddress,
+    limit: () => maxConnections,
+    connections: () => admitted.size,
+    connectionsFrom: address => addresses.get(address),
+    maxPerAddress,
     now: () => now,
   });
   wss.on('connection', (socket: WebSocket, request: IncomingMessage) => {
@@ -46,8 +48,14 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
       addresses.remove(address);
     });
   });
-  http.on('upgrade', upgradeHandler(wss, '/ws',
-    request => queue.redeem(requestUrl(request.url)?.searchParams.get('ticket') ?? '') !== null));
+  http.on(
+    'upgrade',
+    upgradeHandler(
+      wss,
+      '/ws',
+      request => queue.redeem(requestUrl(request.url)?.searchParams.get('ticket') ?? '') !== null,
+    ),
+  );
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;
@@ -70,7 +78,7 @@ async function stop(http: Server, wss: WebSocketServer): Promise<void> {
   for (const socket of wss.clients) socket.terminate();
   wss.close();
   http.closeAllConnections();
-  await new Promise((resolve) => http.close(resolve));
+  await new Promise(resolve => http.close(resolve));
 }
 
 /** Opens a WebSocket; resolves with it, or with the HTTP status if the upgrade is refused. */
@@ -87,11 +95,14 @@ function dial(url: string, forwardedFor?: string): Promise<WebSocket | number> {
   });
 }
 
-/** Resolves with the close code if the server closes `socket` within a moment, or null if it stays open. */
+/**
+ * Resolves with the close code if the server closes `socket` within a moment,
+ * or null if it stays open.
+ */
 async function closedWith(socket: WebSocket): Promise<number | null> {
-  return new Promise((resolve) => {
+  return new Promise(resolve => {
     const timer = setTimeout(() => resolve(null), 200);
-    socket.once('close', (code) => {
+    socket.once('close', code => {
       clearTimeout(timer);
       resolve(code);
     });
@@ -121,7 +132,7 @@ test('missing, invalid, and spent tickets are refused even while there is room',
 });
 
 test('a bad frame from a turned-away client does not take the server down', async () => {
-  const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(1);
+  const { http, wss, url, ticketUrl, admitted } = await serve(1);
   const { port } = http.address() as AddressInfo;
   let raw: ReturnType<typeof connect> | undefined;
   try {
@@ -176,7 +187,7 @@ test('a refused upgrade whose client has already gone does not take the server d
       });
       handler({ url, headers } as unknown as IncomingMessage, socket, Buffer.alloc(0));
       // Not `once` from node:events: it rejects when the emitter has an 'error'.
-      await new Promise((resolve) => socket.on('close', resolve));
+      await new Promise(resolve => socket.on('close', resolve));
       assert.ok(socket.destroyed);
     }
   } finally {
@@ -218,7 +229,17 @@ test('a ticket is not spent on an upgrade whose handshake fails', async () => {
     const raw = connect(port, '127.0.0.1');
     await once(raw, 'connect');
     const target = new URL(url);
-    raw.write(`GET ${target.pathname}${target.search} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    raw.write(
+      [
+        `GET ${target.pathname}${target.search} HTTP/1.1`,
+        'Host: 127.0.0.1',
+        'Upgrade: websocket',
+        'Connection: Upgrade',
+        'Sec-WebSocket-Version: 13',
+        '',
+        '',
+      ].join('\r\n'),
+    );
     const [reply] = await once(raw, 'data');
     assert.match(String(reply), /^HTTP\/1\.1 400/);
     raw.destroy();
@@ -231,7 +252,7 @@ test('a ticket is not spent on an upgrade whose handshake fails', async () => {
 });
 
 test('a turned-away client that never finishes closing does not hold a slot', async () => {
-  const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(1);
+  const { http, wss, url, ticketUrl, admitted } = await serve(1);
   const { port } = http.address() as AddressInfo;
   let raw: ReturnType<typeof connect> | undefined;
   try {
@@ -279,7 +300,7 @@ test('address limits include reservations and connections, and others still get 
     const [serverSide] = admitted;
     first.close();
     await once(serverSide, 'close');
-    assert.ok(await dial(ticketUrl()) instanceof WebSocket, 'a freed slot can be reserved again');
+    assert.ok((await dial(ticketUrl())) instanceof WebSocket, 'a freed slot can be reserved again');
   } finally {
     await stop(http, wss);
   }
@@ -312,12 +333,19 @@ test('a socket that never takes a seat is closed; one that does is kept', async 
 
 test('client addresses: forwarded only from loopback, last entry, IPv6 by /48', () => {
   const request = (remoteAddress: string, forwarded?: string) =>
-    ({ socket: { remoteAddress }, headers: forwarded ? { 'x-forwarded-for': forwarded } : {} }) as unknown as IncomingMessage;
+    ({
+      socket: { remoteAddress },
+      headers: forwarded ? { 'x-forwarded-for': forwarded } : {},
+    }) as unknown as IncomingMessage;
   assert.equal(clientAddress(request('127.0.0.1', '203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('::1', '1.1.1.1, 203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('::ffff:127.0.0.1', '203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('127.0.0.1')), '127.0.0.1', 'no header: the peer itself');
-  assert.equal(clientAddress(request('198.51.100.7', '203.0.113.5')), '198.51.100.7', 'a non-proxy peer cannot claim an address');
+  assert.equal(
+    clientAddress(request('198.51.100.7', '203.0.113.5')),
+    '198.51.100.7',
+    'a non-proxy peer cannot claim an address',
+  );
 
   assert.equal(addressKey('::ffff:198.51.100.7'), '198.51.100.7');
   assert.equal(addressKey('2001:db8:85a3:12:8a2e:370:7334:1'), '2001:db8:85a3::/48');
@@ -347,7 +375,7 @@ test('a load gate closes at its limit and opens again only below the lower level
 });
 
 test('a client that stops reading is dropped once its unsent bytes pass the limit', async () => {
-  const { http, wss, url, ticketUrl } = await serve(10);
+  const { http, wss, url } = await serve(10);
   try {
     const limit = 16 * 1024;
     const accepted = once(wss, 'connection');
@@ -362,7 +390,7 @@ test('a client that stops reading is dropped once its unsent bytes pass the limi
     let dropped = false;
     while (!dropped && sent < 100_000) {
       // Each round lets the socket flush what the kernel will take.
-      await new Promise((resolve) => setImmediate(resolve));
+      await new Promise(resolve => setImmediate(resolve));
       const before = serverSide.bufferedAmount;
       if (sendOrDrop(serverSide, chunk, limit)) {
         sent++;
@@ -384,7 +412,7 @@ test('a client that stops reading is dropped once its unsent bytes pass the limi
 });
 
 test('a client that keeps reading is not dropped', async () => {
-  const { http, wss, url, ticketUrl } = await serve(10);
+  const { http, wss, url } = await serve(10);
   try {
     const accepted = once(wss, 'connection');
     const client = await dial(url);
@@ -396,9 +424,9 @@ test('a client that keeps reading is not dropped', async () => {
     for (let i = 0; i < 200; i++) {
       assert.ok(sendOrDrop(serverSide, chunk, 16 * 1024), `dropped at message ${i}`);
       // A reader keeps up when the sender waits for it, as game traffic does.
-      while (serverSide.bufferedAmount > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+      while (serverSide.bufferedAmount > 0) await new Promise(resolve => setTimeout(resolve, 1));
     }
-    while (received < 200) await new Promise((resolve) => setTimeout(resolve, 1));
+    while (received < 200) await new Promise(resolve => setTimeout(resolve, 1));
     assert.equal(serverSide.readyState, WebSocket.OPEN);
     client.close();
   } finally {
@@ -416,7 +444,11 @@ test('a rate limit allows a burst, then only what refills', () => {
   assert.equal(limit.take(), true);
   assert.equal(limit.take(), false);
   now = 100;
-  assert.deepEqual([limit.take(), limit.take(), limit.take(), limit.take()], [true, true, true, false], 'never more than the burst');
+  assert.deepEqual(
+    [limit.take(), limit.take(), limit.take(), limit.take()],
+    [true, true, true, false],
+    'never more than the burst',
+  );
 });
 
 test('a request target that is not a URL is refused, not thrown on', async () => {
@@ -432,7 +464,7 @@ test('a request target that is not a URL is refused, not thrown on', async () =>
   const socket = connect((http.address() as AddressInfo).port, '127.0.0.1');
   socket.write('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n');
   let answer = '';
-  socket.on('data', (chunk) => (answer += chunk));
+  socket.on('data', chunk => (answer += chunk));
   await once(socket, 'close');
   http.close();
   assert.match(answer, /^HTTP\/1\.1 400 /);
@@ -453,7 +485,7 @@ test('a request is from our own pages if its Origin names the host it was sent t
   assert.equal(from(''), false);
 });
 
-test('a WebSocket opened by another site\'s page is refused before it is counted', async () => {
+test("a WebSocket opened by another site's page is refused before it is counted", async () => {
   const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(10);
   const open = (origin: string) =>
     new Promise<WebSocket | number>((resolve, reject) => {
@@ -469,7 +501,10 @@ test('a WebSocket opened by another site\'s page is refused before it is counted
   try {
     assert.equal(await open('https://evil.example'), 403);
     assert.equal(admitted.size, 0);
-    assert.ok((await open(new URL(bareUrl.replace('ws:', 'http:')).origin)) instanceof WebSocket, 'our own page gets in');
+    assert.ok(
+      (await open(new URL(bareUrl.replace('ws:', 'http:')).origin)) instanceof WebSocket,
+      'our own page gets in',
+    );
     assert.ok((await dial(ticketUrl())) instanceof WebSocket, 'so does a client that is not a browser');
     assert.equal(admitted.size, 2);
   } finally {

@@ -5,8 +5,18 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import {
-  CREATING_PAUSED, CREATING_TOO_FAST, FINISHED_TTL_SECONDS, GAME_GONE, GAME_NOT_OVER, GameService, IDLE_TTL_SECONDS, JOINING_PAUSED, NO_NEW_GAMES_HERE,
-  REJOIN_GONE, SEAT_MOVED, type Limits,
+  CREATING_PAUSED,
+  CREATING_TOO_FAST,
+  FINISHED_TTL_SECONDS,
+  GAME_GONE,
+  GAME_NOT_OVER,
+  GameService,
+  IDLE_TTL_SECONDS,
+  JOINING_PAUSED,
+  NO_NEW_GAMES_HERE,
+  REJOIN_GONE,
+  SEAT_MOVED,
+  type Limits,
 } from '../backend/service.ts';
 import { SqliteStore } from '../backend/sqlite-store.ts';
 import { type GameView, NAME_TAKEN, newGame, type NumberLayout, OFFER_TTL_MS, viewFor } from '../shared/game.ts';
@@ -20,23 +30,35 @@ import { applyPatch } from '../shared/patch.ts';
 function harness(limits?: Limits, store = new SqliteStore(':memory:')) {
   const inbox = new Map<string, any[]>();
   const views = new Map<string, { seq: number; view: GameView }>();
-  /** Connections the service closed, in order, with the type of the last message each had been sent. */
+  /**
+   * Connections the service closed, in order, with the type of the last message each
+   * had been sent.
+   */
   const closed: { connection: string; code: number; after: string | undefined }[] = [];
-  const close = (connection: string, code: number) => closed.push({ connection, code, after: inbox.get(connection)?.at(-1)?.type });
-  const service = new GameService(store, (connection, payload) => {
-    // Messages cross the wire as JSON.
-    const message = JSON.parse(JSON.stringify(payload));
-    if (!inbox.has(connection)) inbox.set(connection, []);
-    inbox.get(connection)!.push(message);
-    if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
-    if (message.type === 'update') {
-      const held = views.get(connection)!;
-      assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
-      views.set(connection, { seq: message.seq, view: message.changes ? applyPatch(held.view, message.changes) : held.view });
-    }
-  }, { ...limits, close }, () => ms);
+  const close = (connection: string, code: number) =>
+    closed.push({ connection, code, after: inbox.get(connection)?.at(-1)?.type });
   let now = 1000;
   let ms = now * 1000;
+  const service = new GameService(
+    store,
+    (connection, payload) => {
+      // Messages cross the wire as JSON.
+      const message = JSON.parse(JSON.stringify(payload));
+      if (!inbox.has(connection)) inbox.set(connection, []);
+      inbox.get(connection)!.push(message);
+      if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
+      if (message.type === 'update') {
+        const held = views.get(connection)!;
+        assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
+        views.set(connection, {
+          seq: message.seq,
+          view: message.changes ? applyPatch(held.view, message.changes) : held.view,
+        });
+      }
+    },
+    { ...limits, close },
+    () => ms,
+  );
   return {
     store,
     service,
@@ -49,9 +71,8 @@ function harness(limits?: Limits, store = new SqliteStore(':memory:')) {
     raw: (connection: string, body: string) => service.handleMessage(connection, body, now),
     drop: (connection: string) => service.handleDisconnect(connection, now),
     count: (connection: string) => inbox.get(connection)?.length ?? 0,
-    last: (connection: string, type: string) =>
-      (inbox.get(connection) ?? []).filter((m) => m.type === type).at(-1),
-    types: (connection: string): string[] => (inbox.get(connection) ?? []).map((m) => m.type),
+    last: (connection: string, type: string) => (inbox.get(connection) ?? []).filter(m => m.type === type).at(-1),
+    types: (connection: string): string[] => (inbox.get(connection) ?? []).map(m => m.type),
     view: (connection: string): GameView => views.get(connection)!.view,
     /** The view this connection would get if it started from scratch. */
     truth: (connection: string): GameView => {
@@ -80,7 +101,10 @@ test('while new games are paused, create is refused but joining and returning st
   net.drop('c1');
   net.say('c1b', { action: 'join', gameId, token });
   assert.equal(net.view('c1b').you, 0);
-  assert.deepEqual(net.view('c1b').players.map((p) => p.name), ['Ada', 'Bo']);
+  assert.deepEqual(
+    net.view('c1b').players.map(p => p.name),
+    ['Ada', 'Bo'],
+  );
 
   creating = true;
   net.say('c9', { action: 'create', name: 'Zed' });
@@ -123,7 +147,10 @@ test('create, join by link, and start', () => {
   assert.match(gameId, /^a[a-z2-9]{10}$/, "the first process's mark, then the 10 random characters");
 
   net.say('c2', { action: 'join', gameId, name: 'Bo' });
-  assert.deepEqual(net.view('c1').players.map((p) => p.name), ['Ada', 'Bo']);
+  assert.deepEqual(
+    net.view('c1').players.map(p => p.name),
+    ['Ada', 'Bo'],
+  );
   assert.equal(net.view('c2').you, 1);
 
   net.say('c2', { action: 'start' });
@@ -235,7 +262,7 @@ test('a game nobody changes for 30 minutes has its connections closed, and each 
   const minutes = (n: number) => net.advance(n * 60);
   const idle = () => {
     net.service.closeIdle(net.now());
-    return net.closed.filter((c) => c.code === GAME_IDLE).map((c) => c.connection);
+    return net.closed.filter(c => c.code === GAME_IDLE).map(c => c.connection);
   };
   assert.equal(IDLE_GAME_MS, 30 * 60_000);
   net.say('c1', { action: 'create', name: 'Ada' });
@@ -264,7 +291,10 @@ test('a game nobody changes for 30 minutes has its connections closed, and each 
 
   minutes(29);
   assert.deepEqual(idle(), ['c2', 'c1b']);
-  assert.deepEqual(net.store.getGame(gameId, net.now())!.players.map((p) => p.conn), [null, null]);
+  assert.deepEqual(
+    net.store.getGame(gameId, net.now())!.players.map(p => p.conn),
+    [null, null],
+  );
   // The server's close event finds nobody left to mark away.
   assert.doesNotThrow(() => net.drop('c1b'));
 
@@ -286,7 +316,10 @@ test('joining its own seat again on the same socket does not restart its idle ti
   assert.equal(net.last('c1', 'joined').token, token);
   net.advance(60);
   net.service.closeIdle(net.now());
-  assert.deepEqual(net.closed.map((c) => [c.connection, c.code]), [['c1', GAME_IDLE]]);
+  assert.deepEqual(
+    net.closed.map(c => [c.connection, c.code]),
+    [['c1', GAME_IDLE]],
+  );
 });
 
 test('a connection that loses its seat is closed after it is told why', () => {
@@ -294,7 +327,11 @@ test('a connection that loses its seat is closed after it is told why', () => {
   net.say('tab1', { action: 'create', name: 'Ada' });
   const { gameId, token } = net.last('tab1', 'joined');
   net.say('tab2', { action: 'join', gameId, token });
-  assert.deepEqual(net.closed, [{ connection: 'tab1', code: JOIN_TIMEOUT, after: 'error' }], 'another tab took the seat');
+  assert.deepEqual(
+    net.closed,
+    [{ connection: 'tab1', code: JOIN_TIMEOUT, after: 'error' }],
+    'another tab took the seat',
+  );
   assert.equal(net.last('tab1', 'error').message, SEAT_MOVED);
 
   net.advance(IDLE_TTL_SECONDS);
@@ -319,7 +356,7 @@ test('acting in an expired game unseats everyone at it before the sweep runs', (
   }
   // The sweep that follows finds nobody left to tell.
   net.service.gamesDeleted(net.store.deleteExpired(net.now()));
-  assert.equal(net.types('c1').filter((t) => t === 'error').length, 1);
+  assert.equal(net.types('c1').filter(t => t === 'error').length, 1);
 });
 
 test('a rejected move changes nothing', () => {
@@ -373,24 +410,34 @@ test('the whole view is sent once; after that only what changed', () => {
   for (let step = 0; step < 6; step++) {
     const view = net.view('c1');
     const connection = `c${view.active! + 1}`;
-    const corner = view.corners.findIndex((c, i) => c.owner === null && view.links.every((l) =>
-      (l.a !== i && l.b !== i) || view.corners[l.a === i ? l.b : l.a].owner === null));
+    const corner = view.corners.findIndex(
+      (c, i) =>
+        c.owner === null &&
+        view.links.every(l => (l.a !== i && l.b !== i) || view.corners[l.a === i ? l.b : l.a].owner === null),
+    );
     net.say(connection, { action: 'place', corner });
     const update = net.last('c2', 'update');
     assert.deepEqual(update.event, { player: view.active, action: 'place' });
-    // A full view is about 7.5 KB. A placement that pays out three resources is over 400 bytes, so the cap is relative.
-    assert.ok(JSON.stringify(update).length < JSON.stringify(net.view('c2')).length / 10, 'a placement is not a full view');
+    // A full view is about 7.5 KB. A placement that pays out three resources is over 400 bytes,
+    // so the cap is relative.
+    assert.ok(
+      JSON.stringify(update).length < JSON.stringify(net.view('c2')).length / 10,
+      'a placement is not a full view',
+    );
     assert.equal(update.changes.at.tiles, undefined);
-    net.say(connection, { action: 'link', link: view.links.findIndex((l) => l.a === corner || l.b === corner) });
+    net.say(connection, { action: 'link', link: view.links.findIndex(l => l.a === corner || l.b === corner) });
     net.say(connection, { action: 'end' });
   }
   assert.equal(net.view('c1').phase, 'play');
 
   // The patched views match what a fresh client would be sent, private parts included.
   for (const connection of ['c1', 'c2', 'c3']) assert.deepEqual(net.view(connection), net.truth(connection));
-  // Each connection holds its own seat's hand. Two hands can be equal on some boards, so compare with the saved game, not each other.
+  // Each connection holds its own seat's hand. Two hands can be equal on some boards,
+  // so compare with the saved game, not each other.
   const saved = net.store.getGame(gameId, net.now())!;
-  ['c1', 'c2', 'c3'].forEach((connection, seat) => assert.deepEqual(net.view(connection).hand, saved.players[seat].hand));
+  ['c1', 'c2', 'c3'].forEach((connection, seat) =>
+    assert.deepEqual(net.view(connection).hand, saved.players[seat].hand),
+  );
 });
 
 test('sync resends the whole view and restarts the numbering', () => {
@@ -426,7 +473,9 @@ test('a reconnecting player gets the whole view; the others get an update', () =
 
   net.say('c9', { action: 'join', gameId, token });
   assert.deepEqual(net.types('c9'), ['joined', 'state']);
-  assert.deepEqual(net.last('c1', 'update').changes, { at: { players: { at: { 1: { at: { connected: { set: true }, rejoin: { set: null } } } } } } });
+  assert.deepEqual(net.last('c1', 'update').changes, {
+    at: { players: { at: { 1: { at: { connected: { set: true }, rejoin: { set: null } } } } } },
+  });
 });
 
 test('a pass from the line is asked for only once the create or join can go ahead', () => {
@@ -454,7 +503,8 @@ test('a pass from the line is asked for only once the create or join can go ahea
 test('after a restart, players who have not come back are away and get nothing', () => {
   const store = new SqliteStore(':memory:');
   const received: [string, any][] = [];
-  const record = (connection: string, payload: unknown) => received.push([connection, JSON.parse(JSON.stringify(payload))]);
+  const record = (connection: string, payload: unknown) =>
+    received.push([connection, JSON.parse(JSON.stringify(payload))]);
   const now = 1000;
   const say = (service: GameService, connection: string, message: object) =>
     service.handleMessage(connection, JSON.stringify(message), now);
@@ -471,24 +521,41 @@ test('after a restart, players who have not come back are away and get nothing',
   received.length = 0;
   say(after, 'new-1', { action: 'join', gameId, token: ada });
   const state = received.find(([c, m]) => c === 'new-1' && m.type === 'state')![1].state;
-  assert.deepEqual(state.players.map((p: any) => p.connected), [true, false, false]);
+  assert.deepEqual(
+    state.players.map((p: any) => p.connected),
+    [true, false, false],
+  );
 
   say(after, 'new-2', { action: 'join', gameId, token: bo });
   say(after, 'new-1', { action: 'sync' });
   const synced = received.filter(([c, m]) => c === 'new-1' && m.type === 'state').at(-1)![1].state;
-  assert.deepEqual(synced.players.map((p: any) => p.connected), [true, true, false]);
+  assert.deepEqual(
+    synced.players.map((p: any) => p.connected),
+    [true, true, false],
+  );
 
-  assert.deepEqual(received.filter(([c]) => c.startsWith('old-')), [], 'nothing is sent to connections from before');
+  assert.deepEqual(
+    received.filter(([c]) => c.startsWith('old-')),
+    [],
+    'nothing is sent to connections from before',
+  );
   // Nothing is kept for them either: only live connections are tracked.
   assert.deepEqual([...(after as any).synced.keys()].sort(), ['new-1', 'new-2']);
   // The cleared connection is saved, so it stays cleared.
-  assert.deepEqual(store.getGame(gameId, now)!.players.map((p) => p.conn), ['new-1', 'new-2', null]);
+  assert.deepEqual(
+    store.getGame(gameId, now)!.players.map(p => p.conn),
+    ['new-1', 'new-2', null],
+  );
 });
 
 test('a network that has started too many games is told to wait, without spending a pass', () => {
   let budget = 1;
   let passesAsked = 0;
-  const net = harness({ hasCreateBudget: () => budget > 0, spendCreateBudget: () => void budget--, canCreate: () => (passesAsked++, true) });
+  const net = harness({
+    hasCreateBudget: () => budget > 0,
+    spendCreateBudget: () => void budget--,
+    canCreate: () => (passesAsked++, true),
+  });
   net.say('c1', { action: 'create', name: 'Ada' });
   assert.ok(net.last('c1', 'joined'));
   net.say('c2', { action: 'create', name: 'Bo' });
@@ -522,7 +589,11 @@ test('a trade offer is withdrawn for everyone once its time runs out', () => {
   const { net } = trading();
   net.say('a', { action: 'offer', give: { clay: 1 }, want: { timber: 1 } });
   const [offer] = net.view('b').offers;
-  assert.equal(offer.expiresAt! - net.last('b', 'update').now, OFFER_TTL_MS, 'clients get the deadline and the server clock');
+  assert.equal(
+    offer.expiresAt! - net.last('b', 'update').now,
+    OFFER_TTL_MS,
+    'clients get the deadline and the server clock',
+  );
 
   net.tick(OFFER_TTL_MS - 1);
   net.service.expireOffers(net.now());
@@ -582,7 +653,8 @@ test('an accepted offer outlives its clock, and its maker completes the trade', 
   net.service.expireOffers(net.now());
   assert.equal(net.count('b'), sent, 'nothing more is due');
   net.say('a', { action: 'trade', offer: id, player: 1 });
-  assert.equal(net.view('b').hand.clay, 1); assert.equal(net.view('a').hand.timber, 1);
+  assert.equal(net.view('b').hand.clay, 1);
+  assert.equal(net.view('a').hand.timber, 1);
   for (const c of ['a', 'b', 'c']) assert.deepEqual(net.view(c), net.truth(c));
 });
 
@@ -619,7 +691,9 @@ test('moves are counted, and a restart that lost saves comes back with a lower c
   // restarts: a new service over a store holding only the first move.
   net.store.saveGame(kept, net.now() + IDLE_TTL_SECONDS);
   let rejoined: any;
-  const restarted = new GameService(net.store, (_c, payload: any) => { if (payload.type === 'state') rejoined = payload.state; });
+  const restarted = new GameService(net.store, (_c, payload: any) => {
+    if (payload.type === 'state') rejoined = payload.state;
+  });
   restarted.handleMessage('c1b', JSON.stringify({ action: 'join', gameId, token }), net.now());
   assert.equal(rejoined.moves, 1, 'the rejoining client sees fewer moves than the 2 it saw');
 });
@@ -639,10 +713,14 @@ test('a name already taken in the game is refused without using up a pass, and a
   assert.equal(asked, 1);
 });
 
-test('a create refused because the server is busy doesn\u2019t spend one of the network\u2019s new games', () => {
+test('a create refused because the server is busy doesn’t spend one of the network’s new games', () => {
   let budget = 1;
   let creating = false;
-  const net = harness({ hasCreateBudget: () => budget > 0, spendCreateBudget: () => void budget--, canCreate: () => creating });
+  const net = harness({
+    hasCreateBudget: () => budget > 0,
+    spendCreateBudget: () => void budget--,
+    canCreate: () => creating,
+  });
   net.say('c1', { action: 'create', name: 'Ada' });
   assert.equal(net.last('c1', 'error').message, CREATING_PAUSED);
   assert.equal(budget, 1, 'the refusal cost nothing');
@@ -655,7 +733,7 @@ test('a create refused because the server is busy doesn\u2019t spend one of the 
   assert.equal(budget, 0, 'the game that was made did');
 });
 
-test('a gameId or name that isn\u2019t a string gets an error, not an exception', () => {
+test('a gameId or name that isn’t a string gets an error, not an exception', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });
   const { gameId } = net.last('c1', 'joined');
@@ -701,7 +779,7 @@ test('a second connection that takes a seat with its token displaces the first, 
   assert.deepEqual(net.view('tab1'), net.truth('tab1'));
 });
 
-test('one connection can\u2019t take a second seat in a game by joining again under a new name', () => {
+test('one connection can’t take a second seat in a game by joining again under a new name', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });
   const { gameId } = net.last('c1', 'joined');
@@ -710,7 +788,11 @@ test('one connection can\u2019t take a second seat in a game by joining again un
 
   for (const name of ['Cy', 'Di', 'Ed']) net.say('c2', { action: 'join', gameId, name });
   const players = net.store.getGame(gameId, net.now())!.players;
-  assert.deepEqual(players.map((p) => p.name), ['Ada', 'Bo'], 'no seats were added');
+  assert.deepEqual(
+    players.map(p => p.name),
+    ['Ada', 'Bo'],
+    'no seats were added',
+  );
   assert.equal(players[1].conn, 'c2', 'and it still holds its own');
   assert.equal(net.last('c2', 'joined').token, token, 'under the same token');
   assert.deepEqual(net.view('c2'), net.truth('c2'));
@@ -743,7 +825,7 @@ test('a rejoin link returns an away player to their seat from another browser, a
 
   net.say('phone', { action: 'join', gameId, rejoin: code });
   const joined = net.last('phone', 'joined');
-  assert.equal(net.last('phone', 'state').state.you, 1, 'the new browser has Bo\u2019s seat');
+  assert.equal(net.last('phone', 'state').state.you, 1, 'the new browser has Bo’s seat');
   assert.notEqual(joined.token, token, 'under a new token');
   assert.equal(net.view('c1').players[1].connected, true);
   assert.equal(net.view('c1').players[1].rejoin, null, 'and the link is gone for the others');
@@ -811,7 +893,7 @@ test('a rejoin link never takes the seat of a player who is back, and a returnin
 
 // ---- several game processes on one machine ----
 
-test('a process marks the games it makes, and never says another process\'s game is gone', () => {
+test("a process marks the games it makes, and never says another process's game is gone", () => {
   // The third of four processes.
   const net = harness({ processes: { own: 2, count: 4 } });
   net.say('c1', { action: 'create', name: 'Ada' });
@@ -820,7 +902,8 @@ test('a process marks the games it makes, and never says another process\'s game
   net.say('c2', { action: 'join', gameId, name: 'Bo' });
   assert.equal(net.view('c2').you, 1, 'its own games work as ever');
 
-  // A game with another process's mark may be alive there. "Gone" would make the page forget its seat.
+  // A game with another process's mark may be alive there. "Gone" would make the page
+  // forget its seat.
   for (const [connection, message] of [
     ['c3', { action: 'join', gameId: 'bk7m2p9xwtz', name: 'Cy' }],
     ['c4', { action: 'join', gameId: 'bk7m2p9xwtz', token: 'a seat held there' }],
@@ -828,18 +911,27 @@ test('a process marks the games it makes, and never says another process\'s game
     ['c6', { action: 'join', gameId: 'k7m2p9xwtz', name: 'Di' }],
   ] as const) {
     net.say(connection, message);
-    assert.deepEqual(net.last(connection, 'error'), { type: 'error', message: PAGE_OUT_OF_DATE }, JSON.stringify(message));
+    assert.deepEqual(
+      net.last(connection, 'error'),
+      { type: 'error', message: PAGE_OUT_OF_DATE },
+      JSON.stringify(message),
+    );
     assert.equal(net.service.isSeated(connection), false);
   }
 
-  // No process here could hold these: its own mark with an ID it never made, a mark no process has, and something that is no ID at all.
-  for (const [connection, unknown] of [['c7', 'ck7m2p9xwtz'], ['c8', 'ek7m2p9xwtz'], ['c9', 'nope']] as const) {
+  // No process here could hold these: its own mark with an ID it never made,
+  // a mark no process has, and something that is no ID at all.
+  for (const [connection, unknown] of [
+    ['c7', 'ck7m2p9xwtz'],
+    ['c8', 'ek7m2p9xwtz'],
+    ['c9', 'nope'],
+  ] as const) {
     net.say(connection, { action: 'join', gameId: unknown, name: 'Eve' });
     assert.equal(net.last(connection, 'error').message, GAME_GONE, unknown);
   }
 });
 
-test('with one process, a game from before IDs were marked is its own, and any other mark is nobody\'s', () => {
+test("with one process, a game from before IDs were marked is its own, and any other mark is nobody's", () => {
   const net = harness();
   // As a release before this one made it: ten characters and no mark.
   net.store.insertGame(newGame('k7m2p9xwtz'), net.now() + 3600);
@@ -886,8 +978,11 @@ test('Play again opens a lobby with the same numbers, seats its player under the
   const lobby = net.view('c2');
   assert.equal(lobby.id, lobbyId);
   assert.equal(lobby.phase, 'lobby');
-  assert.equal(lobby.numbers, 'random', 'the finished game\'s numbers');
-  assert.deepEqual(lobby.players.map((p) => p.name), ['Bo']);
+  assert.equal(lobby.numbers, 'random', "the finished game's numbers");
+  assert.deepEqual(
+    lobby.players.map(p => p.name),
+    ['Bo'],
+  );
   assert.equal(lobby.you, 0);
   assert.equal(lobby.players[0].colorChosen, false, 'colors start afresh');
   assert.ok(net.service.holdsSeat(lobbyId, token, net.now()));
@@ -925,8 +1020,14 @@ test('Play again once the lobby is open opens no other: that player joins it und
   // Its page joins the lobby through the line, on a new connection, with the name it had.
   net.drop('c3');
   net.say('c3b', { action: 'join', gameId: lobbyId, name: 'Cy' });
-  assert.deepEqual(net.view('c3b').players.map((p) => p.name), ['Ada', 'Cy']);
-  assert.deepEqual(net.view('c1').players.map((p) => p.name), ['Ada', 'Cy']);
+  assert.deepEqual(
+    net.view('c3b').players.map(p => p.name),
+    ['Ada', 'Cy'],
+  );
+  assert.deepEqual(
+    net.view('c1').players.map(p => p.name),
+    ['Ada', 'Cy'],
+  );
   // A name that's taken there is refused as for any join, and the page asks for another.
   net.say('c2b', { action: 'join', gameId: lobbyId, name: 'ADA' });
   assert.equal(net.last('c2b', 'error').message, NAME_TAKEN);
@@ -939,20 +1040,25 @@ test('a page that missed the answer to its Play again gets its lobby seat back f
   const finishedToken = net.store.getGame(gameId, net.now())!.players[0].token;
   net.say('c1', { action: 'playAgain' });
   const { gameId: lobbyId, token } = net.last('c1', 'joined');
-  // The connection drops before the answer reaches the page, which holds only its token for the finished game.
+  // The connection drops before the answer reaches the page, which holds only its token for the
+  // finished game.
   net.drop('c1');
   net.say('c1b', { action: 'join', gameId, token: finishedToken });
   assert.deepEqual(net.view('c1b').nextGame, { id: lobbyId, by: 0 });
   assert.equal(net.view('c1b').nextToken, token);
   assert.deepEqual(net.view('c1b'), net.truth('c1b'));
-  for (const c of ['c2', 'c3']) assert.equal(net.view(c).nextToken, undefined, 'only the opener\'s view has it');
+  for (const c of ['c2', 'c3']) assert.equal(net.view(c).nextToken, undefined, "only the opener's view has it");
 
   // With it the page returns to its seat in the lobby, rather than being asked for another name.
   net.say('c1c', { action: 'join', gameId: lobbyId, token: net.view('c1b').nextToken });
   assert.equal(net.view('c1c').you, 0);
-  assert.deepEqual(net.view('c1c').players.map((p) => [p.name, p.connected]), [['Ada', true]]);
+  assert.deepEqual(
+    net.view('c1c').players.map(p => [p.name, p.connected]),
+    [['Ada', true]],
+  );
 
-  // Someone else opening a rejoin link for Ada's seat in the finished game gets no key to her seat in the lobby.
+  // Someone else opening a rejoin link for Ada's seat in the finished game gets no key to her
+  // seat in the lobby.
   net.drop('c1b');
   const code = net.view('c2').players[0].rejoin!;
   net.say('c9', { action: 'join', gameId, rejoin: code });
@@ -978,7 +1084,10 @@ test('two Play again clicks at once open one lobby', () => {
     assert.deepEqual(net.view(c).nextGame, { id: lobbyId, by: 0 });
     assert.deepEqual(net.view(c), net.truth(c));
   }
-  assert.deepEqual(net.view('c1').players.map((p) => p.name), ['Ada']);
+  assert.deepEqual(
+    net.view('c1').players.map(p => p.name),
+    ['Ada'],
+  );
   assert.equal(gamesLeft(net), 2, 'the finished game and one lobby');
 });
 
@@ -1020,7 +1129,7 @@ test('Play again is refused, opening nothing and spending nothing, when the netw
   open = true;
   net.say('c1', { action: 'playAgain' });
   assert.notEqual(net.last('c1', 'joined').gameId, gameId);
-  assert.equal(spent, 1, 'a lobby opened spends one of the network\'s new games');
+  assert.equal(spent, 1, "a lobby opened spends one of the network's new games");
 });
 
 test('a Play again whose lobby cannot be saved leaves the finished game as it was, and spends nothing', () => {
@@ -1051,7 +1160,8 @@ test('a Play again whose lobby cannot be saved leaves the finished game as it wa
 });
 
 test('Play again is refused in a process that is emptying, before the game is over, and to a connection with no seat', () => {
-  // The second of two processes, on a machine now given cores for one: it plays its games out and takes no new ones.
+  // The second of two processes, on a machine now given cores for one: it plays its games out
+  // and takes no new ones.
   const net = harness({ processes: { own: 1, count: 2, active: 1 } });
   const gameId = finishedGame(net);
   net.say('c1', { action: 'playAgain' });
@@ -1074,13 +1184,22 @@ test('a finished game saved before Play again existed loads, and opens a lobby w
   try {
     const path = join(dir, 'games.db');
     new SqliteStore(path).close();
-    // A row as an earlier release wrote it (test/fixtures), with no `numbers` and no `nextGame`, ended by Ada's win.
-    const row = JSON.parse(readFileSync(new URL('./fixtures/saved-game-paths.json', import.meta.url), 'utf8')) as { state: string; layout: string };
+    // A row as an earlier release wrote it (test/fixtures), with no `numbers` and no `nextGame`,
+    // ended by Ada's win.
+    const row = JSON.parse(readFileSync(new URL('./fixtures/saved-game-paths.json', import.meta.url), 'utf8')) as {
+      state: string;
+      layout: string;
+    };
     const old = JSON.parse(row.state);
     assert.equal('numbers' in old || 'nextGame' in old, false);
     Object.assign(old, { phase: 'over', winner: 0, offers: [] });
     const db = new DatabaseSync(path);
-    db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)').run(old.id, JSON.stringify(old), 5000, row.layout);
+    db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)').run(
+      old.id,
+      JSON.stringify(old),
+      5000,
+      row.layout,
+    );
     db.close();
 
     const store = new SqliteStore(path);
@@ -1093,7 +1212,10 @@ test('a finished game saved before Play again existed loads, and opens a lobby w
     net.say('c1', { action: 'playAgain' });
     const lobbyId = net.last('c1', 'joined').gameId;
     assert.equal(net.view('c1').numbers, 'standard');
-    assert.deepEqual(net.view('c1').players.map((p) => p.name), [old.players[0].name]);
+    assert.deepEqual(
+      net.view('c1').players.map(p => p.name),
+      [old.players[0].name],
+    );
     assert.deepEqual(net.view('c2').nextGame, { id: lobbyId, by: 0 });
     assert.deepEqual(net.view('c2'), net.truth('c2'));
     store.close();

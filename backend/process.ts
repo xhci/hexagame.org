@@ -18,7 +18,10 @@
 export const PROCESS_MARKS = 'abcdefghjkmnpqrstuvwxyz23456789';
 /** A machine can run no more processes than there are marks. */
 export const MAX_PROCESSES = PROCESS_MARKS.length;
-/** The random characters of a game ID, after its mark: about 49 bits, unguessable enough for a link that lives a few hours. */
+/**
+ * The random characters of a game ID, after its mark: about 49 bits,
+ * unguessable enough for a link that lives a few hours.
+ */
 export const GAME_ID_RANDOM = 10;
 /** The hex digits of a ticket for the line, after its mark. */
 export const TICKET_HEX = 32;
@@ -26,7 +29,10 @@ export const TICKET_HEX = 32;
 export interface Processes {
   /** This process's number, from 0. */
   own: number;
-  /** How many processes hold games on this machine, counting any still emptying after it was given fewer. */
+  /**
+   * How many processes hold games on this machine, counting any still
+   * emptying after it was given fewer.
+   */
   count: number;
   /**
    * How many of them take new games: those numbered below this. The rest are
@@ -49,13 +55,17 @@ export function readProcesses(env: Record<string, string | undefined>): Processe
     const raw = env[name];
     if (raw === undefined || raw === '') return fallback;
     const value = Number(raw);
-    if (!Number.isInteger(value) || value < least || value > MAX_PROCESSES) throw new Error(`${name} must be a whole number from ${least} to ${MAX_PROCESSES}, not "${raw}".`);
+    if (!Number.isInteger(value) || value < least || value > MAX_PROCESSES) {
+      throw new Error(`${name} must be a whole number from ${least} to ${MAX_PROCESSES}, not "${raw}".`);
+    }
     return value;
   };
   const own = read('PROCESS', 0, 0);
   if (own >= MAX_PROCESSES) throw new Error(`PROCESS must be below ${MAX_PROCESSES}, not ${own}.`);
   const count = read('PROCESSES', own + 1, 1);
-  if (own >= count) throw new Error(`PROCESS (${own}) must be below PROCESSES (${count}): processes are numbered from 0.`);
+  if (own >= count) {
+    throw new Error(`PROCESS (${own}) must be below PROCESSES (${count}): processes are numbered from 0.`);
+  }
   if (env.ACTIVE_PROCESSES === undefined || env.ACTIVE_PROCESSES === '') return { own, count };
   // More than there are is all of them: PROCESSES may have been set lower by hand.
   return { own, count, active: Math.min(read('ACTIVE_PROCESSES', count, 1), count) };
@@ -63,8 +73,8 @@ export function readProcesses(env: Record<string, string | undefined>): Processe
 
 /**
  * Whether this process may make a new game. One that is emptying may not: the
- * proxy sends it no new games, and a game it made would
- * keep it running after its other games ended.
+ * proxy sends it no new games, and a game it made would keep it running after
+ * its other games ended.
  */
 export const takesNewGames = (processes: Processes): boolean => processes.own < (processes.active ?? processes.count);
 

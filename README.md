@@ -70,19 +70,20 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
                          └───────────────────┘
 ```
 
-| Path | What it is |
-| --- | --- |
-| `shared/game.ts` | The rules. Pure functions, used by the server and the page. |
-| `shared/patch.ts` | The difference between two views, made by the server and applied by the page. |
-| `backend/server.ts` | The entry point: HTTP server, WebSocket server, cleanup timer. |
-| `backend/service.ts` | Message handling: create, join, act, broadcast. Plays the bots' moves. |
-| `backend/bot.ts` | How a bot chooses its next move, from its own seat's view. |
-| `backend/sqlite-store.ts` | Storage, with Node's built-in `node:sqlite`. |
-| `backend/queue.ts`, `backend/connections.ts` | The waiting line, WebSocket admission and rate limits. |
-| `backend/limits.ts` | Every limit the server keeps, each with its default and the environment variable that sets it. |
-| `backend/process.ts` | Which of a machine's game processes this is, when it runs several. |
-| `web/` | The page: TypeScript, no framework, an SVG board. `web/src/main.ts` draws it. |
-| `test/` | Tests of all of the above, run by Node's own test runner. |
+| Path                                         | What it is                                                                                                                                             |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `shared/game.ts`                             | The rules. Pure functions, used by the server and the page.                                                                                            |
+| `shared/patch.ts`                            | The difference between two views, made by the server and applied by the page.                                                                          |
+| `backend/server.ts`                          | The entry point: HTTP server, WebSocket server, cleanup timer.                                                                                         |
+| `backend/service.ts`                         | Message handling: create, join, act, broadcast. Plays the bots' moves.                                                                                 |
+| `backend/bot.ts`                             | How a bot chooses its next move, from its own seat's view.                                                                                             |
+| `backend/sqlite-store.ts`                    | Storage, with Node's built-in `node:sqlite`.                                                                                                           |
+| `backend/queue.ts`, `backend/connections.ts` | The waiting line, WebSocket admission and rate limits.                                                                                                 |
+| `backend/limits.ts`                          | Every limit the server keeps, each with its default and the environment variable that sets it.                                                         |
+| `backend/process.ts`                         | Which of a machine's game processes this is, when it runs several.                                                                                     |
+| `web/`                                       | The page: TypeScript, no framework, an SVG board.                                                                                                      |
+| `web/src/main.ts`                            | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
+| `test/`                                      | Tests of all of the above, run by Node's own test runner.                                                                                              |
 
 A client sends small actions (`{"action":"roll"}`) and never game state. It
 receives its whole view when it takes a seat, and after that only what
@@ -112,16 +113,16 @@ it. The WebSocket is at `/ws` on the same origin, and the proxy must pass
 upgrade requests through and leave `Host` unchanged. `GET /healthz` answers
 `ok`.
 
-| Variable | Default | Meaning |
-| --- | --- | --- |
-| `PORT` | `8787` | Port to listen on. |
-| `HOST` | all interfaces | Address to bind. Use `127.0.0.1` behind a proxy. |
-| `DATABASE_PATH` | `data/tilemonger.db` | The SQLite file. Its directory is created if missing. |
-| `NODE_ENV` | unset | Set it to `production` on a real server, which then refuses to start with `DICE_SEED`. |
-| `DICE_SEED` | unset | For tests only: fixes the board, the deck and every roll. |
-| `MAX_CONNECTIONS` | `3600` | WebSockets allowed open at once. Further players wait in line. Set it to what your machine can hold. |
-| `PROCESS`, `PROCESSES`, `ACTIVE_PROCESSES` | one process | For a machine that runs several game processes behind a proxy that sends each request to the process its game names. `backend/process.ts` says how. |
-| `METRICS_NAMESPACE` | unset | Reports how full the server is to Amazon CloudWatch under this namespace, once a minute. It needs an EC2 instance role allowed to. |
+| Variable                                   | Default              | Meaning                                                                                                                                             |
+| ------------------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`                                     | `8787`               | Port to listen on.                                                                                                                                  |
+| `HOST`                                     | all interfaces       | Address to bind. Use `127.0.0.1` behind a proxy.                                                                                                    |
+| `DATABASE_PATH`                            | `data/tilemonger.db` | The SQLite file. Its directory is created if missing.                                                                                               |
+| `NODE_ENV`                                 | unset                | Set it to `production` on a real server, which then refuses to start with `DICE_SEED`.                                                              |
+| `DICE_SEED`                                | unset                | For tests only: fixes the board, the deck and every roll.                                                                                           |
+| `MAX_CONNECTIONS`                          | `3600`               | WebSockets allowed open at once. Further players wait in line. Set it to what your machine can hold.                                                |
+| `PROCESS`, `PROCESSES`, `ACTIVE_PROCESSES` | one process          | For a machine that runs several game processes behind a proxy that sends each request to the process its game names. `backend/process.ts` says how. |
+| `METRICS_NAMESPACE`                        | unset                | Reports how full the server is to Amazon CloudWatch under this namespace, once a minute. It needs an EC2 instance role allowed to.                  |
 
 Every other limit can be set the same way. `backend/limits.ts` lists them.
 
@@ -131,7 +132,9 @@ file.
 
 ## Contributing
 
-Issues and pull requests are welcome.
+Issues and pull requests are welcome. Prettier lays the code out and ESLint
+looks for mistakes in it: `npm run format` before a commit, and `npm run lint`.
+The tests in CI run both.
 
 ## Licence
 

@@ -31,13 +31,18 @@ export function diff(before: unknown, after: unknown): Patch | null {
       return { set: after };
     }
     if (before.length !== after.length) return { set: after };
-    return children(before.map((_, i) => String(i)), (i) => diff(before[Number(i)], after[Number(i)]));
+    return children(
+      before.map((_, i) => String(i)),
+      i => diff(before[Number(i)], after[Number(i)]),
+    );
   }
 
   if (isObject(before) && isObject(after)) {
-    const drop = Object.keys(before).filter((key) => after[key] === undefined && before[key] !== undefined);
-    const patch = children(Object.keys(after).filter((key) => after[key] !== undefined), (key) =>
-      before[key] === undefined ? { set: after[key] } : diff(before[key], after[key]));
+    const drop = Object.keys(before).filter(key => after[key] === undefined && before[key] !== undefined);
+    const patch = children(
+      Object.keys(after).filter(key => after[key] !== undefined),
+      key => (before[key] === undefined ? { set: after[key] } : diff(before[key], after[key])),
+    );
     if (!drop.length) return patch;
     return { at: patch?.at ?? {}, drop };
   }
@@ -69,8 +74,8 @@ function children(keys: string[], patchFor: (key: string) => Patch | null): { at
 export function applyPatch<T>(value: T, patch: Patch): T {
   if ('set' in patch) return patch.set as T;
   if ('push' in patch) return [...(value as unknown[]).slice(patch.shift), ...patch.push] as T;
-  const copy: any = Array.isArray(value) ? [...value] : { ...value };
+  const copy = (Array.isArray(value) ? [...value] : { ...value }) as Record<string, unknown>;
   for (const [key, child] of Object.entries(patch.at)) copy[key] = applyPatch(copy[key], child);
   for (const key of patch.drop ?? []) delete copy[key];
-  return copy;
+  return copy as T;
 }

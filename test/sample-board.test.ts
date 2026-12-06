@@ -3,12 +3,19 @@ import { test } from 'node:test';
 import { MAX_PLAYERS, PIECE_LIMITS, TOKEN_SEQUENCE, pieceCount, redNumbersApart } from '../shared/game.ts';
 import { FALLBACK_SEED, sampleState, sampleView } from '../web/src/sample-board.ts';
 
-/** Seeds the test tries: a spread of them, the same on every run, as the page picks any; and the one it falls back on. */
-const SEEDS = [...Array.from({ length: 300 }, (_, i) => (Math.imul(i + 1, 2654435761) >>> 0)), FALLBACK_SEED];
+/**
+ * Seeds the test tries: a spread of them, the same on every run, as the page picks any;
+ * and the one it falls back on.
+ */
+const SEEDS = [...Array.from({ length: 300 }, (_, i) => Math.imul(i + 1, 2654435761) >>> 0), FALLBACK_SEED];
 
 test('the landing page’s board is a position a game could reach, whatever the seed', () => {
   for (const seed of SEEDS) {
-    try { checkPosition(seed); } catch (e) { throw new Error(`seed ${seed}: ${(e as Error).message}`, { cause: e }); }
+    try {
+      checkPosition(seed);
+    } catch (e) {
+      throw new Error(`seed ${seed}: ${(e as Error).message}`, { cause: e });
+    }
   }
 });
 
@@ -23,7 +30,9 @@ function checkPosition(seed: number) {
     for (const n of neighbours(c)) assert.equal(s.corners[n].owner, null, `corners ${c} and ${n}`);
   });
   for (let p = 0; p < MAX_PLAYERS; p++) {
-    for (const kind of ['path', 'outpost', 'town'] as const) assert.ok(pieceCount(s, p, kind) <= PIECE_LIMITS[kind], `${kind}s of player ${p}`);
+    for (const kind of ['path', 'outpost', 'town'] as const) {
+      assert.ok(pieceCount(s, p, kind) <= PIECE_LIMITS[kind], `${kind}s of player ${p}`);
+    }
     assert.ok(pieceCount(s, p, 'outpost') + pieceCount(s, p, 'town') >= 2, `player ${p} has their starting pieces`);
     assert.ok(pieceCount(s, p, 'path') >= 2, `player ${p} has their starting Paths`);
     // Every Path can be walked to from one of its owner's buildings along their own Paths,
@@ -33,14 +42,25 @@ function checkPosition(seed: number) {
     for (let grew = true; grew;) {
       grew = false;
       for (const l of mine) {
-        for (const [from, to] of [[l.a, l.b], [l.b, l.a]]) {
-          if (reached.has(from) && !reached.has(to) && [null, p].includes(s.corners[from].owner)) { reached.add(to); grew = true; }
+        for (const [from, to] of [
+          [l.a, l.b],
+          [l.b, l.a],
+        ]) {
+          if (reached.has(from) && !reached.has(to) && [null, p].includes(s.corners[from].owner)) {
+            reached.add(to);
+            grew = true;
+          }
         }
       }
     }
-    for (const l of mine) assert.ok(reached.has(l.a) && reached.has(l.b), `a Path of player ${p} between corners ${l.a} and ${l.b}`);
+    for (const l of mine) {
+      assert.ok(reached.has(l.a) && reached.has(l.b), `a Path of player ${p} between corners ${l.a} and ${l.b}`);
+    }
   }
-  assert.ok(s.corners.some(c => c.town), 'a Town is on the board');
+  assert.ok(
+    s.corners.some(c => c.town),
+    'a Town is on the board',
+  );
   assert.ok(s.raider !== null && s.tiles[s.raider].die !== null, 'the Raider has left the Barren Land');
   // Random numbers: the usual 18, no 6 or 8 beside another.
   assert.equal(s.numbers, 'random');

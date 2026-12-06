@@ -16,10 +16,15 @@ export function releaseOf(html: string): string | undefined {
   return [...html.matchAll(META)][0]?.[1];
 }
 
-/** `html` with its release set to `id`. It must have the tag exactly once: a second one would be a second answer. */
+/**
+ * `html` with its release set to `id`. It must have the tag exactly once: a
+ * second one would be a second answer.
+ */
 export function withRelease(html: string, id: string): string {
   if (!/^[0-9a-f]+$/.test(id)) throw new Error(`A release ID is hex digits, not "${id}".`);
-  if ([...html.matchAll(META)].length !== 1) throw new Error('index.html must have exactly one hexagame-release meta tag.');
+  if ([...html.matchAll(META)].length !== 1) {
+    throw new Error('index.html must have exactly one hexagame-release meta tag.');
+  }
   return html.replace(META, `<meta name="hexagame-release" content="${id}" />`);
 }
 
@@ -29,13 +34,18 @@ export function withRelease(html: string, id: string): string {
  *   none     they match, or one of them doesn't say (a server from before
  *            this, or a page that couldn't read its own)
  *   reload   they differ: load the page again, which brings the server's
+ *            release
  *   stale    they differ although this page already reloaded for that very
  *            release. Something is serving it an old page, and reloading
  *            again would loop.
- *
- * `reloadedFor` is the server release this tab last reloaded for, or ''.
  */
 export type ReleaseAction = 'none' | 'reload' | 'stale';
+
+/**
+ * What a page of release `own` should do on hearing the server is on
+ * `server`. `reloadedFor` is the server release this tab last reloaded for,
+ * or ''.
+ */
 export function releaseAction(own: string, server: unknown, reloadedFor: string): ReleaseAction {
   if (typeof server !== 'string' || !server || !own || server === own) return 'none';
   return reloadedFor === server ? 'stale' : 'reload';

@@ -1,4 +1,5 @@
 // Built assets are loaded once; serving them has no application startup effects.
+
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -74,7 +75,10 @@ export function siteRelease(assets: ReadonlyMap<string, Asset>): string | undefi
 }
 
 export function serveAsset(
-  request: IncomingMessage, response: ServerResponse, path: string, assets: ReadonlyMap<string, Asset>,
+  request: IncomingMessage,
+  response: ServerResponse,
+  path: string,
+  assets: ReadonlyMap<string, Asset>,
 ): void {
   const asset = assets.get(path);
   if (!asset) {

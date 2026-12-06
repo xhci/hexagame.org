@@ -33,21 +33,49 @@ import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, createServer } from 'node:http';
 import { join } from 'node:path';
 import { type WebSocket, WebSocketServer } from 'ws';
-import { AddressCounts, AddressRateLimit, LoadGate, RateLimit, clientAddress, closeFirmly, requestUrl, requireSeat, sendOrDrop, upgradeHandler } from './connections.ts';
+import { type LineKind, TOO_MANY_MESSAGES } from '../shared/admission.ts';
+import {
+  AddressCounts,
+  AddressRateLimit,
+  LoadGate,
+  RateLimit,
+  clientAddress,
+  closeFirmly,
+  requestUrl,
+  requireSeat,
+  sendOrDrop,
+  upgradeHandler,
+} from './connections.ts';
 import { diceFor } from './dice.ts';
 import { createHttpHandler } from './http.ts';
 import {
-  CREATE_BURST, CREATE_LIMIT, CREATE_RESUME, CREATES_PER_MINUTE, JOIN_LIMIT, JOIN_RESUME, JOIN_TIMEOUT_MS, LISTEN_BACKLOG,
-  MAX_BUFFERED_BYTES, MAX_CACHED_LAYOUTS, MAX_CONNECTIONS, MAX_MESSAGE_BYTES, MAX_PER_ADDRESS, MAX_TICKETS_PER_ADDRESS,
-  MESSAGE_BURST, MESSAGES_PER_SECOND, QUEUE_REQUEST_BURST, QUEUE_REQUESTS_PER_SECOND, TICKET_BURST, TICKETS_PER_MINUTE,
+  CREATE_BURST_PER_ADDRESS,
+  CREATE_LIMIT,
+  CREATE_RESUME,
+  CREATES_PER_MINUTE,
+  JOIN_LIMIT,
+  JOIN_RESUME,
+  JOIN_TIMEOUT_MS,
+  LISTEN_BACKLOG,
+  MAX_BUFFERED_BYTES,
+  MAX_CACHED_LAYOUTS,
+  MAX_CONNECTIONS,
+  MAX_CONNECTIONS_PER_ADDRESS,
+  MAX_MESSAGE_BYTES,
+  MAX_TICKETS_PER_ADDRESS,
+  MESSAGE_BURST,
+  MESSAGES_PER_SECOND,
+  QUEUE_REQUEST_BURST,
+  QUEUE_REQUESTS_PER_SECOND,
+  TICKET_BURST,
+  TICKETS_PER_MINUTE,
 } from './limits.ts';
-import { loadSite, siteRelease } from './static-site.ts';
-import { databasePathFor, elsewhere, markOf, portFor, readProcesses } from './process.ts';
 import { forProcess, reportEvery } from './metrics.ts';
+import { databasePathFor, elsewhere, markOf, portFor, readProcesses } from './process.ts';
 import { AdmissionQueue } from './queue.ts';
 import { GameService } from './service.ts';
-import { type LineKind, TOO_MANY_MESSAGES } from '../shared/admission.ts';
 import { SqliteStore } from './sqlite-store.ts';
+import { loadSite, siteRelease } from './static-site.ts';
 
 const processes = readProcesses(process.env);
 const PORT = portFor(Number(process.env.PORT ?? 8787), processes);
@@ -100,16 +128,21 @@ const sockets = new Map<string, WebSocket>();
 /** The client address (see clientAddress) of each admitted connection. */
 const connectionAddresses = new Map<string, string>();
 /** How many new games each address may still start. */
-const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST);
-/** How many requests to the line each address may still make, and how many of those may take a ticket. */
+const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST_PER_ADDRESS);
+/**
+ * How many requests to the line each address may still make, and how many of
+ * those may take a ticket.
+ */
 const queueRequests = new AddressRateLimit(QUEUE_REQUESTS_PER_SECOND, QUEUE_REQUEST_BURST);
 const ticketRequests = new AddressRateLimit(TICKETS_PER_MINUTE / 60, TICKET_BURST);
 const creating = new LoadGate(CREATE_LIMIT, CREATE_RESUME);
 const joining = new LoadGate(JOIN_LIMIT, JOIN_RESUME);
+
 function countConnections(): void {
   creating.update(sockets.size);
   joining.update(sockets.size);
 }
+
 const service = new GameService(
   store,
   (id, payload) => {
@@ -118,19 +151,19 @@ const service = new GameService(
     sendOrDrop(socket, JSON.stringify(payload), MAX_BUFFERED_BYTES);
   },
   {
-    hasCreateBudget: (id) => {
+    hasCreateBudget: id => {
       const address = connectionAddresses.get(id);
       return address !== undefined && createBudgets.has(address);
     },
-    spendCreateBudget: (id) => {
+    spendCreateBudget: id => {
       const address = connectionAddresses.get(id);
       if (address !== undefined) createBudgets.take(address);
     },
-    canCreate: (id) => usePass(id, 'create'),
+    canCreate: id => usePass(id, 'create'),
     // Play again: the connection is already open, so it needs no room of its
     // own, only that new games aren't paused and nobody is in line for one.
     canCreateFromGame: () => creating.open && queue.hasPriority('create'),
-    canTakeNewSeat: (id) => usePass(id, 'join'),
+    canTakeNewSeat: id => usePass(id, 'join'),
     processes,
     close: (id, code, reason) => {
       const socket = sockets.get(id);
@@ -159,46 +192,63 @@ const addresses = new AddressCounts();
 const queue = new AdmissionQueue({
   // While a kind is paused, the line lets it in only below its resume level,
   // the same level at which it opens again to everyone.
-  limit: (kind) =>
-    kind === 'create' ? (creating.open ? CREATE_LIMIT : CREATE_RESUME)
-    : kind === 'join' ? (joining.open ? JOIN_LIMIT : JOIN_RESUME)
-    : MAX_CONNECTIONS,
+  limit: kind =>
+    kind === 'create'
+      ? creating.open
+        ? CREATE_LIMIT
+        : CREATE_RESUME
+      : kind === 'join'
+        ? joining.open
+          ? JOIN_LIMIT
+          : JOIN_RESUME
+        : MAX_CONNECTIONS,
   connections: () => sockets.size,
-  connectionsFrom: (address) => addresses.get(address),
-  maxPerAddress: MAX_PER_ADDRESS,
+  connectionsFrom: address => addresses.get(address),
+  maxPerAddress: MAX_CONNECTIONS_PER_ADDRESS,
   maxTicketsPerAddress: MAX_TICKETS_PER_ADDRESS,
   mark: markOf(processes),
 });
-const http = createServer(createHttpHandler({
-  assets, queue, queueRequests, ticketRequests,
-  holdsSeat: (gameId, token) => service.holdsSeat(gameId, token, now()),
-  canRejoin: (gameId, rejoin) => service.canRejoin(gameId, rejoin, now()),
-  elsewhere: (gameId) => elsewhere(processes, gameId),
-  status: () => ({
-    creating: creating.open && queue.hasPriority('create'),
-    joining: joining.open && queue.hasPriority('join'),
+
+const http = createServer(
+  createHttpHandler({
+    assets,
+    queue,
+    queueRequests,
+    ticketRequests,
+    holdsSeat: (gameId, token) => service.holdsSeat(gameId, token, now()),
+    canRejoin: (gameId, rejoin) => service.canRejoin(gameId, rejoin, now()),
+    elsewhere: gameId => elsewhere(processes, gameId),
+    status: () => ({
+      creating: creating.open && queue.hasPriority('create'),
+      joining: joining.open && queue.hasPriority('join'),
+    }),
+    release: siteRelease(assets),
+    onError: error => console.error(error),
   }),
-  release: siteRelease(assets),
-  onError: error => console.error(error),
-}));
+);
 
 /** What a ticket spent at connect time was for, until the connection gets its id. */
 const ticketKinds = new WeakMap<IncomingMessage, LineKind>();
 /** Connections that came in on a ticket for a create or join, until they use it. */
 const passes = new Map<string, LineKind>();
+
 /** True once, if this connection came through the line to do `kind`. */
 function usePass(id: string, kind: LineKind): boolean {
   if (passes.get(id) !== kind) return false;
   passes.delete(id);
   return true;
 }
+
 // Every connection spends a ticket; the queue owns all capacity decisions.
-http.on('upgrade', upgradeHandler(wss, '/ws', (request) => {
-  const ticket = requestUrl(request.url)?.searchParams.get('ticket');
-  const kind = ticket ? queue.redeem(ticket) : null;
-  if (kind) ticketKinds.set(request, kind);
-  return kind !== null;
-}));
+http.on(
+  'upgrade',
+  upgradeHandler(wss, '/ws', request => {
+    const ticket = requestUrl(request.url)?.searchParams.get('ticket');
+    const kind = ticket ? queue.redeem(ticket) : null;
+    if (kind) ticketKinds.set(request, kind);
+    return kind !== null;
+  }),
+);
 
 wss.on('connection', (socket, request) => {
   const id = randomUUID();
@@ -265,30 +315,45 @@ const offers = setInterval(() => guard(() => service.expireOffers(now())), OFFER
 const bots = setInterval(() => guard(() => service.playBots(now())), BOT_SWEEP_MS);
 const folding = setInterval(() => guard(() => store.foldChanges(now())), FOLD_MS);
 const reclaimTimer = setInterval(() => guard(reclaim), RECLAIM_MS);
-// How full this process is, for the alarms that email whoever runs the game: its sockets, the same as a share of its limit, and the
-// people waiting in its line. Each is reported for the machine and again
-// under this process's number (backend/metrics.ts).
+
+// How full this process is, for the alarms that email whoever runs the game:
+// its sockets, the same as a share of its limit, and the people waiting in
+// its line. Each is reported for the machine and again under this process's
+// number (backend/metrics.ts).
 const stopReporting = process.env.METRICS_NAMESPACE
   ? reportEvery(REPORT_MS, {
       namespace: process.env.METRICS_NAMESPACE,
-      read: () => forProcess([
-        { name: 'Connections', value: sockets.size, unit: 'Count' },
-        { name: 'ConnectionsPercent', value: Math.round((1000 * sockets.size) / MAX_CONNECTIONS) / 10, unit: 'Percent' },
-        { name: 'Waiting', value: queue.waiting(), unit: 'Count' },
-      ], processes.own),
+      read: () =>
+        forProcess(
+          [
+            { name: 'Connections', value: sockets.size, unit: 'Count' },
+            {
+              name: 'ConnectionsPercent',
+              value: Math.round((1000 * sockets.size) / MAX_CONNECTIONS) / 10,
+              unit: 'Percent',
+            },
+            { name: 'Waiting', value: queue.waiting(), unit: 'Count' },
+          ],
+          processes.own,
+        ),
     })
   : undefined;
 
 // The queue of connections waiting to be accepted is longer than Node's own:
 // after a restart every player comes back at once (LISTEN_BACKLOG).
 http.listen({ port: PORT, host: HOST, backlog: LISTEN_BACKLOG }, () => {
-  console.log(`Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`);
-  if (dice.seed !== null) console.warn(`DICE_SEED is ${dice.seed}: the board and every roll can be worked out. For tests only.`);
+  console.log(
+    `Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, ` +
+      `page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`,
+  );
+  if (dice.seed !== null) {
+    console.warn(`DICE_SEED is ${dice.seed}: the board and every roll can be worked out. For tests only.`);
+  }
   // So the log shows the limits this process started with.
-  const heap = process.execArgv.find((argument) => argument.startsWith('--max-old-space-size='))?.split('=')[1];
+  const heap = process.execArgv.find(argument => argument.startsWith('--max-old-space-size='))?.split('=')[1];
   console.log(
     `Limits: ${MAX_CONNECTIONS} WebSockets; new games pause at ${CREATE_LIMIT} and new seats at ${JOIN_LIMIT}; ` +
-    `${MAX_CACHED_LAYOUTS} board layouts kept; Node's memory cap ${heap ? `${heap} MB` : 'not set'}`,
+      `${MAX_CACHED_LAYOUTS} board layouts kept; Node's memory cap ${heap ? `${heap} MB` : 'not set'}`,
   );
 });
 
@@ -315,5 +380,6 @@ function shutdown(): void {
   // Don't wait forever on a socket that won't close.
   setTimeout(() => process.exit(0), 5000).unref();
 }
+
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);

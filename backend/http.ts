@@ -1,11 +1,11 @@
 // HTTP routes with explicit dependencies, usable without starting the server.
+
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { LINE_KINDS, type LineKind } from '../shared/admission.ts';
+import { LINE_KINDS, PAGE_OUT_OF_DATE, type LineKind } from '../shared/admission.ts';
 import { REJOIN_GONE } from '../shared/game.ts';
-import { PAGE_OUT_OF_DATE } from '../shared/admission.ts';
-import { isTicket } from './process.ts';
 import { clientAddress, requestUrl, sameOrigin, type AddressRateLimit } from './connections.ts';
 import { MAX_REQUEST_BODY_BYTES } from './limits.ts';
+import { isTicket } from './process.ts';
 import type { AdmissionQueue } from './queue.ts';
 import { serveAsset, type Asset } from './static-site.ts';
 
@@ -26,8 +26,8 @@ export interface HttpDependencies {
   status: () => { creating: boolean; joining: boolean };
   /**
    * The release of the page this server serves, sent with every ticket so a
-   * page from another release can reload itself. Undefined if
-   * the site doesn't say.
+   * page from another release can reload itself. Undefined if the site
+   * doesn't say.
    */
   release?: string;
   onError: (error: unknown) => void;
@@ -46,11 +46,20 @@ export function createHttpHandler(dependencies: HttpDependencies) {
 
 /** Answers with a small JSON body that must not be cached. */
 function json(response: ServerResponse, status: number, value: unknown): void {
-  response.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }).end(JSON.stringify(value));
+  response
+    .writeHead(status, {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+    })
+    .end(JSON.stringify(value));
 }
 
 /** Reads a small JSON request body, or null if it's missing, too big or not JSON. */
-async function readJson(request: IncomingMessage, maxBytes = MAX_REQUEST_BODY_BYTES): Promise<Record<string, unknown> | null> {
+async function readJson(
+  request: IncomingMessage,
+  maxBytes = MAX_REQUEST_BODY_BYTES,
+): Promise<Record<string, unknown> | null> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of request) {
@@ -68,11 +77,13 @@ async function readJson(request: IncomingMessage, maxBytes = MAX_REQUEST_BODY_BY
 
 /**
  * The line (see backend/queue.ts):
- *   POST   /queue?kind=create|join|return   take a ticket; a return sends {gameId, token} for the seat it holds,
- *                                            or {gameId, rejoin} from a rejoin link. A join and a return also name
- *                                            their game in the address, `&game=<id>`, as GET /status does from an
- *                                            invite link. This server ignores it: it is there for a proxy to send
- *                                            the request to the process that holds the game.
+ *   POST   /queue?kind=create|join|return   take a ticket; a return sends {gameId, token} for the
+ *                                            seat it holds, or {gameId, rejoin} from a rejoin link.
+ *                                            A join and a return also name their game in the
+ *                                            address, `&game=<id>`, as GET /status does from an
+ *                                            invite link. This server ignores it: it is there for a
+ *                                            proxy to send the request to the process that holds
+ *                                            the game.
  *   GET    /queue/<ticket>                  where it stands; refreshes it
  *   DELETE /queue/<ticket>                  give it up
  * Waiting: {ticket, position}. Your turn: {ticket, go: true, reservedForMs},
@@ -81,10 +92,16 @@ async function readJson(request: IncomingMessage, maxBytes = MAX_REQUEST_BODY_BY
  * server serves: every connection starts with one, so that is where a page
  * left open across a deploy finds out.
  */
-async function handleQueue(request: IncomingMessage, response: ServerResponse, url: URL, dependencies: HttpDependencies): Promise<void> {
+async function handleQueue(
+  request: IncomingMessage,
+  response: ServerResponse,
+  url: URL,
+  dependencies: HttpDependencies,
+): Promise<void> {
   const { queue, queueRequests, ticketRequests, holdsSeat, canRejoin, release, elsewhere = () => false } = dependencies;
   const address = clientAddress(request);
-  const tooMany = () => json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
+  const tooMany = () =>
+    json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
   if (!queueRequests.take(address)) return tooMany();
   const ticket = url.pathname.slice('/queue/'.length);
   if (url.pathname === '/queue' && request.method === 'POST') {
@@ -124,7 +141,11 @@ async function handleQueue(request: IncomingMessage, response: ServerResponse, u
     }
     const entered = queue.enter(kind, address, seat);
     if (entered === 'line-full') return json(response, 503, { error: 'The line is full. Try again in a few minutes.' });
-    if (entered === 'too-many-from-address') return json(response, 429, { error: 'Too many people on your network are connected or waiting. Try again in a few minutes.' });
+    if (entered === 'too-many-from-address') {
+      return json(response, 429, {
+        error: 'Too many people on your network are connected or waiting. Try again in a few minutes.',
+      });
+    }
     ticketRequests.take(address);
     return json(response, 200, release ? { ...entered, release } : entered);
   }
@@ -140,7 +161,11 @@ async function handleQueue(request: IncomingMessage, response: ServerResponse, u
   json(response, 404, { error: 'Not found' });
 }
 
-async function serve(request: IncomingMessage, response: ServerResponse, dependencies: HttpDependencies): Promise<void> {
+async function serve(
+  request: IncomingMessage,
+  response: ServerResponse,
+  dependencies: HttpDependencies,
+): Promise<void> {
   const url = requestUrl(request.url);
   if (!url) {
     response.writeHead(400, { 'content-type': 'text/plain' }).end('Bad request');
@@ -163,8 +188,8 @@ async function serve(request: IncomingMessage, response: ServerResponse, depende
   }
   if (path === '/status') {
     // The landing page and invite links ask before offering "Create game" or
-    // "Join game", without opening a WebSocket.
-    // Paused also while anyone is in line for it, so newcomers queue behind them.
+    // "Join game", without opening a WebSocket. Paused also while anyone is in
+    // line for it, so newcomers queue behind them.
     const body = JSON.stringify(dependencies.status());
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);

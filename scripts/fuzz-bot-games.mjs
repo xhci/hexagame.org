@@ -5,11 +5,11 @@
 //   npm run fuzz -- --minutes 60 --jobs 4
 //   npm run fuzz -- --numbers random
 //
-// CI plays that test with one seed, so a deploy never waits on chance.
-// This plays it with as many seeds as there is time
-// for, on a developer's machine, and is never run by CI. Each run is a
-// process of its own, `node --test` with BOT_GAMES_SEED set, so a failure here
-// is a failure there, and the command it prints plays the same games again.
+// CI plays that test with one seed, so a deploy never waits on chance. This
+// plays it with as many seeds as there is time for, on a developer's machine,
+// and is never run by CI. Each run is a process of its own, `node --test`
+// with BOT_GAMES_SEED set, so a failure here is a failure there, and the
+// command it prints plays the same games again.
 //
 // A run fails when a save does not load back as it was saved, here or after
 // a kill; when the server refuses a move the bots chose by the rules; when
@@ -59,7 +59,10 @@ const { values: options } = parseArgs({
 });
 
 if (options.help) {
-  console.log('Usage: npm run fuzz -- [--jobs N] [--runs N] [--minutes M] [--timeout S] [--stop] [--out DIR] [--numbers standard|random]');
+  console.log(
+    'Usage: npm run fuzz -- [--jobs N] [--runs N] [--minutes M] [--timeout S] [--stop] [--out DIR] ' +
+      '[--numbers standard|random]',
+  );
   process.exit(0);
 }
 
@@ -106,9 +109,11 @@ let killedBy = null;
 
 const elapsed = () => {
   const s = Math.floor((Date.now() - started) / 1000);
-  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const two = n => String(n).padStart(2, '0');
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
-const status = () => `${elapsed()}  ${passed + failures.length} runs, ${failures.length} failed, ${running.size} under way`;
+const status = () =>
+  `${elapsed()}  ${passed + failures.length} runs, ${failures.length} failed, ${running.size} under way`;
 
 /** Kills a run and the test process it started. Synchronous, so that it works as this script exits. */
 function kill(child) {
@@ -141,15 +146,19 @@ function shown(path) {
 
 /** The first line of the output that says what failed, or else the signal the run died by. */
 function firstError(output, signal) {
-  const lines = output.split('\n').map((line) => line.trim());
-  const failing = lines.findIndex((line) => line.startsWith('✖ failing tests'));
+  const lines = output.split('\n').map(line => line.trim());
+  const failing = lines.findIndex(line => line.startsWith('✖ failing tests'));
   const from = failing >= 0 ? lines.slice(failing) : lines;
-  return from.find((line) => /Error|refused|Expected|assert/i.test(line)) ?? from.find((line) => line.startsWith('✖')) ?? (signal ? `died by ${signal}` : 'no message');
+  return (
+    from.find(line => /Error|refused|Expected|assert/i.test(line)) ??
+    from.find(line => line.startsWith('✖')) ??
+    (signal ? `died by ${signal}` : 'no message')
+  );
 }
 
 /** Plays the test once with this seed, and settles when it is done. */
 function play(seed) {
-  return new Promise((done) => {
+  return new Promise(done => {
     const child = spawn(process.execPath, ['--test', '--test-name-pattern', TEST_NAME, TEST_FILE], {
       cwd: root,
       env: { ...process.env, BOT_GAMES_SEED: String(seed), BOT_GAMES_NUMBERS: options.numbers },
@@ -162,10 +171,17 @@ function play(seed) {
     });
     running.add(child);
     let output = '';
-    child.stdout.on('data', (chunk) => { output += chunk; });
-    child.stderr.on('data', (chunk) => { output += chunk; });
+    child.stdout.on('data', chunk => {
+      output += chunk;
+    });
+    child.stderr.on('data', chunk => {
+      output += chunk;
+    });
     let hung = false;
-    const timer = setTimeout(() => { hung = true; kill(child); }, timeoutMs);
+    const timer = setTimeout(() => {
+      hung = true;
+      kill(child);
+    }, timeoutMs);
     child.on('close', (code, signal) => {
       clearTimeout(timer);
       running.delete(child);
@@ -178,7 +194,10 @@ function play(seed) {
         const reason = hung ? `took longer than ${timeoutMs / 1000} s` : firstError(output, signal);
         mkdirSync(outDir, { recursive: true });
         const log = join(outDir, `${seed}.log`);
-        writeFileSync(log, `${numbersEnv}BOT_GAMES_SEED=${seed}\nexit ${code ?? signal}${hung ? ' (hung)' : ''}\n\n${output}`);
+        writeFileSync(
+          log,
+          `${numbersEnv}BOT_GAMES_SEED=${seed}\nexit ${code ?? signal}${hung ? ' (hung)' : ''}\n\n${output}`,
+        );
         failures.push({ seed, reason, log });
         console.log(`\nFAILED  ${numbersEnv}BOT_GAMES_SEED=${seed}: ${reason}`);
         console.log(`        output: ${shown(log)}`);
@@ -221,7 +240,9 @@ process.on('exit', () => {
   for (const child of running) kill(child);
 });
 
-console.log(`Playing "${TEST_NAME}" with random seeds and ${options.numbers} numbers, ${jobs} at a time. Ctrl-C to stop.`);
+console.log(
+  `Playing "${TEST_NAME}" with random seeds and ${options.numbers} numbers, ${jobs} at a time. Ctrl-C to stop.`,
+);
 const ticker = setInterval(() => console.log(status()), 30_000);
 await Promise.all(Array.from({ length: jobs }, worker));
 clearInterval(ticker);
