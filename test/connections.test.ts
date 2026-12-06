@@ -226,7 +226,15 @@ test('a ticket is not spent on an upgrade whose handshake fails', async () => {
     const raw = connect(port, '127.0.0.1');
     await once(raw, 'connect');
     const target = new URL(url);
-    raw.write(`GET ${target.pathname}${target.search} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n\r\n`);
+    raw.write([
+      `GET ${target.pathname}${target.search} HTTP/1.1`,
+      'Host: 127.0.0.1',
+      'Upgrade: websocket',
+      'Connection: Upgrade',
+      'Sec-WebSocket-Version: 13',
+      '',
+      '',
+    ].join('\r\n'));
     const [reply] = await once(raw, 'data');
     assert.match(String(reply), /^HTTP\/1\.1 400/);
     raw.destroy();

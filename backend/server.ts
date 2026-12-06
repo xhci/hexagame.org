@@ -304,7 +304,8 @@ const stopReporting = process.env.METRICS_NAMESPACE
 // after a restart every player comes back at once (LISTEN_BACKLOG).
 http.listen({ port: PORT, host: HOST, backlog: LISTEN_BACKLOG }, () => {
   console.log(
-    `Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`,
+    `Hexagame: http://${HOST ?? 'localhost'}:${PORT} (database: ${DATABASE_PATH}, ` +
+      `page release: ${siteRelease(assets) ?? 'none'}, process ${processes.own} of ${processes.count})`,
   );
   if (dice.seed !== null) {
     console.warn(`DICE_SEED is ${dice.seed}: the board and every roll can be worked out. For tests only.`);

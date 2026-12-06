@@ -505,7 +505,8 @@ export class SqliteStore implements Store {
           }
         } else {
           console.error(
-            `Game ${id}: saved changes left out (${later.length}), because its row was written since by a release that keeps none.`,
+            `Game ${id}: saved changes left out (${later.length}), ` +
+              'because its row was written since by a release that keeps none.',
           );
         }
         // Either way these changes are done with, and are about to be deleted.

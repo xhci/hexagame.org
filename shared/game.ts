@@ -1746,7 +1746,9 @@ function acceptOffer(state: GameState, player: number, action: ActionOf<'accept'
     return;
   }
   if (offer.accepted?.includes(player)) fail('You already accepted this offer.');
-  if (!hasResources(state.players[player].hand, offer.want)) fail('You don’t have the resources this offer asks for.');
+  if (!hasResources(state.players[player].hand, offer.want)) {
+    fail('You don’t have the resources this offer asks for.');
+  }
   offer.accepted = [...offer.accepted ?? [], player];
   if (!awaitsAnyone(state, offer)) delete offer.expiresAt;
 }

@@ -168,7 +168,8 @@ export const JOIN_LIMIT = envLimit('JOIN_LIMIT', derived.joinLimit);
 export const JOIN_RESUME = envLimit('JOIN_RESUME', resumeBelow(JOIN_LIMIT, MAX_CONNECTIONS));
 if (!(CREATE_LIMIT <= JOIN_LIMIT && JOIN_LIMIT <= MAX_CONNECTIONS)) {
   throw new Error(
-    `Limits must satisfy CREATE_LIMIT (${CREATE_LIMIT}) <= JOIN_LIMIT (${JOIN_LIMIT}) <= MAX_CONNECTIONS (${MAX_CONNECTIONS}).`,
+    `Limits must satisfy CREATE_LIMIT (${CREATE_LIMIT}) <= JOIN_LIMIT (${JOIN_LIMIT}) ` +
+      `<= MAX_CONNECTIONS (${MAX_CONNECTIONS}).`,
   );
 }
 /** A socket that hasn't created or joined a game by now is closed. */

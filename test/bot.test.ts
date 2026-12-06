@@ -192,7 +192,7 @@ function playOut(seed: number, kinds: ('bot' | 'person')[], numbers: NumberLayou
         // An offer to a person on their turn waits on nobody, and may come to nothing.
         const fallback = fallbackMove(view);
         assert.ok(
-          fallback || action.action === 'offer' && game.turn !== player,
+          fallback || (action.action === 'offer' && game.turn !== player),
           `seed ${seed}: no fallback for ${JSON.stringify(action)}`,
         );
         if (fallback) {
@@ -209,9 +209,8 @@ function playOut(seed: number, kinds: ('bot' | 'person')[], numbers: NumberLayou
         applyAction(game, player, action, rng, ms);
       } catch (error) {
         if (error instanceof GameError) {
-          assert.fail(
-            `seed ${seed}: the rules refused ${JSON.stringify(action)} from ${kinds[player]} ${player}: ${error.message}`,
-          );
+          const move = `${JSON.stringify(action)} from ${kinds[player]} ${player}`;
+          assert.fail(`seed ${seed}: the rules refused ${move}: ${error.message}`);
         }
         throw error;
       }
@@ -481,7 +480,7 @@ function trail(game: GameState, n: number, avoid: Set<number>): number[] {
     if (links.length === n) return links;
     for (let i = 0; i < game.links.length; i++) {
       const l = game.links[i];
-      if (l.owner !== null || l.a !== corner && l.b !== corner) continue;
+      if (l.owner !== null || (l.a !== corner && l.b !== corner)) continue;
       const next = l.a === corner ? l.b : l.a;
       if (seen.has(next) || !free(next)) continue;
       const found = walk(next, [...links, i], new Set([...seen, next]));

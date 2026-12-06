@@ -22,7 +22,8 @@ function startedWith(variables: Record<string, string>): Record<string, number> 
   const names = SETTINGS.map((setting) => setting.variable);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !names.includes(name)));
   const script = `import * as limits from ${JSON.stringify(new URL('../backend/limits.ts', import.meta.url).href)};
-    console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(SETTINGS)}.map((setting) => [setting.variable, limits[setting.exported]]))));`;
+    const settings = ${JSON.stringify(SETTINGS)};
+    console.log(JSON.stringify(Object.fromEntries(settings.map((s) => [s.variable, limits[s.exported]]))));`;
   const output = execFileSync(
     process.execPath,
     ['--input-type=module', '--no-warnings', '-e', script],

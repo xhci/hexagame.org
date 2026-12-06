@@ -67,7 +67,7 @@ function edgesToOpenCorner(v: GameView, me: number, from: number): number {
       // A pathway can't go on through someone else's Outpost.
       if (v.corners[corner].owner !== null && v.corners[corner].owner !== me) continue;
       for (const link of v.links) {
-        if (link.a !== corner && link.b !== corner || link.owner !== null && link.owner !== me) continue;
+        if ((link.a !== corner && link.b !== corner) || (link.owner !== null && link.owner !== me)) continue;
         const other = link.a === corner ? link.b : link.a;
         if (!seen.has(other)) {
           seen.add(other);

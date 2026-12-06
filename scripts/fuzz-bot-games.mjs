@@ -60,7 +60,8 @@ const { values: options } = parseArgs({
 
 if (options.help) {
   console.log(
-    'Usage: npm run fuzz -- [--jobs N] [--runs N] [--minutes M] [--timeout S] [--stop] [--out DIR] [--numbers standard|random]',
+    'Usage: npm run fuzz -- [--jobs N] [--runs N] [--minutes M] [--timeout S] [--stop] [--out DIR] ' +
+      '[--numbers standard|random]',
   );
   process.exit(0);
 }
@@ -108,7 +109,8 @@ let killedBy = null;
 
 const elapsed = () => {
   const s = Math.floor((Date.now() - started) / 1000);
-  return `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+  const two = n => String(n).padStart(2, '0');
+  return `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 };
 const status = () =>
   `${elapsed()}  ${passed + failures.length} runs, ${failures.length} failed, ${running.size} under way`;

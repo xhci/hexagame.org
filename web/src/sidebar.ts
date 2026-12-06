@@ -37,8 +37,9 @@ function resourcesPanel(v: GameView): string {
     const amount = gain && gain.expires > Date.now() ? gain.amount : 0;
     const change = amount > 0 ? ' resource-received' : amount < 0 ? ' resource-spent' : '';
     const said = `${amount > 0 ? 'Received' : 'Used or lost'} ${Math.abs(amount)} ${r}`;
+    const sign = amount > 0 ? '+' : '−';
     const badge = amount
-      ? `<span class="resource-gain" role="status" aria-label="${said}">${amount > 0 ? '+' : '−'}${Math.abs(amount)}</span>`
+      ? `<span class="resource-gain" role="status" aria-label="${said}">${sign}${Math.abs(amount)}</span>`
       : '';
     return (
       `<span class="chip${change}" data-resource-gain="${r}" style="--c:${RESOURCE_COLOR[r]}">` +
@@ -205,7 +206,8 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
 function playerTrades(v: GameView): string {
   const context = v.active === v.you
     ? ''
-    : `<p class="trade-context">It’s <b>${esc(v.players[v.turn].name)}</b>’s turn, so you can only trade with them.</p>`;
+    : `<p class="trade-context">It’s <b>${esc(v.players[v.turn].name)}</b>’s turn, ` +
+      'so you can only trade with them.</p>';
   const problem = tradeProblem(v, draft.give, draft.want);
   const heads = RESOURCES.map(r => `<span class="trade-resource">${r}</span>`).join('');
   const shortfall = tradeShortfall(v, draft.give) ? ' class="shortfall"' : '';

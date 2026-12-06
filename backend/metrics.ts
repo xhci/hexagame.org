@@ -213,9 +213,8 @@ export function createReporter(options: ReporterOptions): { report: () => Promis
       return true;
     } catch (error) {
       if (!failing) {
-        log(
-          `Could not report to CloudWatch; trying again each minute: ${error instanceof Error ? error.message : String(error)}`,
-        );
+        const why = error instanceof Error ? error.message : String(error);
+        log(`Could not report to CloudWatch; trying again each minute: ${why}`);
       }
       failing = true;
       return false;

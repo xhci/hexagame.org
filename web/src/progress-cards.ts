@@ -57,15 +57,17 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   if (kind === 'achievement') {
     const worth = `${copies.length} ${copies.length === 1 ? 'Point' : 'Points'} · hidden`;
     return (
-      `<article id="progress-card-${displayId}" data-card-kind="achievement" class="progress-card point-card" tabindex="-1"` +
-      ` title="${DESCRIPTIONS.achievement}"><h3>${name}</h3>${tags}<span class="card-worth">${worth}</span></article>`
+      `<article id="progress-card-${displayId}" data-card-kind="achievement" class="progress-card point-card"` +
+      ` tabindex="-1" title="${DESCRIPTIONS.achievement}"><h3>${name}</h3>${tags}` +
+      `<span class="card-worth">${worth}</span></article>`
     );
   }
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
   const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
   const unplayable = reason ? `disabled title="${reason}"` : '';
   const play = v.phase === 'play'
-    ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ${unplayable}>Play</button>`
+    ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ` +
+      `${unplayable}>Play</button>`
     : '';
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
@@ -106,8 +108,9 @@ function discoveryPicker(v: GameView, index: number): string {
   const options = RESOURCES.map(r => {
     // The other choice may already have taken the supply's last one.
     const available = v.supply[r] - (ui.discoveryChoices[1 - index] === r ? 1 : 0);
+    const gone = available <= 0 ? 'disabled' : '';
     return (
-      `<button type="button" data-act="chooseDiscovery" data-slot="${index}" data-resource="${r}" ${available <= 0 ? 'disabled' : ''}>` +
+      `<button type="button" data-act="chooseDiscovery" data-slot="${index}" data-resource="${r}" ${gone}>` +
       `<i style="background:${RESOURCE_COLOR[r]}" aria-hidden="true"></i><span>${r}</span>` +
       `<small>${Math.max(0, available)} available</small></button>`
     );

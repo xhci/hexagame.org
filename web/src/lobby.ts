@@ -28,7 +28,8 @@ function seat(v: GameView, i: number): string {
   const you = i === v.you ? ' <em>you</em>' : '';
   const presence = p.bot ? ' <em>bot</em>' : p.connected ? '' : ' <em>away</em>';
   const button = p.bot
-    ? `<button class="remove-bot" data-act="removeBot" data-player="${i}" aria-label="Remove ${esc(p.name)}">Remove</button>`
+    ? `<button class="remove-bot" data-act="removeBot" data-player="${i}" aria-label="Remove ${esc(p.name)}">` +
+      'Remove</button>'
     : rejoinButton(p, i, v.you);
   return (
     `<li><span class="dot" style="background:${PLAYER_COLORS[p.color]}"></span>` +
@@ -123,7 +124,8 @@ export function lobbyCard(v: GameView): string {
     // The other way to invite, for someone here. A full lobby hides it but
     // keeps its space: the start button must not jump up to where a color was.
     `<div class="same-device${room ? '' : ' full'}"><p class="hint">More than one person on this device?</p>` +
-    `<button class="secondary" ${room ? 'data-act="newTab"' : 'disabled'}>+ Open a tab for another player</button></div>` +
+    `<button class="secondary" ${room ? 'data-act="newTab"' : 'disabled'}>+ Open a tab for another player</button>` +
+    '</div>' +
     '</section>' +
     `<section><h3>Players <span class="count">${players.length} of ${MAX_PLAYERS}</span></h3>` +
     `${seats(v)}${addBot(v)}</section>` +

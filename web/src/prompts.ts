@@ -74,7 +74,8 @@ export function setupPrompt(v: GameView): string {
     ? 'Both starting pieces are free, and you can move them until you end your turn.'
     : 'You get a card from each tile beside it.';
   const how = typeof v.setupLink === 'number'
-    ? 'Happy with both? Press End turn. To move a piece, click it on the board; picking up the Outpost takes its Path too.'
+    ? 'Happy with both? Press End turn. To move a piece, click it on the board; ' +
+      'picking up the Outpost takes its Path too.'
     : v.setupCorner !== null
       ? 'Click a highlighted edge beside your new Outpost. To move the Outpost, click it to pick it up.'
       : `Click a highlighted corner on the board. ${firstPiece}`;
@@ -118,10 +119,11 @@ export function discardPrompt(v: GameView): string {
       { length: limit + 1 },
       (_, n) => `<option value="${n}" ${n === draft.discard[r] ? 'selected' : ''}>${n}</option>`,
     ).join('');
+    const none = limit === 0 ? 'disabled' : '';
     return (
       `<label class="qty" style="--c:${RESOURCE_COLOR[r]}"><span class="discard-resource">${r}</span>` +
       `<span>${v.hand[r]} held</span>` +
-      `<select aria-label="${r} to discard" data-draft="discard" data-resource="${r}" ${limit === 0 ? 'disabled' : ''}>` +
+      `<select aria-label="${r} to discard" data-draft="discard" data-resource="${r}" ${none}>` +
       `${options}</select></label>`
     );
   }).join('');
@@ -161,11 +163,12 @@ export function raiderPrompt(v: GameView): string {
   const buttons =
     `<button class="primary" data-act="confirmRaid" ${busy}>${confirm}</button>` +
     `<button data-act="cancelRaid" ${busy}>Cancel</button>`;
+  const note = 'Nothing moves until you press the button. Click another tile to choose it instead.';
   const body = `<div class="raider-confirmation" role="alertdialog" aria-label="Confirm Raider move" tabindex="-1">
     <p><strong>To ${where}</strong></p>
     ${theft}
     <div class="prompt-actions">${buttons}</div>
-    <p class="prompt-note">Nothing moves until you press the button. Click another tile to choose it instead.</p></div>`;
+    <p class="prompt-note">${note}</p></div>`;
   return prompt('raider', 'Move the Raider', body, 'blocking', 'required-raider');
 }
 
@@ -208,7 +211,8 @@ function offerAnswers(v: GameView, offer: Offer): string {
       const answer = accepted ? 'Accepted' : offer.rejected?.includes(i) ? 'Rejected' : 'Waiting…';
       const canTrade = disabled(canGive && p.cards >= handSize(offer.want));
       const trade = accepted
-        ? `<button class="primary" data-act="trade" data-offer="${offer.id}" data-player="${i}" ${canTrade}>Trade with ${name(i)}</button>`
+        ? `<button class="primary" data-act="trade" data-offer="${offer.id}" data-player="${i}" ${canTrade}>` +
+          `Trade with ${name(i)}</button>`
         : '';
       return (
         `<li class="${accepted ? 'accepted' : ''}"><span><b>${name(i)}</b> <small>${answer}</small></span>` +
@@ -226,8 +230,8 @@ function offerAnswers(v: GameView, offer: Offer): string {
     const canPay = hasResources(v.hand, offer.want);
     // Accepting the active player's offer is an answer; the active player accepting one makes the trade.
     const canGive = v.active !== v.you || v.players[offer.from].cards >= handSize(offer.give);
-    const accept =
-      `<button class="primary" data-act="accept" data-offer="${offer.id}" ${disabled(canPay && canGive)}>Accept</button>`;
+    const able = disabled(canPay && canGive);
+    const accept = `<button class="primary" data-act="accept" data-offer="${offer.id}" ${able}>Accept</button>`;
     return shortfalls + actions(accept + reject('Reject'));
   }
   if (offer.accepted?.includes(v.you)) {

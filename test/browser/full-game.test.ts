@@ -428,5 +428,6 @@ test('three players in three browsers play a whole game against the built server
     throw error;
   }
   if (process.env.KEEP_PICTURES) await keepPictures();
-  console.log(`${seats[played.winner].name} won after ${played.turns} turns and ${moves} moves: ${STEPS.map(step => `${played.steps[step]} ${step}`).join(', ')}`);
+  const steps = STEPS.map(step => `${played.steps[step]} ${step}`).join(', ');
+  console.log(`${seats[played.winner].name} won after ${played.turns} turns and ${moves} moves: ${steps}`);
 });

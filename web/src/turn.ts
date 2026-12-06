@@ -58,9 +58,10 @@ function setupTurn(v: GameView, myTurn: boolean): TurnParts {
     '</span>';
   const canPickUp = myTurn && outpost && !busy;
   const canEnd = myTurn && path && !busy;
+  const spot = `data-kind="${path ? 'link' : 'corner'}" data-index="${path ? v.setupLink : v.setupCorner}"`;
   const actions =
-    `<button data-act="pickup" data-kind="${path ? 'link' : 'corner'}" data-index="${path ? v.setupLink : v.setupCorner}"` +
-    ` aria-label="Pick up ${last}" ${canPickUp ? '' : 'disabled'}>Pick up<span class="piece-name"> ${last}</span></button>` +
+    `<button data-act="pickup" ${spot} aria-label="Pick up ${last}" ${canPickUp ? '' : 'disabled'}>` +
+    `Pick up<span class="piece-name"> ${last}</span></button>` +
     `<button class="${myTurn && path ? 'primary' : ''}" data-act="end" ${canEnd ? '' : 'disabled'}>End turn</button>`;
   return { marks, actions };
 }
@@ -68,8 +69,9 @@ function setupTurn(v: GameView, myTurn: boolean): TurnParts {
 function playTurn(v: GameView, myTurn: boolean): TurnParts {
   const canRoll = myTurn && !v.rolled && pendingActionProblem(v) === null;
   const canEnd = myTurn && tradingOpen(v);
+  const [first, second] = v.rolled ?? [];
   const marks = v.rolled
-    ? `<span class="dice" aria-label="Rolled ${v.rolled[0]} and ${v.rolled[1]}"><b>${v.rolled[0]}</b><b>${v.rolled[1]}</b></span>`
+    ? `<span class="dice" aria-label="Rolled ${first} and ${second}"><b>${first}</b><b>${second}</b></span>`
     : '<span class="dice dice-pending" aria-label="Not rolled yet"><b>–</b><b>–</b></span>';
   const actions =
     `<button class="${canRoll ? 'primary' : ''}" data-act="roll" ${canRoll ? '' : 'disabled'}>Roll dice</button>` +
@@ -128,7 +130,8 @@ function playAgain(v: GameView, connected: boolean): string {
     );
   }
   const refused = ui.playAgainRefused
-    ? `<p class="notice" role="alert">${esc(ui.playAgainRefused)} <a href="${location.pathname}">Start a new game</a></p>`
+    ? `<p class="notice" role="alert">${esc(ui.playAgainRefused)} ` +
+      `<a href="${location.pathname}">Start a new game</a></p>`
     : '';
   // Only a connected page can ask, so while it reconnects the button says so.
   const label = ui.playAgainAsked ? 'Opening a lobby…' : connected ? 'Play again' : 'Reconnecting…';
@@ -168,16 +171,18 @@ export function coverCard(v: GameView): string {
       : `<b>${playerName(o.from)}</b> offers you a trade`;
     return `<li data-offer="${o.id}">${what}${offerTimer(o)}</li>`;
   }).join('');
+  const waiting = waits ? `<ul class="cover-waits">${waits}</ul>` : '';
   const blocking = v.phase === 'play' && !!v.discards[v.you];
-  const needsYou = blocking || offers.length > 0 || v.phase !== 'over' && v.active === v.you;
+  const needsYou = blocking || offers.length > 0 || (v.phase !== 'over' && v.active === v.you);
   const classes = `card hand-cover${needsYou ? ' needs-you' : ''}${blocking ? ' blocking' : ''}`;
   return (
     `<section class="${classes}" style="--player-color:${PLAYER_COLORS[me.color]}" aria-labelledby="cover-heading">` +
     `<h2 id="cover-heading"><span class="dot" aria-hidden="true"></span>${name}’s tab</h2>` +
     // Not a live region, which a redraw would put on the page anew: the button,
     // which has the focus, is described by it.
-    `<div class="cover-status" id="cover-status"><p>${status}</p>${waits ? `<ul class="cover-waits">${waits}</ul>` : ''}</div>` +
+    `<div class="cover-status" id="cover-status"><p>${status}</p>${waiting}</div>` +
     `<p class="cover-why">Pass this device to ${name}.</p>` +
-    `<button class="primary" data-act="uncover" aria-describedby="cover-status">Show ${name}’s hand</button></section>`
+    `<button class="primary" data-act="uncover" aria-describedby="cover-status">Show ${name}’s hand</button>` +
+    '</section>'
   );
 }
