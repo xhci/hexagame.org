@@ -103,7 +103,7 @@ function afterAKill<T>(path: string, read: (store: SqliteStore) => T): T {
 
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 
-test('a move in a started game is saved as a change, and the game\'s row is not written', () => {
+test("a move in a started game is saved as a change, and the game's row is not written", () => {
   withTempDatabase((path) => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
@@ -131,7 +131,7 @@ test('a move in a started game is saved as a change, and the game\'s row is not 
   });
 });
 
-test('a game\'s row is written whole once it is a minute behind, when the game ends, and when nothing but the expiry changed', () => {
+test("a game's row is written whole once it is a minute behind, when the game ends, and when nothing but the expiry changed", () => {
   withTempDatabase((path) => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 5000);
@@ -213,7 +213,7 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
     assert.equal(
       onDisk(path).rows.find((row) => row.id === 'quiet')!.state.moves ?? 0,
       0,
-      'the quiet game\'s row is still behind it',
+      "the quiet game's row is still behind it",
     );
 
     now += 5;
@@ -224,7 +224,7 @@ test('changes are deleted after two minutes, once a game that went quiet has bee
     assert.equal(
       disk.rows.find((row) => row.id === 'quiet')!.state.moves,
       1,
-      'and the quiet game\'s row was brought up to date first',
+      "and the quiet game's row was brought up to date first",
     );
     assert.equal(
       disk.rows.find((row) => row.id === 'quiet')!.expiresAt,
@@ -364,7 +364,7 @@ test('a database from before changes is opened as it is, and its games are saved
   });
 });
 
-test('no game is refused or deleted because its row\'s expiry is behind', () => {
+test("no game is refused or deleted because its row's expiry is behind", () => {
   withTempDatabase((path) => {
     const store = new SqliteStore(path);
     startedGame(store, 'one', 1000 + IDLE_TTL_SECONDS);

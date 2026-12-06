@@ -471,7 +471,7 @@ test('a request is from our own pages if its Origin names the host it was sent t
   assert.equal(from(''), false);
 });
 
-test('a WebSocket opened by another site\'s page is refused before it is counted', async () => {
+test("a WebSocket opened by another site's page is refused before it is counted", async () => {
   const { http, wss, url, bareUrl, ticketUrl, admitted } = await serve(10);
   const open = (origin: string) =>
     new Promise<WebSocket | number>((resolve, reject) => {

@@ -27,7 +27,7 @@ test('a page with no release tag, or two, or an ID that is not hex, is refused',
   assert.throws(() => withRelease(source, ''), /hex digits/);
 });
 
-test('a build\'s ID changes with any file a page runs, and with nothing else', t => {
+test("a build's ID changes with any file a page runs, and with nothing else", t => {
   const directory = mkdtempSync(join(tmpdir(), 'hexagame-release-id-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const write = (name: string, text: string) => writeFileSync(join(directory, name), text);
@@ -41,7 +41,7 @@ test('a build\'s ID changes with any file a page runs, and with nothing else', t
   assert.equal(
     releaseId(directory),
     id,
-    'a source map, an icon, the search engines\' files and a compressed copy are not part of it',
+    "a source map, an icon, the search engines' files and a compressed copy are not part of it",
   );
   for (const name of RELEASE_FILES) {
     write(name, `the ${name} of another build`);

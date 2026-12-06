@@ -206,7 +206,7 @@ test('the server reads its release from the index.html it serves', t => {
   assert.equal(siteRelease(loadSite(directory)), undefined);
 });
 
-test('a request that names its game is answered as one that doesn\'t: this server has every game', async t => {
+test("a request that names its game is answered as one that doesn't: this server has every game", async t => {
   const f = await fixture(t);
   const body = (response: { body: Buffer }) => JSON.parse(response.body.toString());
   assert.deepEqual(body(await f.send('/status?game=k7m2p9xwtz')), body(await f.send('/status')));
@@ -247,7 +247,7 @@ test('a ticket from any process has the form of one, and one from before tickets
   }
 });
 
-test('a request about another process\'s game is told to try again or to reload, and never that the game is gone', async t => {
+test("a request about another process's game is told to try again or to reload, and never that the game is gone", async t => {
   const f = await fixture(t);
   // As the second of two processes: games marked `a` are the other's.
   f.dependencies.elsewhere = (gameId) => gameId.startsWith('a') && gameId.length === 11;

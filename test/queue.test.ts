@@ -357,7 +357,7 @@ test('a fast line tells everyone it could reach within a minute and a half to ch
   assert.equal(checkAgain(queue.check(tickets[40 + 10])), 60_000, 'eleventh place once the line stops');
 });
 
-test('tickets let in without waiting don\u2019t count toward how fast the line moves', () => {
+test('tickets let in without waiting don’t count toward how fast the line moves', () => {
   const { queue, world, tick } = line({ maxPerAddress: 1_000 });
   world.limits.create = 100;
   for (let i = 0; i < 100; i++) assert.ok(go(queue.enter('create', 'a') as LineStatus), `ticket ${i} let in at once`);

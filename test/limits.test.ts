@@ -143,7 +143,7 @@ test('a server started with nothing set has every other default the file says it
   );
 });
 
-test('the line\'s rates follow the per-address limits unless they are set themselves', () => {
+test("the line's rates follow the per-address limits unless they are set themselves", () => {
   const raised = startedWith({ MAX_TICKETS_PER_ADDRESS: '200', MAX_CONNECTIONS_PER_ADDRESS: '500' });
   assert.deepEqual(
     [raised.QUEUE_REQUESTS_PER_SECOND, raised.QUEUE_REQUEST_BURST, raised.TICKETS_PER_MINUTE, raised.TICKET_BURST],
@@ -152,7 +152,7 @@ test('the line\'s rates follow the per-address limits unless they are set themse
   assert.equal(startedWith({ MAX_TICKETS_PER_ADDRESS: '200', TICKETS_PER_MINUTE: '7' }).TICKETS_PER_MINUTE, 7);
 });
 
-test('every limit is read from the environment, under a name the file\'s list gives', () => {
+test("every limit is read from the environment, under a name the file's list gives", () => {
   // Every number the file exports is a setting: none is fixed in the code.
   const exported = [...source.matchAll(/^export const ([A-Z_]+) = /gm)].map((match) => match[1]);
   assert.deepEqual(

@@ -82,7 +82,7 @@ test('a game is elsewhere only if another process of this machine could hold it'
   assert.equal(elsewhere(second, 'bk7m2p9xwtz'), false, 'its own');
   assert.equal(elsewhere(second, 'ak7m2p9xwtz'), true);
   assert.equal(elsewhere(second, 'ck7m2p9xwtz'), true);
-  assert.equal(elsewhere(second, 'k7m2p9xwtz'), true, 'an unmarked game is the first process\'s');
+  assert.equal(elsewhere(second, 'k7m2p9xwtz'), true, "an unmarked game is the first process's");
   assert.equal(elsewhere(second, 'dk7m2p9xwtz'), false, 'there is no fourth process: nobody has it');
   assert.equal(elsewhere(second, 'game'), false, 'nobody made it');
   // One process has every game there is.
@@ -120,7 +120,7 @@ test('a ticket is a mark and 32 hex digits, and the line gives them out with its
   assert.match(ticket, /^c[0-9a-f]{32}$/);
   assert.equal(isTicket(ticket), true);
   assert.equal(third.redeem(ticket), 'create', 'and takes them back');
-  assert.equal(line('a').redeem(ticket), null, 'another process\'s line does not know it');
+  assert.equal(line('a').redeem(ticket), null, "another process's line does not know it");
 });
 
 test('a process listens on its own port and keeps its own database file', () => {
@@ -134,7 +134,7 @@ test('a process listens on its own port and keeps its own database file', () => 
   assert.equal(
     databasePathFor('/srv/v1.2/games', at(2)),
     '/srv/v1.2/games-2',
-    'a dot in a folder\'s name is not an extension',
+    "a dot in a folder's name is not an extension",
   );
   assert.equal(databasePathFor('.games', at(2)), '.games-2');
   assert.equal(databasePathFor(':memory:', at(2)), ':memory:');

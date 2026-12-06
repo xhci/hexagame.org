@@ -1538,7 +1538,7 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   );
 });
 
-test('a spent rejoin link ends with the server\u2019s message, from the line or from the game', async () => {
+test('a spent rejoin link ends with the server’s message, from the line or from the game', async () => {
   const line = browser('rejoin');
   await flush();
   line.sockets[0].close(1006);
@@ -1656,7 +1656,7 @@ test('a page that cannot remember reloading does not reload, since nothing would
   assert.match(page.app.innerHTML, /This page is out of date/);
 });
 
-test('a server that names the page\'s own release, or none, leaves the page alone', async () => {
+test("a server that names the page's own release, or none, leaves the page alone", async () => {
   for (const release of [{ page: 'aaa111', server: 'aaa111' }, { page: 'aaa111' }, { server: 'bbb222' }]) {
     const page = browser('return', '#g=game', {}, release);
     await flush();
@@ -1751,7 +1751,7 @@ test('an invite link asks what is paused for its own game, and the landing page 
 
 // ---- several game processes on one machine ----
 
-test('a page told its game\'s process is restarting tries again soon, and does not say the server is full', async () => {
+test("a page told its game's process is restarting tries again soon, and does not say the server is full", async () => {
   const page = browser('return');
   await flush();
   page.sockets[0].open();
@@ -1772,7 +1772,7 @@ test('a page told its game\'s process is restarting tries again soon, and does n
   assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', token: 'secret' }]);
 });
 
-test('a page told it is out of date keeps its seat and stops, with the server\'s words', async () => {
+test("a page told it is out of date keeps its seat and stops, with the server's words", async () => {
   const page = browser('return');
   await flush();
   page.sockets[0].open();

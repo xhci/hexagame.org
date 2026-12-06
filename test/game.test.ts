@@ -387,7 +387,7 @@ test('shortage pays nobody with multiple recipients and pays remainder to a sole
   }
 });
 
-test('a shortage that pays nobody is in everyone\'s log, with what was owed and what is left', () => {
+test("a shortage that pays nobody is in everyone's log, with what was owed and what is left", () => {
   // [who is owed some, what the supply holds, the log line, if any]. Player 0 has a Town, player 1 an Outpost.
   for (const [owners, left, says] of [
     [[0, 1], 2, '3 owed, 2 in the supply'],

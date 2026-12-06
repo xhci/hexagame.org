@@ -63,7 +63,7 @@ test('temporary keys sign and send their session token, and the body changes the
     moment,
   );
   assert.notEqual(other.authorization, signed.authorization);
-  assert.equal('host' in signed, false, 'the host header is the request\'s own to send');
+  assert.equal('host' in signed, false, "the host header is the request's own to send");
 });
 
 const metrics: Metric[] = [
@@ -72,7 +72,7 @@ const metrics: Metric[] = [
   { name: 'Waiting', value: 0, unit: 'Count' },
 ];
 
-test('metrics are sent as the form CloudWatch\'s PutMetricData takes', () => {
+test("metrics are sent as the form CloudWatch's PutMetricData takes", () => {
   assert.equal(
     putMetricDataBody('Hexagame', metrics),
     'Action=PutMetricData&Version=2010-08-01&Namespace=Hexagame' +

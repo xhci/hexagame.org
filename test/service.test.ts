@@ -671,7 +671,7 @@ test('a name already taken in the game is refused without using up a pass, and a
   assert.equal(asked, 1);
 });
 
-test('a create refused because the server is busy doesn\u2019t spend one of the network\u2019s new games', () => {
+test('a create refused because the server is busy doesn’t spend one of the network’s new games', () => {
   let budget = 1;
   let creating = false;
   const net = harness({
@@ -691,7 +691,7 @@ test('a create refused because the server is busy doesn\u2019t spend one of the 
   assert.equal(budget, 0, 'the game that was made did');
 });
 
-test('a gameId or name that isn\u2019t a string gets an error, not an exception', () => {
+test('a gameId or name that isn’t a string gets an error, not an exception', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });
   const { gameId } = net.last('c1', 'joined');
@@ -737,7 +737,7 @@ test('a second connection that takes a seat with its token displaces the first, 
   assert.deepEqual(net.view('tab1'), net.truth('tab1'));
 });
 
-test('one connection can\u2019t take a second seat in a game by joining again under a new name', () => {
+test('one connection can’t take a second seat in a game by joining again under a new name', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });
   const { gameId } = net.last('c1', 'joined');
@@ -779,7 +779,7 @@ test('a rejoin link returns an away player to their seat from another browser, a
 
   net.say('phone', { action: 'join', gameId, rejoin: code });
   const joined = net.last('phone', 'joined');
-  assert.equal(net.last('phone', 'state').state.you, 1, 'the new browser has Bo\u2019s seat');
+  assert.equal(net.last('phone', 'state').state.you, 1, 'the new browser has Bo’s seat');
   assert.notEqual(joined.token, token, 'under a new token');
   assert.equal(net.view('c1').players[1].connected, true);
   assert.equal(net.view('c1').players[1].rejoin, null, 'and the link is gone for the others');
@@ -847,7 +847,7 @@ test('a rejoin link never takes the seat of a player who is back, and a returnin
 
 // ---- several game processes on one machine ----
 
-test('a process marks the games it makes, and never says another process\'s game is gone', () => {
+test("a process marks the games it makes, and never says another process's game is gone", () => {
   // The third of four processes.
   const net = harness({ processes: { own: 2, count: 4 } });
   net.say('c1', { action: 'create', name: 'Ada' });
@@ -881,7 +881,7 @@ test('a process marks the games it makes, and never says another process\'s game
   }
 });
 
-test('with one process, a game from before IDs were marked is its own, and any other mark is nobody\'s', () => {
+test("with one process, a game from before IDs were marked is its own, and any other mark is nobody's", () => {
   const net = harness();
   // As a release before this one made it: ten characters and no mark.
   net.store.insertGame(newGame('k7m2p9xwtz'), net.now() + 3600);
@@ -928,7 +928,7 @@ test('Play again opens a lobby with the same numbers, seats its player under the
   const lobby = net.view('c2');
   assert.equal(lobby.id, lobbyId);
   assert.equal(lobby.phase, 'lobby');
-  assert.equal(lobby.numbers, 'random', 'the finished game\'s numbers');
+  assert.equal(lobby.numbers, 'random', "the finished game's numbers");
   assert.deepEqual(lobby.players.map((p) => p.name), ['Bo']);
   assert.equal(lobby.you, 0);
   assert.equal(lobby.players[0].colorChosen, false, 'colors start afresh');
@@ -988,7 +988,7 @@ test('a page that missed the answer to its Play again gets its lobby seat back f
   assert.deepEqual(net.view('c1b').nextGame, { id: lobbyId, by: 0 });
   assert.equal(net.view('c1b').nextToken, token);
   assert.deepEqual(net.view('c1b'), net.truth('c1b'));
-  for (const c of ['c2', 'c3']) assert.equal(net.view(c).nextToken, undefined, 'only the opener\'s view has it');
+  for (const c of ['c2', 'c3']) assert.equal(net.view(c).nextToken, undefined, "only the opener's view has it");
 
   // With it the page returns to its seat in the lobby, rather than being asked for another name.
   net.say('c1c', { action: 'join', gameId: lobbyId, token: net.view('c1b').nextToken });
@@ -1064,7 +1064,7 @@ test('Play again is refused, opening nothing and spending nothing, when the netw
   open = true;
   net.say('c1', { action: 'playAgain' });
   assert.notEqual(net.last('c1', 'joined').gameId, gameId);
-  assert.equal(spent, 1, 'a lobby opened spends one of the network\'s new games');
+  assert.equal(spent, 1, "a lobby opened spends one of the network's new games");
 });
 
 test('a Play again whose lobby cannot be saved leaves the finished game as it was, and spends nothing', () => {

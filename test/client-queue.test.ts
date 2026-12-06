@@ -273,7 +273,7 @@ test('failed return cleanup does not block a replacement', async () => {
   assert.equal(f.admitted[0].message, 'new');
 });
 
-test('a ticket taken by a page that is reloading for the server\'s release is given back, and nothing is done with it', async () => {
+test("a ticket taken by a page that is reloading for the server's release is given back, and nothing is done with it", async () => {
   const requests: { url: string; init?: RequestInit }[] = [];
   const said: unknown[] = [], admitted: unknown[] = [];
   let reloading = true;

@@ -41,7 +41,7 @@ test('unplayed Achievement Cards count as hidden Points for their owner only', (
   assert.equal(viewFor(s, 0).players[0].points, 3);
 });
 
-test('the sources of a player\'s Points add up to their Points', () => {
+test("the sources of a player's Points add up to their Points", () => {
   const s = inPlay();
   s.corners.find(c => c.owner === 1)!.town = true;
   s.pathwayHolder = 1;
