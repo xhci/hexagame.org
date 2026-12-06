@@ -1,5 +1,5 @@
-// What the server tells CloudWatch, and how it signs the request. No test here talks to AWS: the metadata service and
-// CloudWatch are stand-ins.
+// What the server tells CloudWatch, and how it signs the request. No test here talks to AWS:
+// the metadata service and CloudWatch are stand-ins.
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -12,15 +12,30 @@ const example = { accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'wJalrXUtnFEMI/K7
 const moment = new Date('2015-08-30T12:36:00Z');
 
 test('a signed request matches the signatures AWS publishes for its examples', () => {
-  const vanilla = sign({ method: 'GET', host: 'example.amazonaws.com', path: '/', headers: {}, body: '' }, example, 'us-east-1', 'service', moment);
+  const vanilla = sign(
+    { method: 'GET', host: 'example.amazonaws.com', path: '/', headers: {}, body: '' },
+    example,
+    'us-east-1',
+    'service',
+    moment,
+  );
   assert.equal(vanilla['x-amz-date'], '20150830T123600Z');
   assert.equal(
     vanilla.authorization,
     'AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/20150830/us-east-1/service/aws4_request, SignedHeaders=host;x-amz-date, Signature=5fa00fa31553b73ebf1942676e86291e8372ff2a2260956d9b8aae1d763fbf31',
   );
   const form = sign(
-    { method: 'POST', host: 'example.amazonaws.com', path: '/', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'Param1=value1' },
-    example, 'us-east-1', 'service', moment,
+    {
+      method: 'POST',
+      host: 'example.amazonaws.com',
+      path: '/',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'Param1=value1',
+    },
+    example,
+    'us-east-1',
+    'service',
+    moment,
   );
   assert.equal(
     form.authorization,
@@ -29,12 +44,24 @@ test('a signed request matches the signatures AWS publishes for its examples', (
 });
 
 test('temporary keys sign and send their session token, and the body changes the signature', () => {
-  const request = { method: 'POST', host: 'monitoring.us-west-2.amazonaws.com', path: '/', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'a=1' };
+  const request = {
+    method: 'POST',
+    host: 'monitoring.us-west-2.amazonaws.com',
+    path: '/',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'a=1',
+  };
   const signed = sign(request, { ...example, sessionToken: 'a token' }, 'us-west-2', 'monitoring', moment);
   assert.equal(signed['x-amz-security-token'], 'a token');
   assert.match(signed.authorization, /SignedHeaders=content-type;host;x-amz-date;x-amz-security-token, /);
   assert.match(signed.authorization, /Credential=AKIDEXAMPLE\/20150830\/us-west-2\/monitoring\/aws4_request/);
-  const other = sign({ ...request, body: 'a=2' }, { ...example, sessionToken: 'a token' }, 'us-west-2', 'monitoring', moment);
+  const other = sign(
+    { ...request, body: 'a=2' },
+    { ...example, sessionToken: 'a token' },
+    'us-west-2',
+    'monitoring',
+    moment,
+  );
   assert.notEqual(other.authorization, signed.authorization);
   assert.equal('host' in signed, false, 'the host header is the request\'s own to send');
 });
@@ -61,7 +88,8 @@ test('a process reports each figure twice: for the machine, and under its own nu
   assert.deepEqual(reported.slice(0, 3), metrics, 'first as they are, with nothing to tell the processes apart');
   assert.deepEqual(reported.slice(3), metrics.map((metric) => ({ ...metric, dimensions: { Process: '2' } })));
   assert.equal(forProcess(metrics, 0)[3].dimensions?.Process, '0', 'the first process too');
-  // A dimension goes with its metric as a numbered name and value, as CloudWatch's query API takes a list.
+  // A dimension goes with its metric as a numbered name and value, as CloudWatch's query API
+  // takes a list.
   assert.equal(
     putMetricDataBody('Hexagame', reported.slice(2, 4)),
     'Action=PutMetricData&Version=2010-08-01&Namespace=Hexagame' +
@@ -69,21 +97,34 @@ test('a process reports each figure twice: for the machine, and under its own nu
     '&MetricData.member.2.MetricName=Connections&MetricData.member.2.Value=2520&MetricData.member.2.Unit=Count' +
     '&MetricData.member.2.Dimensions.member.1.Name=Process&MetricData.member.2.Dimensions.member.1.Value=2',
   );
-  const two = putMetricDataBody('Hexagame', [{ name: 'Waiting', value: 1, unit: 'Count', dimensions: { Process: '1', 'A name': 'a & b' } }]);
+  const two = putMetricDataBody('Hexagame', [
+    { name: 'Waiting', value: 1, unit: 'Count', dimensions: { Process: '1', 'A name': 'a & b' } },
+  ]);
   assert.match(two, /Dimensions\.member\.1\.Name=Process&MetricData\.member\.1\.Dimensions\.member\.1\.Value=1&MetricData\.member\.1\.Dimensions\.member\.2\.Name=A%20name&MetricData\.member\.1\.Dimensions\.member\.2\.Value=a%20%26%20b$/);
 });
 
 /** The instance's metadata service and CloudWatch, as far as the reporter uses them. */
 function aws(options: { expiresInMs?: number } = {}) {
-  const calls: { url: string; method: string; headers: Record<string, string>; body?: string }[] = [];
+  const calls: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+  }[] = [];
   const logged: string[] = [];
   let time = Date.parse('2026-12-02T10:00:00Z');
   let status = 200, keySerial = 0, metadataDown = false;
-  const answer = (body: string, code = 200) => ({ ok: code >= 200 && code < 300, status: code, text: async () => body }) as Response;
+  const answer = (body: string, code = 200) =>
+    ({ ok: code >= 200 && code < 300, status: code, text: async () => body }) as Response;
   const reporter = createReporter({
-    namespace: 'Hexagame', read: () => metrics, now: () => time, log: (message) => logged.push(message),
+    namespace: 'Hexagame',
+    read: () => metrics,
+    now: () => time,
+    log: (message) => logged.push(message),
     fetch: (async (url: string, init: RequestInit = {}) => {
-      const headers = Object.fromEntries(Object.entries(init.headers as Record<string, string> ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+      const headers = Object.fromEntries(
+        Object.entries(init.headers as Record<string, string> ?? {}).map(([k, v]) => [k.toLowerCase(), v]),
+      );
       calls.push({ url, method: init.method ?? 'GET', headers, body: init.body as string | undefined });
       if (url.startsWith('http://169.254.169.254/')) {
         if (metadataDown) throw new TypeError('fetch failed');
@@ -93,15 +134,27 @@ function aws(options: { expiresInMs?: number } = {}) {
         if (url.endsWith('/security-credentials/')) return answer('GameServerRole\n');
         if (url.endsWith('/security-credentials/GameServerRole')) {
           keySerial++;
-          return answer(JSON.stringify({ AccessKeyId: `KEY${keySerial}`, SecretAccessKey: 'secret', Token: `token${keySerial}`, Expiration: new Date(time + (options.expiresInMs ?? 6 * 3600_000)).toISOString() }));
+          return answer(JSON.stringify({
+            AccessKeyId: `KEY${keySerial}`,
+            SecretAccessKey: 'secret',
+            Token: `token${keySerial}`,
+            Expiration: new Date(time + (options.expiresInMs ?? 6 * 3600_000)).toISOString(),
+          }));
         }
         return answer('', 404);
       }
-      return answer(status === 200 ? '<PutMetricDataResponse/>' : '<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>', status);
+      return answer(
+        status === 200
+          ? '<PutMetricDataResponse/>'
+          : '<ErrorResponse><Error><Code>AccessDenied</Code></Error></ErrorResponse>',
+        status,
+      );
     }) as typeof fetch,
   });
   return {
-    reporter, calls, logged,
+    reporter,
+    calls,
+    logged,
     later(ms: number) { time += ms; },
     cloudWatchAnswers(code: number) { status = code; },
     metadataIsDown(down: boolean) { metadataDown = down; },
@@ -118,7 +171,10 @@ test('a report asks the instance who it is, then posts the signed metrics to its
   assert.equal(post.method, 'POST');
   assert.equal(post.body, putMetricDataBody('Hexagame', metrics));
   assert.equal(post.headers['x-amz-security-token'], 'token1');
-  assert.match(post.headers.authorization, /^AWS4-HMAC-SHA256 Credential=KEY1\/20261202\/us-west-2\/monitoring\/aws4_request, /);
+  assert.match(
+    post.headers.authorization,
+    /^AWS4-HMAC-SHA256 Credential=KEY1\/20261202\/us-west-2\/monitoring\/aws4_request, /,
+  );
   assert.deepEqual(f.logged, []);
 });
 
@@ -159,7 +215,12 @@ test('with no metadata service (a laptop, a container) a report fails quietly an
 
 test('the line counts the people still waiting, not those it has let in', () => {
   let open = 0;
-  const queue = new AdmissionQueue({ limit: () => 2, connections: () => open, connectionsFrom: () => 0, maxPerAddress: 50 });
+  const queue = new AdmissionQueue({
+    limit: () => 2,
+    connections: () => open,
+    connectionsFrom: () => 0,
+    maxPerAddress: 50,
+  });
   assert.equal(queue.waiting(), 0);
   for (const address of ['a', 'b']) queue.enter('create', address);
   assert.equal(queue.waiting(), 0, 'both were let in at once');

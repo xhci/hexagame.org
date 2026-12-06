@@ -20,7 +20,13 @@ export type Step =
   | { do: 'supply'; rate: number; give: Resource; get: Resource }
   | { do: 'offer'; give: Resource; want: Resource }
   | { do: 'buyCard' }
-  | { do: 'playCard'; card: number; kind: Exclude<CardKind, 'achievement'>; resource: Resource; resources: [Resource, Resource] }
+  | {
+    do: 'playCard';
+    card: number;
+    kind: Exclude<CardKind, 'achievement'>;
+    resource: Resource;
+    resources: [Resource, Resource];
+  }
   | { do: 'end' };
 
 /** How many of the 36 rolls give a number. */
@@ -37,14 +43,20 @@ function best<T>(items: T[], score: (item: T) => number): T | undefined {
   let top: T | undefined, topScore = -Infinity;
   for (const item of items) {
     const s = score(item);
-    if (s > topScore) { top = item; topScore = s; }
+    if (s > topScore) {
+      top = item;
+      topScore = s;
+    }
   }
   return top;
 }
 
 const indices = (length: number) => Array.from({ length }, (_, i) => i);
 
-/** Edges from `from` to the nearest corner an Outpost could go on, over edges nobody else has built on. */
+/**
+ * Edges from `from` to the nearest corner an Outpost could go on, over edges
+ * nobody else has built on.
+ */
 function edgesToOpenCorner(v: GameView, me: number, from: number): number {
   const seen = new Set([from]);
   let frontier = [from];
@@ -57,7 +69,10 @@ function edgesToOpenCorner(v: GameView, me: number, from: number): number {
       for (const link of v.links) {
         if (link.a !== corner && link.b !== corner || link.owner !== null && link.owner !== me) continue;
         const other = link.a === corner ? link.b : link.a;
-        if (!seen.has(other)) { seen.add(other); next.push(other); }
+        if (!seen.has(other)) {
+          seen.add(other);
+          next.push(other);
+        }
       }
     }
     frontier = next;
@@ -67,7 +82,8 @@ function edgesToOpenCorner(v: GameView, me: number, from: number): number {
 
 /** The Path that brings the player nearest to a corner for an Outpost, if any Path does. */
 function pathToward(v: GameView, me: number, candidates: number[]): number | undefined {
-  const distance = (link: number) => Math.min(edgesToOpenCorner(v, me, v.links[link].a), edgesToOpenCorner(v, me, v.links[link].b));
+  const distance = (link: number) =>
+    Math.min(edgesToOpenCorner(v, me, v.links[link].a), edgesToOpenCorner(v, me, v.links[link].b));
   const link = best(candidates, i => -distance(i));
   return link !== undefined && distance(link) < Infinity ? link : undefined;
 }
@@ -79,16 +95,20 @@ export function setupCorner(v: GameView): number {
 
 /** Which edge beside the starting Outpost gets its Path. */
 export function setupLink(v: GameView): number {
-  const beside = indices(v.links.length).filter(i => v.links[i].owner === null && (v.links[i].a === v.setupCorner || v.links[i].b === v.setupCorner));
+  const beside = indices(v.links.length).filter(
+    i => v.links[i].owner === null && (v.links[i].a === v.setupCorner || v.links[i].b === v.setupCorner),
+  );
   return pathToward(v, v.you, beside) ?? beside[0];
 }
 
 /** Which cards to give up after a 7: one at a time from whatever the player holds most of. */
 export function discardChoice(v: GameView): Hand {
-  const left = { ...v.hand }, gone: Hand = { clay: 0, timber: 0, fiber: 0, grain: 0, rock: 0 };
+  const left = { ...v.hand };
+  const gone: Hand = { clay: 0, timber: 0, fiber: 0, grain: 0, rock: 0 };
   for (let n = v.discards[v.you]; n > 0; n--) {
     const resource = best([...RESOURCES], r => left[r])!;
-    left[resource]--; gone[resource]++;
+    left[resource]--;
+    gone[resource]++;
   }
   return gone;
 }
@@ -98,8 +118,13 @@ export function raid(v: GameView): { tile: number; victim?: number } {
   const me = v.you;
   const mine = (t: number) => v.corners.some(c => c.owner === me && c.tiles.includes(t));
   const robbable = (t: number) => raidVictims(v, t, me).filter(p => v.players[p].cards > 0);
-  const tile = best(indices(v.tiles.length).filter(t => t !== v.raider), t =>
-    (mine(t) ? -1000 : 0) + Math.max(0, ...robbable(t).map(p => 10 * v.players[p].points)) + chances(v.tiles[t].die))!;
+  const tile = best(
+    indices(v.tiles.length).filter(t => t !== v.raider),
+    t =>
+      (mine(t) ? -1000 : 0) +
+      Math.max(0, ...robbable(t).map(p => 10 * v.players[p].points)) +
+      chances(v.tiles[t].die),
+  )!;
   const victims = raidVictims(v, tile, me);
   return { tile, victim: best(victims, p => (v.players[p].cards > 0 ? 100 : 0) + v.players[p].points) };
 }
@@ -111,14 +136,20 @@ export function accepts(v: GameView, offer: Offer): boolean {
 
 interface Goal { cost: Partial<Hand>; missing: number }
 
-/** What the player is saving for: the nearest of a Town, an Outpost, and a Path toward a corner for one. */
+/**
+ * What the player is saving for: the nearest of a Town, an Outpost, and a Path
+ * toward a corner for one.
+ */
 function goal(v: GameView, canOutpost: boolean, canPath: boolean): Goal | null {
   const me = v.you;
   const costs: Partial<Hand>[] = [];
   if (hasPiece(v, me, 'town') && v.corners.some(c => c.owner === me && !c.town)) costs.push(TOWN_COST);
   if (canOutpost) costs.push(OUTPOST_COST);
   else if (canPath) costs.push(PATH_COST);
-  const goals = costs.map(cost => ({ cost, missing: RESOURCES.reduce((sum, r) => sum + Math.max(0, (cost[r] ?? 0) - v.hand[r]), 0) }));
+  const goals = costs.map(cost => ({
+    cost,
+    missing: RESOURCES.reduce((sum, r) => sum + Math.max(0, (cost[r] ?? 0) - v.hand[r]), 0),
+  }));
   return best(goals, g => -g.missing) ?? null;
 }
 
@@ -140,14 +171,24 @@ export function nextStep(v: GameView, mayOffer: boolean): Step {
   const spare = (r: Resource) => v.hand[r] - (saving?.cost[r] ?? 0);
   const wanted = [...RESOURCES].sort((a, b) => need(b) - need(a));
 
-  const card = v.actionPlayed ? -1 : v.progressCards.findIndex(c => !c.revealed && c.kind !== 'achievement' && c.bought !== v.turnNumber);
+  const card = v.actionPlayed
+    ? -1
+    : v.progressCards.findIndex(c => !c.revealed && c.kind !== 'achievement' && c.bought !== v.turnNumber);
   if (card >= 0) {
     const supplied = wanted.filter(r => v.supply[r] > 1);
-    return { do: 'playCard', card, kind: v.progressCards[card].kind as Exclude<CardKind, 'achievement'>, resource: wanted[0], resources: [supplied[0], supplied[1]] };
+    return {
+      do: 'playCard',
+      card,
+      kind: v.progressCards[card].kind as Exclude<CardKind, 'achievement'>,
+      resource: wanted[0],
+      resources: [supplied[0], supplied[1]],
+    };
   }
 
   const outposts = indices(v.corners.length).filter(i => v.corners[i].owner === me && !v.corners[i].town);
-  if (outposts.length && hasPiece(v, me, 'town') && can(TOWN_COST)) return { do: 'upgrade', corner: best(outposts, i => worth(v, i))! };
+  if (outposts.length && hasPiece(v, me, 'town') && can(TOWN_COST)) {
+    return { do: 'upgrade', corner: best(outposts, i => worth(v, i))! };
+  }
   if (corners.length && can(OUTPOST_COST)) return { do: 'outpost', corner: best(corners, i => worth(v, i))! };
   if (path !== undefined && can(PATH_COST)) return { do: 'path', link: path };
 

@@ -22,7 +22,10 @@ function harness(maxLayouts: number, path = ':memory:') {
     if (message.type === 'update') {
       const held = views.get(connection)!;
       assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
-      views.set(connection, { seq: message.seq, view: message.changes ? applyPatch(held.view, message.changes) : held.view });
+      views.set(connection, {
+        seq: message.seq,
+        view: message.changes ? applyPatch(held.view, message.changes) : held.view,
+      });
     }
   });
   let now = 1000;
@@ -117,7 +120,9 @@ test('a finished game leaves the cache at once and reloads on sync', () => {
   // Give the player whose turn it is ten hidden points; revealing them wins.
   const game = net.store.getGame(gameId, net.now())!;
   const winner = game.turn;
-  for (let i = 0; i < 10; i++) game.players[winner].progressCards.push({ kind: 'achievement', bought: 0, revealed: false });
+  for (let i = 0; i < 10; i++) {
+    game.players[winner].progressCards.push({ kind: 'achievement', bought: 0, revealed: false });
+  }
   net.store.saveGame(game, net.now() + IDLE_TTL_SECONDS);
   const reference: GameState = structuredClone(net.store.getGame(gameId, net.now())!);
   applyAction(reference, winner, { action: 'reveal' } as Action, Math.random);

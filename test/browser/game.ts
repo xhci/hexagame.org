@@ -11,8 +11,13 @@ import { type Step, accepts, discardChoice, nextStep, raid, setupCorner, setupLi
 /** The seed the browser's server is started with (DICE_SEED), and how many play. */
 export const SEED = 177;
 export const PLAYERS = 3;
-/** Offers to the other players in one game. Each costs the browser half a second: see `answer` in full-game.test.ts. */
+
+/**
+ * Offers to the other players in one game. Each costs the browser half a
+ * second: see `answer` in full-game.test.ts.
+ */
 const MAX_OFFERS = 4;
+
 /** Far more turns than any game has taken. A game that gets here is stuck. */
 const MAX_TURNS = 400;
 const MAX_STEPS = 60;
@@ -33,7 +38,10 @@ export interface Table {
   moveRaider(player: number, tile: number, victim: number | undefined): Promise<void>;
   /** During play: a Path, an Outpost, or a Town where an Outpost is. */
   build(player: number, step: Extract<Step, { do: 'path' | 'outpost' | 'upgrade' }>): Promise<void>;
-  /** During play: picks up the piece `build` has just placed, or turns the Town back into an Outpost. */
+  /**
+   * During play: picks up the piece `build` has just placed, or turns the Town
+   * back into an Outpost.
+   */
   pickUp(player: number, step: Extract<Step, { do: 'path' | 'outpost' | 'upgrade' }>): Promise<void>;
   supply(player: number, step: Extract<Step, { do: 'supply' }>): Promise<void>;
   /** One card for one. */
@@ -50,6 +58,7 @@ export const STEPS = [
   'pickup', 'roll', 'discard', 'raid', 'path', 'outpost', 'upgrade', 'playPickup', 'supply',
   'withdrawn', 'traded', 'refused', 'buyCard', 'cavalry', 'seizure', 'discovery', 'freePaths',
 ] as const;
+
 export type Counts = Record<(typeof STEPS)[number], number>;
 
 export interface Played { turns: number; winner: number; steps: Counts }

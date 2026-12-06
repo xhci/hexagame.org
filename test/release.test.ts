@@ -35,8 +35,14 @@ test('a build\'s ID changes with any file a page runs, and with nothing else', t
   const id = releaseId(directory);
   assert.match(id, /^[0-9a-f]{12}$/);
   assert.equal(releaseId(directory), id, 'the same files give the same ID');
-  for (const extra of ['main.js.map', 'favicon.svg', 'og-image.png', 'robots.txt', 'sitemap.xml', 'index.html.gz']) write(extra, 'changed');
-  assert.equal(releaseId(directory), id, 'a source map, an icon, the search engines\' files and a compressed copy are not part of it');
+  for (const extra of ['main.js.map', 'favicon.svg', 'og-image.png', 'robots.txt', 'sitemap.xml', 'index.html.gz']) {
+    write(extra, 'changed');
+  }
+  assert.equal(
+    releaseId(directory),
+    id,
+    'a source map, an icon, the search engines\' files and a compressed copy are not part of it',
+  );
   for (const name of RELEASE_FILES) {
     write(name, `the ${name} of another build`);
     assert.notEqual(releaseId(directory), id, `${name} is part of it`);
@@ -58,6 +64,8 @@ test('a page reloads for a release that is not its own, once for each', () => {
 });
 
 test('a server or a page that does not say its release changes nothing', () => {
-  for (const server of [undefined, null, '', 7, { release: 'bbb' }]) assert.equal(releaseAction('aaa', server, ''), 'none');
+  for (const server of [undefined, null, '', 7, { release: 'bbb' }]) {
+    assert.equal(releaseAction('aaa', server, ''), 'none');
+  }
   assert.equal(releaseAction('', 'bbb', ''), 'none');
 });

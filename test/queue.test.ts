@@ -3,7 +3,10 @@ import { test } from 'node:test';
 import { AdmissionQueue, type QueueOptions } from '../backend/queue.ts';
 import type { LineStatus } from '../shared/admission.ts';
 
-/** A queue with a hand-set clock, connection count and limits (create 2, join 3, return 4 to start). */
+/**
+ * A queue with a hand-set clock, connection count and limits
+ * (create 2, join 3, return 4 to start).
+ */
 function line(overrides: Partial<QueueOptions> = {}) {
   const world = { now: 0, connections: 0, from: new Map<string, number>(), limits: { create: 2, join: 3, return: 4 } };
   const queue = new AdmissionQueue({
@@ -25,7 +28,9 @@ function ticket(status: LineStatus | string): string {
   assert.equal(typeof status, 'object', `expected a ticket, got ${String(status)}`);
   return (status as LineStatus).ticket;
 }
+
 const position = (status: LineStatus | null) => (status && 'position' in status ? status.position : null);
+
 const go = (status: LineStatus | null) => !!status && 'go' in status;
 
 test('with room, a ticket is let in at once', () => {
@@ -158,40 +163,42 @@ test('a ticket let in that misses its check loses the room but keeps its place',
   assert.ok(go(queue.check(late)), 'and is let in as soon as there is room');
 });
 
-for (const resumeEarly of [false, true]) test(`staggered missed checks keep ticket order when the older ticket ${resumeEarly ? 'has resumed checking' : 'is still standing aside'}`, () => {
-  const { queue, world, tick } = line();
-  world.connections = 2;
-  // Taken at the same clock time: ordering must not depend on timestamps.
-  const older = ticket(queue.enter('create', 'a'));
-  const newer = ticket(queue.enter('create', 'b'));
-  const waiting = ticket(queue.enter('create', 'c'));
-  tick(10_000);
-  queue.check(newer); // Its next check is due later than the older ticket's.
-  world.connections = 0;
-  tick(1_000);
-  assert.equal(position(queue.check(waiting)), 1, 'both tickets ahead are let in');
+for (const resumeEarly of [false, true]) {
+  test(`staggered missed checks keep ticket order when the older ticket ${resumeEarly ? 'has resumed checking' : 'is still standing aside'}`, () => {
+    const { queue, world, tick } = line();
+    world.connections = 2;
+    // Taken at the same clock time: ordering must not depend on timestamps.
+    const older = ticket(queue.enter('create', 'a'));
+    const newer = ticket(queue.enter('create', 'b'));
+    const waiting = ticket(queue.enter('create', 'c'));
+    tick(10_000);
+    queue.check(newer); // Its next check is due later than the older ticket's.
+    world.connections = 0;
+    tick(1_000);
+    assert.equal(position(queue.check(waiting)), 1, 'both tickets ahead are let in');
 
-  world.connections = 2; // Returning players fill the room for new games.
-  tick(25_000); // 36 s: only the older ticket has missed its check.
-  if (resumeEarly) assert.equal(position(queue.check(older)), 1);
-  tick(10_000); // 46 s: the newer ticket now misses its check too.
-  assert.equal(position(queue.check(newer)), 2, 'a later expiry must not jump the older ticket');
-  assert.equal(position(queue.check(older)), 1);
-  assert.equal(position(queue.check(waiting)), 3, 'both keep their place ahead of the waiting ticket');
+    world.connections = 2; // Returning players fill the room for new games.
+    tick(25_000); // 36 s: only the older ticket has missed its check.
+    if (resumeEarly) assert.equal(position(queue.check(older)), 1);
+    tick(10_000); // 46 s: the newer ticket now misses its check too.
+    assert.equal(position(queue.check(newer)), 2, 'a later expiry must not jump the older ticket');
+    assert.equal(position(queue.check(older)), 1);
+    assert.equal(position(queue.check(waiting)), 3, 'both keep their place ahead of the waiting ticket');
 
-  world.connections = 1;
-  tick();
-  assert.ok(go(queue.check(older)), 'the older ticket gets the next free slot');
-  assert.equal(position(queue.check(newer)), 1);
-  assert.equal(queue.redeem(older), 'create');
-  world.connections = 2;
-  tick();
-  assert.equal(position(queue.check(newer)), 1, 'the newer ticket still waits while full');
-  world.connections = 1;
-  tick();
-  assert.ok(go(queue.check(newer)), 'the newer ticket gets the following slot');
-  assert.equal(position(queue.check(waiting)), 1);
-});
+    world.connections = 1;
+    tick();
+    assert.ok(go(queue.check(older)), 'the older ticket gets the next free slot');
+    assert.equal(position(queue.check(newer)), 1);
+    assert.equal(queue.redeem(older), 'create');
+    world.connections = 2;
+    tick();
+    assert.equal(position(queue.check(newer)), 1, 'the newer ticket still waits while full');
+    world.connections = 1;
+    tick();
+    assert.ok(go(queue.check(newer)), 'the newer ticket gets the following slot');
+    assert.equal(position(queue.check(waiting)), 1);
+  });
+}
 
 test('a ticket standing aside holds nobody up, and is let in at once if it asks while there is room', () => {
   const { queue, world, tick } = line();
@@ -299,7 +306,13 @@ test('tickets count toward their address', () => {
 test('by default a ticket outlasts a background tab’s two-minute check, but not three minutes of silence', () => {
   // No staleMs given: this checks the default the browser's checks rely on.
   const clock = { now: 0 };
-  const queue = new AdmissionQueue({ limit: () => 0, connections: () => 0, connectionsFrom: () => 0, maxPerAddress: 10, now: () => clock.now });
+  const queue = new AdmissionQueue({
+    limit: () => 0,
+    connections: () => 0,
+    connectionsFrom: () => 0,
+    maxPerAddress: 10,
+    now: () => clock.now,
+  });
   const asked = ticket(queue.enter('create', 'a'));
   const silent = ticket(queue.enter('create', 'b'));
   clock.now = 120_000;
@@ -325,7 +338,8 @@ test('a fast line tells everyone it could reach within a minute and a half to ch
   world.limits.create = 1_000;
   world.connections = 1_000;
   const tickets = Array.from({ length: 200 }, () => ticket(queue.enter('create', 'a')));
-  // Forty let in over the last minute: anyone within sixty places could be reached before a once-a-minute check.
+  // Forty let in over the last minute: anyone within sixty places could be reached
+  // before a once-a-minute check.
   for (let i = 0; i < 40; i++) {
     world.connections--; // a game ends
     tick(1_000);

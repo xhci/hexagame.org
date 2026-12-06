@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const read = (path: string) => readFileSync(join(import.meta.dirname, '..', path), 'utf8');
+
 /** The page's own address for itself, which the other two files must give too. */
 const site = /<link rel="canonical" href="(https:\/\/[^"/]+\/)" \/>/.exec(read('web/index.html'))?.[1] ?? '';
 

@@ -33,8 +33,10 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
   const addresses = new AddressCounts();
   let now = 0;
   const queue = new AdmissionQueue({
-    limit: () => maxConnections, connections: () => admitted.size,
-    connectionsFrom: address => addresses.get(address), maxPerAddress,
+    limit: () => maxConnections,
+    connections: () => admitted.size,
+    connectionsFrom: address => addresses.get(address),
+    maxPerAddress,
     now: () => now,
   });
   wss.on('connection', (socket: WebSocket, request: IncomingMessage) => {
@@ -46,8 +48,11 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
       addresses.remove(address);
     });
   });
-  http.on('upgrade', upgradeHandler(wss, '/ws',
-    request => queue.redeem(requestUrl(request.url)?.searchParams.get('ticket') ?? '') !== null));
+  http.on('upgrade', upgradeHandler(
+    wss,
+    '/ws',
+    request => queue.redeem(requestUrl(request.url)?.searchParams.get('ticket') ?? '') !== null,
+  ));
   http.listen(0, '127.0.0.1');
   await once(http, 'listening');
   const { port } = http.address() as AddressInfo;
@@ -87,7 +92,10 @@ function dial(url: string, forwardedFor?: string): Promise<WebSocket | number> {
   });
 }
 
-/** Resolves with the close code if the server closes `socket` within a moment, or null if it stays open. */
+/**
+ * Resolves with the close code if the server closes `socket` within a moment,
+ * or null if it stays open.
+ */
 async function closedWith(socket: WebSocket): Promise<number | null> {
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), 200);
@@ -311,13 +319,19 @@ test('a socket that never takes a seat is closed; one that does is kept', async 
 });
 
 test('client addresses: forwarded only from loopback, last entry, IPv6 by /48', () => {
-  const request = (remoteAddress: string, forwarded?: string) =>
-    ({ socket: { remoteAddress }, headers: forwarded ? { 'x-forwarded-for': forwarded } : {} }) as unknown as IncomingMessage;
+  const request = (remoteAddress: string, forwarded?: string) => ({
+    socket: { remoteAddress },
+    headers: forwarded ? { 'x-forwarded-for': forwarded } : {},
+  }) as unknown as IncomingMessage;
   assert.equal(clientAddress(request('127.0.0.1', '203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('::1', '1.1.1.1, 203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('::ffff:127.0.0.1', '203.0.113.5')), '203.0.113.5');
   assert.equal(clientAddress(request('127.0.0.1')), '127.0.0.1', 'no header: the peer itself');
-  assert.equal(clientAddress(request('198.51.100.7', '203.0.113.5')), '198.51.100.7', 'a non-proxy peer cannot claim an address');
+  assert.equal(
+    clientAddress(request('198.51.100.7', '203.0.113.5')),
+    '198.51.100.7',
+    'a non-proxy peer cannot claim an address',
+  );
 
   assert.equal(addressKey('::ffff:198.51.100.7'), '198.51.100.7');
   assert.equal(addressKey('2001:db8:85a3:12:8a2e:370:7334:1'), '2001:db8:85a3::/48');
@@ -416,7 +430,11 @@ test('a rate limit allows a burst, then only what refills', () => {
   assert.equal(limit.take(), true);
   assert.equal(limit.take(), false);
   now = 100;
-  assert.deepEqual([limit.take(), limit.take(), limit.take(), limit.take()], [true, true, true, false], 'never more than the burst');
+  assert.deepEqual(
+    [limit.take(), limit.take(), limit.take(), limit.take()],
+    [true, true, true, false],
+    'never more than the burst',
+  );
 });
 
 test('a request target that is not a URL is refused, not thrown on', async () => {
@@ -469,7 +487,10 @@ test('a WebSocket opened by another site\'s page is refused before it is counted
   try {
     assert.equal(await open('https://evil.example'), 403);
     assert.equal(admitted.size, 0);
-    assert.ok((await open(new URL(bareUrl.replace('ws:', 'http:')).origin)) instanceof WebSocket, 'our own page gets in');
+    assert.ok(
+      (await open(new URL(bareUrl.replace('ws:', 'http:')).origin)) instanceof WebSocket,
+      'our own page gets in',
+    );
     assert.ok((await dial(ticketUrl())) instanceof WebSocket, 'so does a client that is not a browser');
     assert.equal(admitted.size, 2);
   } finally {

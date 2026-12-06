@@ -219,12 +219,15 @@ for (const { file, holder } of [
       const lobby = structuredClone(store.getGame('lobby', 0));
       store.close();
 
-      const row = JSON.parse(readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8')) as { state: string; layout: string };
+      const row = JSON.parse(
+        readFileSync(new URL(`./fixtures/${file}`, import.meta.url), 'utf8'),
+      ) as { state: string; layout: string };
       assert.match(row.state, new RegExp(`"${holder}"`));
       assert.match(row.state, /"freeConnections"/);
       const db = new DatabaseSync(path);
       const id = (JSON.parse(row.state) as { id: string }).id;
-      db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)').run(id, row.state, 2000, row.layout);
+      db.prepare('INSERT INTO games (id, state, expires_at, layout) VALUES (?, ?, ?, ?)')
+        .run(id, row.state, 2000, row.layout);
       db.close();
 
       store = new SqliteStore(path);
@@ -248,7 +251,10 @@ for (const { file, holder } of [
       const after = new DatabaseSync(path);
       const saved = after.prepare('SELECT state FROM games WHERE id = ?').get(id)!.state as string;
       after.close();
-      assert.doesNotMatch(saved, /chain|patrol|specials|freeConnections|connection|Connection|Special|pathHolder|"paths"/);
+      assert.doesNotMatch(
+        saved,
+        /chain|patrol|specials|freeConnections|connection|Connection|Special|pathHolder|"paths"/,
+      );
       assert.match(saved, /"pathwayHolder":null/);
     });
   });

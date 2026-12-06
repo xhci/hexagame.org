@@ -12,8 +12,10 @@ import { test } from 'node:test';
 import { DEFAULT_MAX_CONNECTIONS, limitsFor } from '../backend/limits.ts';
 
 const source = readFileSync(join(import.meta.dirname, '..', 'backend', 'limits.ts'), 'utf8');
+
 /** Each limit the server reads from its environment, and the name it is exported under. */
-const SETTINGS = [...source.matchAll(/^export const ([A-Z_]+) = envLimit\('([A-Z_]+)'/gm)].map((match) => ({ exported: match[1], variable: match[2] }));
+const SETTINGS = [...source.matchAll(/^export const ([A-Z_]+) = envLimit\('([A-Z_]+)'/gm)]
+  .map((match) => ({ exported: match[1], variable: match[2] }));
 
 /** The limits a server process starts with, given only these limit variables in its environment. */
 function startedWith(variables: Record<string, string>): Record<string, number> {
@@ -21,7 +23,11 @@ function startedWith(variables: Record<string, string>): Record<string, number> 
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !names.includes(name)));
   const script = `import * as limits from ${JSON.stringify(new URL('../backend/limits.ts', import.meta.url).href)};
     console.log(JSON.stringify(Object.fromEntries(${JSON.stringify(SETTINGS)}.map((setting) => [setting.variable, limits[setting.exported]]))));`;
-  const output = execFileSync(process.execPath, ['--input-type=module', '--no-warnings', '-e', script], { env: { ...env, ...variables }, encoding: 'utf8' });
+  const output = execFileSync(
+    process.execPath,
+    ['--input-type=module', '--no-warnings', '-e', script],
+    { env: { ...env, ...variables }, encoding: 'utf8' },
+  );
   return JSON.parse(output);
 }
 
@@ -33,41 +39,77 @@ function levels(started: Record<string, number>): Record<string, number> {
 
 test('the default socket limit gives the levels a server has when nothing is set', () => {
   assert.equal(DEFAULT_MAX_CONNECTIONS, 3600);
-  assert.deepEqual(limitsFor(3600), { joinLimit: 3300, joinResume: 3200, createLimit: 2800, createResume: 2700, cachedLayouts: 2000 });
+  assert.deepEqual(
+    limitsFor(3600),
+    { joinLimit: 3300, joinResume: 3200, createLimit: 2800, createResume: 2700, cachedLayouts: 2000 },
+  );
 });
 
 test('with more sockets every level keeps its proportion', () => {
-  assert.deepEqual(limitsFor(8000), { joinLimit: 7300, joinResume: 7100, createLimit: 6200, createResume: 6000, cachedLayouts: 4000 });
-  assert.deepEqual(limitsFor(10_000), { joinLimit: 9100, joinResume: 8900, createLimit: 7700, createResume: 7500, cachedLayouts: 5000 });
-  assert.deepEqual(limitsFor(20_000), { joinLimit: 18300, joinResume: 17800, createLimit: 15500, createResume: 15000, cachedLayouts: 10000 });
+  assert.deepEqual(
+    limitsFor(8000),
+    { joinLimit: 7300, joinResume: 7100, createLimit: 6200, createResume: 6000, cachedLayouts: 4000 },
+  );
+  assert.deepEqual(
+    limitsFor(10_000),
+    { joinLimit: 9100, joinResume: 8900, createLimit: 7700, createResume: 7500, cachedLayouts: 5000 },
+  );
+  assert.deepEqual(
+    limitsFor(20_000),
+    { joinLimit: 18300, joinResume: 17800, createLimit: 15500, createResume: 15000, cachedLayouts: 10000 },
+  );
 });
 
 test('whatever the socket limit, the limits that follow it are ones the server accepts', () => {
-  for (const sockets of [3, 4, 10, 240, 999, 1000, 1001, 2600, 3599, 3600, 4800, 6200, 8000, 10_000, 12_000, 20_000, 100_000]) {
+  for (const sockets of [
+    3, 4, 10, 240, 999, 1000, 1001, 2600, 3599, 3600, 4800, 6200, 8000, 10_000, 12_000, 20_000, 100_000,
+  ]) {
     const { joinLimit, joinResume, createLimit, createResume, cachedLayouts } = limitsFor(sockets);
     const at = `at ${sockets} sockets`;
     // What backend/limits.ts and LoadGate (backend/connections.ts) require at startup.
     assert.ok(createLimit <= joinLimit && joinLimit <= sockets, `the levels are in order ${at}`);
     assert.ok(joinResume < joinLimit && createResume < createLimit, `each gate resumes below where it pauses ${at}`);
-    for (const value of [joinResume, createResume, cachedLayouts]) assert.ok(Number.isInteger(value) && value >= 1, `a positive whole number ${at}`);
+    for (const value of [joinResume, createResume, cachedLayouts]) {
+      assert.ok(Number.isInteger(value) && value >= 1, `a positive whole number ${at}`);
+    }
     assert.ok(cachedLayouts >= sockets / 2, `a layout for every two sockets ${at}`);
   }
 });
 
 test('a server started with nothing set has the default limits; one given only MAX_CONNECTIONS has the rest follow', () => {
   assert.deepEqual(levels(startedWith({})), {
-    MAX_CONNECTIONS: 3600, CREATE_LIMIT: 2800, CREATE_RESUME: 2700, JOIN_LIMIT: 3300, JOIN_RESUME: 3200, MAX_CACHED_LAYOUTS: 2000,
+    MAX_CONNECTIONS: 3600,
+    CREATE_LIMIT: 2800,
+    CREATE_RESUME: 2700,
+    JOIN_LIMIT: 3300,
+    JOIN_RESUME: 3200,
+    MAX_CACHED_LAYOUTS: 2000,
   });
   assert.deepEqual(levels(startedWith({ MAX_CONNECTIONS: '8000' })), {
-    MAX_CONNECTIONS: 8000, CREATE_LIMIT: 6200, CREATE_RESUME: 6000, JOIN_LIMIT: 7300, JOIN_RESUME: 7100, MAX_CACHED_LAYOUTS: 4000,
+    MAX_CONNECTIONS: 8000,
+    CREATE_LIMIT: 6200,
+    CREATE_RESUME: 6000,
+    JOIN_LIMIT: 7300,
+    JOIN_RESUME: 7100,
+    MAX_CACHED_LAYOUTS: 4000,
   });
   // A level set by hand stays, and its resume level follows it, not the socket limit.
   assert.deepEqual(levels(startedWith({ MAX_CONNECTIONS: '8000', JOIN_LIMIT: '7000', CREATE_RESUME: '5000' })), {
-    MAX_CONNECTIONS: 8000, CREATE_LIMIT: 6200, CREATE_RESUME: 5000, JOIN_LIMIT: 7000, JOIN_RESUME: 6800, MAX_CACHED_LAYOUTS: 4000,
+    MAX_CONNECTIONS: 8000,
+    CREATE_LIMIT: 6200,
+    CREATE_RESUME: 5000,
+    JOIN_LIMIT: 7000,
+    JOIN_RESUME: 6800,
+    MAX_CACHED_LAYOUTS: 4000,
   });
   // A server small enough to fill by hand.
   assert.deepEqual(levels(startedWith({ MAX_CONNECTIONS: '4' })), {
-    MAX_CONNECTIONS: 4, CREATE_LIMIT: 3, CREATE_RESUME: 2, JOIN_LIMIT: 3, JOIN_RESUME: 2, MAX_CACHED_LAYOUTS: 2000,
+    MAX_CONNECTIONS: 4,
+    CREATE_LIMIT: 3,
+    CREATE_RESUME: 2,
+    JOIN_LIMIT: 3,
+    JOIN_RESUME: 2,
+    MAX_CACHED_LAYOUTS: 2000,
   });
 });
 
@@ -76,12 +118,27 @@ test('a server started with nothing set has every other default the file says it
   assert.deepEqual(
     Object.fromEntries(Object.entries(started).filter(([name]) => !(name in levels(started)))),
     {
-      JOIN_TIMEOUT_MS: 30_000, TURN_AWAY_TIMEOUT_MS: 5000, MAX_MESSAGE_BYTES: 16_384, MAX_BUFFERED_BYTES: 65_536, LISTEN_BACKLOG: 4096,
-      MAX_CONNECTIONS_PER_ADDRESS: 50, MAX_TICKETS_PER_ADDRESS: 20, MAX_RATE_LIMITED_ADDRESSES: 10_000,
-      QUEUE_REQUESTS_PER_SECOND: 10, QUEUE_REQUEST_BURST: 100, TICKETS_PER_MINUTE: 20, TICKET_BURST: 50,
-      MESSAGES_PER_SECOND: 10, MESSAGE_BURST: 40, CREATES_PER_MINUTE: 10, CREATE_BURST_PER_ADDRESS: 30,
-      LINE_MAX_LENGTH: 10_000, RESERVATION_MS: 20_000, STALE_TICKET_MS: 180_000,
-      MAX_REQUEST_BODY_BYTES: 1024, DATABASE_BUSY_TIMEOUT_MS: 5000,
+      JOIN_TIMEOUT_MS: 30_000,
+      TURN_AWAY_TIMEOUT_MS: 5000,
+      MAX_MESSAGE_BYTES: 16_384,
+      MAX_BUFFERED_BYTES: 65_536,
+      LISTEN_BACKLOG: 4096,
+      MAX_CONNECTIONS_PER_ADDRESS: 50,
+      MAX_TICKETS_PER_ADDRESS: 20,
+      MAX_RATE_LIMITED_ADDRESSES: 10_000,
+      QUEUE_REQUESTS_PER_SECOND: 10,
+      QUEUE_REQUEST_BURST: 100,
+      TICKETS_PER_MINUTE: 20,
+      TICKET_BURST: 50,
+      MESSAGES_PER_SECOND: 10,
+      MESSAGE_BURST: 40,
+      CREATES_PER_MINUTE: 10,
+      CREATE_BURST_PER_ADDRESS: 30,
+      LINE_MAX_LENGTH: 10_000,
+      RESERVATION_MS: 20_000,
+      STALE_TICKET_MS: 180_000,
+      MAX_REQUEST_BODY_BYTES: 1024,
+      DATABASE_BUSY_TIMEOUT_MS: 5000,
     },
   );
 });
@@ -98,11 +155,25 @@ test('the line\'s rates follow the per-address limits unless they are set themse
 test('every limit is read from the environment, under a name the file\'s list gives', () => {
   // Every number the file exports is a setting: none is fixed in the code.
   const exported = [...source.matchAll(/^export const ([A-Z_]+) = /gm)].map((match) => match[1]);
-  assert.deepEqual(exported.filter((name) => name !== 'DEFAULT_MAX_CONNECTIONS'), SETTINGS.map((setting) => setting.exported));
+  assert.deepEqual(
+    exported.filter((name) => name !== 'DEFAULT_MAX_CONNECTIONS'),
+    SETTINGS.map((setting) => setting.exported),
+  );
   // Each is given a value of its own, with the levels in the order the server requires.
-  const given: Record<string, string> = Object.fromEntries(SETTINGS.map((setting, index) => [setting.variable, String(101 + index)]));
-  Object.assign(given, { MAX_CONNECTIONS: '9000', JOIN_LIMIT: '8000', JOIN_RESUME: '7000', CREATE_LIMIT: '6000', CREATE_RESUME: '5000' });
-  assert.deepEqual(startedWith(given), Object.fromEntries(Object.entries(given).map(([name, value]) => [name, Number(value)])));
+  const given: Record<string, string> = Object.fromEntries(
+    SETTINGS.map((setting, index) => [setting.variable, String(101 + index)]),
+  );
+  Object.assign(given, {
+    MAX_CONNECTIONS: '9000',
+    JOIN_LIMIT: '8000',
+    JOIN_RESUME: '7000',
+    CREATE_LIMIT: '6000',
+    CREATE_RESUME: '5000',
+  });
+  assert.deepEqual(
+    startedWith(given),
+    Object.fromEntries(Object.entries(given).map(([name, value]) => [name, Number(value)])),
+  );
   const listed = [...source.matchAll(/^\/\/ {3}([A-Z_]+) /gm)].map((match) => match[1]);
   assert.deepEqual([...listed].sort(), SETTINGS.map((setting) => setting.variable).sort());
 });

@@ -6,12 +6,19 @@ import { AdmissionQueue } from '../backend/queue.ts';
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
   return { promise, resolve, reject };
 }
+
 const response = (body: unknown, status = 200) => ({
-  ok: status >= 200 && status < 300, status, json: async () => body,
+  ok: status >= 200 && status < 300,
+  status,
+  json: async () => body,
 }) as Response;
+
 const waiting = (ticket: string, position = 1) => ({ ticket, position, checkAgainMs: 15_000 });
 const go = (ticket: string) => ({ ticket, go: true, reservedForMs: 20_000 });
 
@@ -21,7 +28,9 @@ function fixture(autoRelease = true) {
   const admitted: QueuePosition<string>[] = [];
   const errors: unknown[] = [];
   const queue = new QueueClient<string>({
-    changed() {}, admitted: position => admitted.push(position), failed: (_, error) => errors.push(error),
+    changed() {},
+    admitted: position => admitted.push(position),
+    failed: (_, error) => errors.push(error),
     fetch: async (url, init) => {
       const result = deferred<Response>();
       requests.push({ url: String(url), init, result });
@@ -107,10 +116,14 @@ test('cancellation while a poll body is decoding ignores its admission', async (
   const body = deferred<unknown>();
   const decoding = deferred<void>();
   const check = f.queue.check();
-  f.requests[1].result.resolve({ ok: true, status: 200, json: () => {
-    decoding.resolve();
-    return body.promise;
-  } } as Response);
+  f.requests[1].result.resolve({
+    ok: true,
+    status: 200,
+    json: () => {
+      decoding.resolve();
+      return body.promise;
+    },
+  } as Response);
   await decoding.promise;
   f.queue.leave();
   const next = f.queue.enter('create', 'new');
@@ -162,13 +175,17 @@ for (const known of [false, true]) {
     test(`replacement return waits for cleanup (${known ? 'known' : 'pending'} ticket, ${room ? 'admitted' : 'waiting'})`, async () => {
       let capacity = !known && room ? 10 : 0;
       const server = new AdmissionQueue({
-        limit: () => capacity, connections: () => 0,
-        connectionsFrom: () => 0, maxPerAddress: 10,
+        limit: () => capacity,
+        connections: () => 0,
+        connectionsFrom: () => 0,
+        maxPerAddress: 10,
       });
       const requests: { method: string; finish: () => void; keepalive?: boolean }[] = [];
       const admitted: QueuePosition<string>[] = [];
       const client = new QueueClient<string>({
-        changed() {}, admitted: position => admitted.push(position), failed: (_, error) => assert.fail(String(error)),
+        changed() {},
+        admitted: position => admitted.push(position),
+        failed: (_, error) => assert.fail(String(error)),
         schedule: () => () => {},
         fetch: async (url, init) => {
           const result = deferred<Response>();
@@ -177,10 +194,14 @@ for (const known of [false, true]) {
             const status = server.enter('return', 'address', `${seat.gameId}:${seat.token}`);
             requests.push({ method: 'POST', finish: () => result.resolve(response(status)) });
           } else if (init?.method === 'DELETE') {
-            requests.push({ method: 'DELETE', keepalive: init.keepalive, finish: () => {
-              server.leave(String(url).split('/').at(-1)!);
-              result.resolve(response(null, 204));
-            } });
+            requests.push({
+              method: 'DELETE',
+              keepalive: init.keepalive,
+              finish: () => {
+                server.leave(String(url).split('/').at(-1)!);
+                result.resolve(response(null, 204));
+              },
+            });
           } else assert.fail('Unexpected request');
           return result.promise;
         },
@@ -257,8 +278,13 @@ test('a ticket taken by a page that is reloading for the server\'s release is gi
   const said: unknown[] = [], admitted: unknown[] = [];
   let reloading = true;
   const queue = new QueueClient<string>({
-    changed() {}, admitted: position => admitted.push(position), failed() {},
-    release: (release, position) => { said.push([release, position.ticket, position.message]); return reloading; },
+    changed() {},
+    admitted: position => admitted.push(position),
+    failed() {},
+    release: (release, position) => {
+      said.push([release, position.ticket, position.message]);
+      return reloading;
+    },
     fetch: async (url, init) => {
       requests.push({ url: String(url), init });
       return response(init?.method === 'DELETE' ? null : { ...go('t1'), release: 'bbb222' });
@@ -269,7 +295,10 @@ test('a ticket taken by a page that is reloading for the server\'s release is gi
   assert.deepEqual(said, [['bbb222', 't1', 'submission']], 'asked once, with the ticket already known');
   assert.equal(admitted.length, 0);
   assert.equal(queue.state, null);
-  assert.deepEqual(requests.map(r => [r.url, r.init?.method, r.init?.keepalive]), [['/queue?kind=create', 'POST', undefined], ['/queue/t1', 'DELETE', true]]);
+  assert.deepEqual(
+    requests.map(r => [r.url, r.init?.method, r.init?.keepalive]),
+    [['/queue?kind=create', 'POST', undefined], ['/queue/t1', 'DELETE', true]],
+  );
 
   // A page that stays is admitted as usual, and a check on a ticket says nothing of the release.
   reloading = false;
@@ -281,7 +310,8 @@ test('a ticket taken by a page that is reloading for the server\'s release is gi
 test('a ticket is asked for at an address that names the game it is for', async () => {
   const f = fixture();
   const urls = () => f.requests.filter(r => r.init?.method === 'POST').map(r => r.url);
-  // A return is asked for only once the ticket before it has been given back, so wait for the request to be made.
+  // A return is asked for only once the ticket before it has been given back,
+  // so wait for the request to be made.
   const taken = async (enter: Promise<void>) => {
     const made = urls().length;
     for (let i = 0; i < 50 && urls().length === made; i++) await new Promise(resolve => setImmediate(resolve));
