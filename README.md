@@ -132,7 +132,9 @@ file.
 
 ## Contributing
 
-Issues and pull requests are welcome.
+Issues and pull requests are welcome. `npm test` also checks the layout the
+code is kept in (`test/layout.test.ts`): a line stops at 120 columns, each
+statement starts on a line of its own, and files end as `.editorconfig` says.
 
 ## Licence
 
