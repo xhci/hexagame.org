@@ -549,6 +549,13 @@ export interface Player {
    */
   nextToken?: string;
   /**
+   * The ID this player's page gave the last of their actions that was made,
+   * if it gave one. The page reads it back in its view: after a connection
+   * that dropped with an action on its way, that says whether the action got
+   * here. Saved with the move itself, so the two are never apart.
+   */
+  lastAction?: string;
+  /**
    * A seat the server plays. Its token is empty, so no
    * connection can take it, and it never has a rejoin code. Absent for
    * people, and in games saved before bots.
@@ -1884,12 +1891,18 @@ export interface GameView extends Omit<GameState, 'players' | 'deck' | 'logRecip
   active: number | null;
   /** Your seat's token in `nextGame`, if you opened it (Player's `nextToken`). */
   nextToken?: string;
+  /**
+   * The ID your page gave the last of your actions that was made (Player's
+   * `lastAction`), or '' if none came with one. A server from before actions
+   * had IDs sends no such key.
+   */
+  lastAction?: string;
 }
 
 // A view is two parts with no keys in common: what every player sees, and
 // what only one player sees. A caller building several players' views of one
 // state builds the shared part once.
-type PrivateKey = 'log' | 'you' | 'hand' | 'progressCards' | 'nextToken';
+type PrivateKey = 'log' | 'you' | 'hand' | 'progressCards' | 'nextToken' | 'lastAction';
 export type SharedView = Omit<GameView, PrivateKey>;
 export type PrivateView = Pick<GameView, PrivateKey>;
 
@@ -1922,8 +1935,8 @@ export function privateView(state: GameState, player: number): PrivateView {
     const recipient = logRecipients?.[index];
     return recipient === undefined || recipient === player;
   });
-  const { hand, progressCards, nextToken } = players[player];
-  return { log, you: player, hand, progressCards, ...(nextToken ? { nextToken } : {}) };
+  const { hand, progressCards, nextToken, lastAction = '' } = players[player];
+  return { log, you: player, hand, progressCards, lastAction, ...(nextToken ? { nextToken } : {}) };
 }
 
 export function viewFor(state: GameState, player: number): GameView {

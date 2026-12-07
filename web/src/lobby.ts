@@ -14,6 +14,7 @@ import {
 import { esc } from './html.ts';
 import { inviteLink, rejoinButton } from './links.ts';
 import { PLAYER_COLORS, PLAYER_COLOR_NAMES } from './palette.ts';
+import { moveButton } from './sending.ts';
 import { ui } from './state.ts';
 
 const CHECK = '<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.5 5 9l4.5-6"/></svg>';
@@ -28,8 +29,13 @@ function seat(v: GameView, i: number): string {
   const you = i === v.you ? ' <em>you</em>' : '';
   const presence = p.bot ? ' <em>bot</em>' : p.connected ? '' : ' <em>away</em>';
   const button = p.bot
-    ? `<button class="remove-bot" data-act="removeBot" data-player="${i}" aria-label="Remove ${esc(p.name)}">` +
-      'Remove</button>'
+    ? moveButton('removeBot', {
+        label: 'Remove',
+        busy: 'Removing…',
+        data: { player: i },
+        classes: 'remove-bot',
+        attributes: `aria-label="Remove ${esc(p.name)}"`,
+      })
     : rejoinButton(p, i, v.you);
   return (
     `<li><span class="dot" style="background:${PLAYER_COLORS[p.color]}"></span>` +
@@ -73,8 +79,13 @@ function addBot(v: GameView): string {
         : missing > 0
           ? `${who}Add ${missing === 1 ? 'a bot' : `${missing} bots`} to start, or invite others.`
           : `${open === 1 ? 'One seat is' : `${open} seats are`} still open, for a person or a bot.`;
-  const act = botProblem(v) ? 'disabled' : 'data-act="addBot"';
-  return `<div class="add-bot"><p class="hint">${note}</p><button class="secondary" ${act}>+ Add a bot</button></div>`;
+  const button = moveButton('addBot', {
+    label: '+ Add a bot',
+    busy: 'Adding…',
+    can: !botProblem(v),
+    classes: 'secondary',
+  });
+  return `<div class="add-bot"><p class="hint">${note}</p>${button}</div>`;
 }
 
 /** A button for each color, to choose your own. One another player has chosen says so. */
@@ -86,12 +97,15 @@ function swatches(v: GameView): string {
     // A color you haven't chosen is only lent to you, and stays clickable so you can keep it.
     const disabled = !!holder || (yours && mine.colorChosen);
     const title = holder ? ` title="${esc(holder.name)} has this color"` : '';
-    return (
-      `<button class="swatch" data-act="color" data-color="${color}" aria-pressed="${yours}"` +
-      ` ${disabled ? 'disabled' : ''}${title}>` +
-      `<span class="dot" style="background:${PLAYER_COLORS[color]}"></span>${name}` +
-      `${holder ? ' <small>taken</small>' : ''}</button>`
-    );
+    return moveButton('color', {
+      label:
+        `<span class="dot" style="background:${PLAYER_COLORS[color]}"></span>${name}` +
+        `${holder ? ' <small>taken</small>' : ''}`,
+      can: !disabled,
+      data: { color },
+      classes: 'swatch',
+      attributes: `aria-pressed="${yours}"${title}`,
+    });
   }).join('');
 }
 
@@ -99,8 +113,12 @@ function swatches(v: GameView): string {
 function numberChoices(v: GameView): string {
   const layout = v.numbers ?? 'standard';
   const choice = (value: NumberLayout, name: string, about: string) =>
-    `<button class="choice" data-act="numbers" data-numbers="${value}" aria-pressed="${layout === value}">` +
-    `<strong>${name}</strong><small>${about}</small></button>`;
+    moveButton('numbers', {
+      label: `<strong>${name}</strong><small>${about}</small>`,
+      data: { numbers: value },
+      classes: 'choice',
+      attributes: `aria-pressed="${layout === value}"`,
+    });
   return (
     choice('standard', 'Standard', 'In a set order, spiralling in from a corner') +
     choice('random', 'Random', 'Any order, but no 6 or 8 beside another')
@@ -135,7 +153,7 @@ export function lobbyCard(v: GameView): string {
     `<section><h3>Your color${chosen}</h3><div class="swatches">${swatches(v)}</div></section>` +
     '<section><h3>Production numbers <span class="count">any player can change</span></h3>' +
     `<div class="choices">${numberChoices(v)}</div></section>` +
-    `<button class="primary" data-act="start" ${missing > 0 ? 'disabled' : ''}>${start}</button>` +
+    moveButton('start', { label: start, busy: 'Starting…', can: missing <= 0, classes: 'primary' }) +
     (ui.notice ? `<div class="notice">${esc(ui.notice)}</div>` : '') +
     '</div>'
   );

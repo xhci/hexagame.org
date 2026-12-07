@@ -253,6 +253,10 @@ function browser(
         },
       });
     },
+    /** Chooses a value in one of the page's lists, which its `data-` attributes name. */
+    choose(dataset: Record<string, string>, value: string) {
+      listeners.get('input')!({ target: { dataset, value } });
+    },
     leavePage() {
       listeners.get('pagehide')!({ persisted: false });
     },
@@ -950,6 +954,19 @@ function buildOutpost(game: ReturnType<typeof newGame>): number {
 }
 
 /**
+ * The server's note that it has made the move a page sent last
+ * (backend/service.ts): the game keeps the move's ID for its player, whose
+ * view gives it back.
+ */
+function made(game: ReturnType<typeof newGame>, player: number, socket: { sent: any[] }): void {
+  const id = socket.sent.filter(message => message.id).at(-1)?.id;
+  if (id) game.players[player].lastAction = id;
+}
+
+/** The moves a page has sent, without the IDs it gave them. */
+const moves = (sent: any[]) => sent.map(({ id: _, ...move }) => move);
+
+/**
  * A page at a game's table whose parts scroll. Each redraw makes new parts, at
  * the top, as a browser does; a part is found by its class or id while the
  * page's HTML has it. The side columns show 500 pixels, and anything looked for
@@ -1017,18 +1034,43 @@ async function tablePage() {
   let seq = 0,
     last: ReturnType<typeof viewFor> | null = null;
   const seen = (state: ReturnType<typeof newGame>, you: number) => (last = structuredClone(viewFor(state, you)));
+  /** The moves the page has sent on every socket it has had, in order, each with the ID it gave it. */
+  const sent = (): any[] =>
+    page.sockets.flatMap(each => each.sent).filter(message => !['create', 'join'].includes(message.action));
+  /** The socket the page has now: the server answers on that one. */
+  const current = () => page.sockets.at(-1)!;
   return {
     page,
+    /** The page's first socket. */
     socket,
-    show: (state: ReturnType<typeof newGame>, you = 0) =>
-      socket.receive({ type: 'state', seq: ++seq, state: seen(state, you) }),
+    sent,
+    /**
+     * Sends the whole view, which holds every move made so far: the page's
+     * own last one among them, unless `behind` says the server never got it.
+     */
+    show: (state: ReturnType<typeof newGame>, you = 0, behind = false) => {
+      if (!behind) made(state, you, { sent: sent() });
+      current().receive({ type: 'state', seq: ++seq, state: seen(state, you) });
+    },
     /**
      * Sends what changed since the last view, as the server does after a move:
      * `event` says who made it.
      */
     update: (state: ReturnType<typeof newGame>, event: { player: number; action: string }, you = 0) => {
       const before = last;
-      socket.receive({ type: 'update', seq: ++seq, event, changes: diff(before, seen(state, you)) ?? undefined });
+      if (event.player === you) made(state, you, { sent: sent() });
+      current().receive({ type: 'update', seq: ++seq, event, changes: diff(before, seen(state, you)) ?? undefined });
+    },
+    /**
+     * Waits out the page's retry and seats it on the socket that opens. The
+     * whole view that follows a seat is left to `show`. Returns how long the
+     * page waited.
+     */
+    async reconnect(): Promise<number> {
+      const waited = await page.retry();
+      current().open();
+      current().receive({ type: 'joined', gameId: 'game', token: 'secret' });
+      return waited;
     },
     scroll: (selector: string, top: number) => {
       part(selector)!.scrollTop = top;
@@ -1205,7 +1247,7 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   Object.assign(game, { builds: [], beforeBuilds: null });
   const table = await tablePage();
   const sent = () =>
-    table.page.sockets[0].sent.filter((m: { action: string }) =>
+    moves(table.page.sockets[0].sent).filter((m: { action: string }) =>
       ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
     );
   table.show(game);
@@ -1253,14 +1295,14 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
   const sent = () =>
-    table.page.sockets[0].sent.filter((m: { action: string }) =>
+    moves(table.page.sockets[0].sent).filter((m: { action: string }) =>
       ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
     );
   table.show(game);
   table.page.tap('corner', outpost);
   assert.match(html(), /class="selection-panel"/, 'an Outpost built this turn, with the cards for a Town');
   assert.match(html(), /data-act="upgrade">Upgrade to Town</);
-  assert.match(html(), new RegExp(`data-index="${outpost}" >Pick up Outpost<`), 'or to pick it up');
+  assert.match(html(), new RegExp(`data-index="${outpost}">Pick up Outpost<`), 'or to pick it up');
   assert.deepEqual(sent(), [], 'the click sends nothing');
   table.page.tap('tile', 0);
   assert.doesNotMatch(html(), /selection-panel/, 'a click on a tile lets go of it');
@@ -1301,7 +1343,7 @@ test('in play, a double-click that picks a piece up does not put it back', async
   applyAction(game, 0, { action: 'link', link }, () => 0.5);
   const table = await tablePage();
   const sent = () =>
-    table.page.sockets[0].sent.filter((m: { action: string }) =>
+    moves(table.page.sockets[0].sent).filter((m: { action: string }) =>
       ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
     );
   table.show(game);
@@ -1348,7 +1390,7 @@ test('in play, a double-click that builds an Outpost does not open its panel, th
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
   const sent = () =>
-    table.page.sockets[0].sent.filter((m: { action: string }) =>
+    moves(table.page.sockets[0].sent).filter((m: { action: string }) =>
       ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
     );
   table.show(game);
@@ -1372,7 +1414,7 @@ test('in play, a second click waits for the answer to the first, not for whateve
   const table = await tablePage();
   const html = () => table.page.app.innerHTML;
   const sent = () =>
-    table.page.sockets[0].sent.filter((m: { action: string }) =>
+    moves(table.page.sockets[0].sent).filter((m: { action: string }) =>
       ['link', 'build', 'upgrade', 'pickup'].includes(m.action),
     );
   table.show(game);
@@ -1768,13 +1810,18 @@ test('a double-click on the start button sends one start, and a refusal brings t
   socket.receive({ type: 'state', seq: 1, state: viewFor(lobby, 0) });
   const starts = () => socket.sent.filter((message: { action: string }) => message.action === 'start').length;
 
-  const button = await page.click('start');
-  assert.equal(button.disabled, true);
-  await page.click('start', button);
+  await page.click('start');
+  assert.match(page.app.innerHTML, /data-act="start" disabled data-sending>Starting…</, 'the button says so at once');
+  assert.match(
+    page.app.innerHTML,
+    /data-act="numbers" data-numbers="random" disabled data-waits/,
+    'and the numbers can’t change once the start is sent: the server would refuse it after the start',
+  );
+  await page.click('start');
   assert.equal(starts(), 1, 'the second click sends nothing');
 
   socket.receive({ type: 'error', message: 'Refused.' });
-  assert.match(page.app.innerHTML, /data-act="start" >Start game/, 'it can be tried again');
+  assert.match(page.app.innerHTML, /data-act="start">Start game/, 'it can be tried again');
 });
 
 test('a double-click on Reject rejects one offer, not the one that moves up into its place', async () => {
@@ -1792,7 +1839,10 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
     applyAction(game, player, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, Math.random);
   }
   const [first, second] = game.offers.map(o => o.id);
-  const show = (n: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, 0) });
+  const show = (n: number) => {
+    made(game, 0, socket);
+    socket.receive({ type: 'state', seq: n, state: viewFor(game, 0) });
+  };
   const reject = (offer: number) => ({
     dataset: { act: 'reject', offer: String(offer) },
     disabled: false,
@@ -1806,8 +1856,13 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
   assert.deepEqual(sent(), [], 'nor does one just as offers appear, meant for what they covered');
   page.later(600);
 
-  const button = await page.click('reject', reject(first));
-  await page.click('reject', button);
+  await page.click('reject', reject(first));
+  assert.match(
+    page.app.innerHTML,
+    new RegExp(`data-act="reject" data-offer="${first}" disabled data-sending>Rejecting…<`),
+    'the button says so at once',
+  );
+  await page.click('reject', reject(first));
   assert.deepEqual(sent(), [first], 'a second press before the answer sends nothing');
 
   applyAction(game, 0, { action: 'reject', offer: first }, Math.random);
@@ -1832,7 +1887,10 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   Object.assign(game, { phase: 'play', turn: 0, rolled: [1, 1] });
   game.players[0].hand.clay = 1;
   game.players[1].hand.timber = 1;
-  const show = (n: number, seat: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, seat) });
+  const show = (n: number, seat: number) => {
+    made(game, seat, socket);
+    socket.receive({ type: 'state', seq: n, state: viewFor(game, seat) });
+  };
   const press = (act: string, data: Record<string, string> = {}) =>
     page.click(act, {
       dataset: { act, offer: String(game.offers[0].id), ...data },
@@ -1865,11 +1923,404 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   assert.match(page.app.innerHTML, /Waiting…/);
   assert.match(page.app.innerHTML, /Reject all/);
   await press('trade', { player: '1' });
-  assert.deepEqual(JSON.parse(JSON.stringify(socket.sent.at(-1))), {
+  assert.deepEqual(moves(socket.sent).at(-1), {
     action: 'trade',
     offer: game.offers[0].id,
     player: 1,
   });
+});
+
+// ------------------------------------------- a move on a slow connection ---
+
+/** A game in play on Ada's turn, after her roll, where she holds plenty of every resource. */
+function adasTurn(): ReturnType<typeof newGame> {
+  const game = startedGame('game');
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 2] });
+  for (const resource of RESOURCES) game.players[0].hand[resource] = 9;
+  return game;
+}
+
+/** How many of a resource the offer form shows on one of its sides. */
+function offered(html: string, side: 'give' | 'want', resource: string): number {
+  const list = new RegExp(`data-draft="${side}" data-resource="${resource}">(.*?)</select>`).exec(html)![1];
+  return Number(/value="(\d+)" selected/.exec(list)![1]);
+}
+
+/** A table where Ada has filled in an offer of two clay for a rock, which Bo has, and not yet posted it. */
+async function offerFilledIn() {
+  const game = adasTurn();
+  game.players[1].hand.rock = 1;
+  // Somewhere a click would build, were no move on its way.
+  const corner = roomForOutpost(game);
+  const table = await tablePage();
+  table.show(game);
+  table.page.choose({ draft: 'give', resource: 'clay' }, '2');
+  table.page.choose({ draft: 'want', resource: 'rock' }, '1');
+  return { game, corner, table, page: table.page, html: () => table.page.app.innerHTML };
+}
+
+test('Post offer says it is posting at once, and the form keeps the offer until the server has it', async () => {
+  const { game, corner, table, page, html } = await offerFilledIn();
+  assert.match(html(), /data-act="offer">Post offer</);
+
+  await page.click('offer');
+  assert.match(html(), /data-act="offer" disabled data-sending>Posting…</, 'before anything has come back');
+  assert.match(
+    html(),
+    /data-act="end" disabled data-waits style="animation-delay:300ms">End turn</,
+    'the other buttons wait for the answer, and dim only if it is slow',
+  );
+  assert.equal(offered(html(), 'give', 'clay'), 2, 'the form still shows what is on its way');
+  await page.click('offer');
+  await page.click('end');
+  page.tap('corner', corner);
+  assert.deepEqual(
+    moves(table.sent()).map(move => move.action),
+    ['offer'],
+    'no other move goes out until this one is answered',
+  );
+  assert.deepEqual([table.sent()[0].give.clay, table.sent()[0].want.rock], [2, 1]);
+
+  // What another player did in the meantime is not the answer.
+  game.log.push('Bo did something.');
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(html(), /Bo did something/);
+  assert.match(html(), /data-sending>Posting…</);
+  page.later(200);
+  table.update(game, { player: 2, action: 'reject' });
+  assert.match(html(), /data-waits style="animation-delay:100ms"/, 'a redraw doesn’t start the wait to dim over');
+
+  applyAction(game, 0, { action: 'offer', give: { clay: 2 }, want: { rock: 1 } }, () => 0.5);
+  table.update(game, { player: 0, action: 'offer' });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.match(html(), /data-act="offer" disabled>Replace your offer</, 'the form is empty again, for the next');
+  assert.equal(offered(html(), 'give', 'clay'), 0);
+  assert.match(html(), /data-act="end">End turn</);
+});
+
+test('an offer the server refuses stays in the form, and can be posted again', async () => {
+  const { table, page, html } = await offerFilledIn();
+  await page.click('offer');
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.match(html(), /data-act="offer">Post offer</);
+  assert.match(html(), /class="notice" role="alert">Refused\.</);
+  assert.deepEqual([offered(html(), 'give', 'clay'), offered(html(), 'want', 'rock')], [2, 1]);
+
+  await page.click('offer');
+  assert.match(html(), /data-sending>Posting…</);
+  assert.deepEqual(
+    table.sent().map(move => move.id),
+    ['i-1', 'i-2'],
+    'as a move of its own',
+  );
+});
+
+test('each button that makes a move says so while the move is on its way, and the rest wait', async () => {
+  const game = adasTurn();
+  game.rolled = null;
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = (act: string, data: Record<string, string> = {}) =>
+    page.click(act, { dataset: { act, ...data }, disabled: false, textContent: '' });
+  /** The server makes the move and says so. */
+  const answer = (action: Parameters<typeof applyAction>[2]) => {
+    applyAction(game, 0, action, () => 0.5);
+    table.update(game, { player: 0, action: action.action });
+  };
+  table.show(game);
+
+  await press('roll');
+  assert.match(html(), /data-act="roll" disabled data-sending>Rolling…</);
+  assert.match(html(), /data-act="end" disabled>End turn</, 'a button that could not be pressed anyway is as it was');
+  answer({ action: 'roll' });
+  assert.match(html(), /data-act="roll" disabled>Roll dice</);
+
+  await press('supply', { rate: '4' });
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  assert.match(html(), /data-act="buyProgress" disabled data-waits [^>]*>Draw card/);
+  assert.match(html(), /data-act="end" disabled data-waits [^>]*>End turn</);
+  const { give, get } = table.sent().at(-1);
+  answer({ action: 'supply', give, get });
+  assert.match(html(), /data-act="supply" data-rate="4">Trade</);
+
+  await press('buyProgress');
+  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-waits [^>]*>Trade</);
+  answer({ action: 'buyProgress' });
+  assert.match(html(), /data-act="buyProgress">Draw card/);
+
+  await press('end');
+  assert.match(html(), /data-act="end" disabled data-sending>Ending…</);
+  answer({ action: 'end' });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.deepEqual(
+    table.sent().map(move => [move.action, move.id]),
+    [
+      ['roll', 'i-1'],
+      ['supply', 'i-2'],
+      ['buyProgress', 'i-3'],
+      ['end', 'i-4'],
+    ],
+    'each move has an ID of its own',
+  );
+});
+
+test('a click that builds draws the piece on its spot at once, and the board takes no other until it is there', async () => {
+  const game = adasTurn();
+  const corner = roomForOutpost(game);
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  /** What the board draws on the corner. */
+  const spot = () => new RegExp(`<g class="([^"]*)" data-corner="${corner}">(.*?)</g>`).exec(html())!.slice(1);
+  table.show(game);
+  assert.match(spot()[0], /^corner hint clickable$/);
+  assert.doesNotMatch(spot()[1], /class="piece"/);
+  assert.match(html(), /<svg class="board" /);
+
+  page.tap('corner', corner);
+  assert.match(spot()[0], /^corner hint clickable sending$/);
+  assert.match(
+    spot()[1],
+    /<path class="piece" fill="#[0-9a-f]+" d="/,
+    'the Outpost to come, which the style sheet pulses',
+  );
+  assert.match(html(), /<svg class="board waiting" /);
+  assert.match(html(), /data-act="end" disabled data-waits /, 'the buttons wait too');
+  const free = game.links.findIndex(link => link.owner === null && (link.a === corner || link.b === corner));
+  page.tap('link', free);
+  page.tap('corner', corner);
+  assert.deepEqual(moves(table.sent()), [{ action: 'build', corner }]);
+
+  applyAction(game, 0, { action: 'build', corner }, () => 0.5);
+  table.update(game, { player: 0, action: 'build' });
+  assert.match(spot()[0], /^corner owned\b(?!.*sending)/);
+  assert.match(html(), /<svg class="board" /);
+
+  // A refusal takes the piece off again.
+  page.later(600);
+  page.tap('link', free);
+  const edge = () => new RegExp(`<g class="([^"]*)" data-link="${free}">(.*?)</g>`).exec(html())!.slice(1);
+  assert.match(edge()[0], /sending/);
+  assert.match(edge()[1], /class="road"/);
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.doesNotMatch(edge()[0], /sending/);
+  assert.doesNotMatch(edge()[1], /class="road"/);
+});
+
+test('a move whose answer was lost with the connection is not sent again', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  table.show(game);
+  await page.click('end');
+  // The server ended the turn, and the connection dropped before the page heard.
+  applyAction(game, 0, { action: 'end' }, () => 0.5);
+  table.socket.close(1006);
+  assert.match(page.app.innerHTML, /data-sending>Ending…</, 'as far as the page knows, it is still on its way');
+
+  assert.equal(await table.reconnect(), 500);
+  table.show(game);
+  assert.deepEqual(moves(table.sent()), [{ action: 'end' }]);
+  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', token: 'secret' }]);
+  assert.doesNotMatch(page.app.innerHTML, /data-sending|data-waits/);
+  assert.doesNotMatch(page.app.innerHTML, /wasn’t made/);
+});
+
+test('a move lost with the connection is sent again on the next, under the same ID', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  table.show(game);
+  await page.click('end');
+  table.socket.close(1006);
+  await page.click('end');
+  await page.click('buyProgress');
+  assert.equal(table.sent().length, 1, 'nothing else can be made in the meantime');
+
+  await table.reconnect();
+  assert.equal(table.sent().length, 1, 'not before the view has said whether it was made');
+  // The view the page comes back to is of a game the move never reached.
+  table.show(game, 0, true);
+  assert.deepEqual(table.sent(), [
+    { action: 'end', id: 'i-1' },
+    { action: 'end', id: 'i-1' },
+  ]);
+  assert.equal(page.sockets[1].sent.length, 2, 'the join, then the move');
+  assert.match(page.app.innerHTML, /data-sending>Ending…</);
+
+  applyAction(game, 0, { action: 'end' }, () => 0.5);
+  table.update(game, { player: 0, action: 'end' });
+  assert.doesNotMatch(page.app.innerHTML, /data-sending|data-waits/);
+  assert.equal(table.sent().length, 2);
+});
+
+test('a move made while the page has no connection goes out when it is back, unless that takes too long', async () => {
+  for (const [away, sent] of [
+    [59_000, true],
+    [60_000, false],
+  ] as const) {
+    const game = adasTurn();
+    const table = await tablePage();
+    const { page } = table;
+    table.show(game);
+    table.socket.close(1006);
+    await page.click('end');
+    assert.match(page.app.innerHTML, /data-sending>Ending…</, 'the press is taken, and waits');
+    assert.deepEqual(table.sent(), []);
+
+    page.later(away);
+    await table.reconnect();
+    table.show(game, 0, true);
+    assert.deepEqual(moves(table.sent()), sent ? [{ action: 'end' }] : []);
+    if (sent) {
+      assert.match(page.app.innerHTML, /data-sending>Ending…</);
+      continue;
+    }
+    // By now the game may not be as the player left it: they are told, and choose again.
+    assert.match(page.app.innerHTML, /class="notice" role="alert">Your last move wasn’t made/);
+    assert.match(page.app.innerHTML, /data-act="end">End turn</);
+    await page.click('end');
+    assert.deepEqual(table.sent(), [{ action: 'end', id: 'i-2' }]);
+  }
+});
+
+test('a connection that brings no answer in ten seconds is replaced, and the view on the next says what became of the move', async () => {
+  for (const reached of [true, false]) {
+    const game = adasTurn();
+    const table = await tablePage();
+    const { page } = table;
+    table.show(game);
+    await page.click('end');
+    if (reached) applyAction(game, 0, { action: 'end' }, () => 0.5);
+
+    // The browser still calls the socket open. The page stops waiting on it.
+    assert.equal(await table.reconnect(), 10_500, 'the wait for an answer, then the usual wait to reconnect');
+    assert.equal(page.requests.at(-1), ticketFor('return'));
+    assert.equal(table.socket.readyState, 3, 'the old socket is closed');
+    table.show(game, 0, !reached);
+    assert.equal(table.sent().length, reached ? 1 : 2);
+    if (reached) {
+      assert.doesNotMatch(page.app.innerHTML, /data-sending/);
+      continue;
+    }
+
+    // Sent again, it has twice as long. A late word from the old socket changes nothing.
+    table.socket.receive({ type: 'error', message: 'Refused.' });
+    assert.match(page.app.innerHTML, /data-sending>Ending…</);
+    assert.equal(await table.reconnect(), 20_500);
+    table.show(game, 0, true);
+    assert.deepEqual(
+      table.sent().map(move => move.id),
+      ['i-1', 'i-1', 'i-1'],
+    );
+
+    // Once it is answered, nothing is left waiting to replace the connection.
+    applyAction(game, 0, { action: 'end' }, () => 0.5);
+    table.update(game, { player: 0, action: 'end' });
+    for (let i = 0; i < 20; i++) {
+      try {
+        await page.step();
+      } catch {
+        break;
+      }
+    }
+    assert.equal(page.sockets.length, 3);
+  }
+});
+
+test('a server from before moves had IDs is answered as it was then, and no move is sent to it twice', async () => {
+  /** The view such a server sends: it says nothing of the last move made. */
+  const old = (game: ReturnType<typeof newGame>) => {
+    const { lastAction: _, ...view } = viewFor(game, 0);
+    return structuredClone(view);
+  };
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  let seq = 0;
+  let held = old(game);
+  const show = () => page.sockets.at(-1)!.receive({ type: 'state', seq: (seq = 0), state: (held = old(game)) });
+  const update = (event: { player: number; action: string }) => {
+    const before = held;
+    page.sockets.at(-1)!.receive({ type: 'update', seq: ++seq, event, changes: diff(before, (held = old(game))) });
+  };
+  show();
+
+  // An update is the answer if it says this player made a move of that kind.
+  await page.click('buyProgress');
+  game.log.push('Bo did something.');
+  update({ player: 1, action: 'buyProgress' });
+  update({ player: 0, action: 'leave' });
+  assert.match(html(), /data-sending>Drawing…</);
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  update({ player: 0, action: 'buyProgress' });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+
+  // A whole view holds every move made so far, for all the page can tell. It asks nothing more.
+  await page.click('end');
+  table.socket.close(1006);
+  await table.reconnect();
+  show();
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.deepEqual(moves(table.sent()), [{ action: 'buyProgress' }, { action: 'end' }]);
+  assert.match(html(), /data-act="end">End turn</, 'the player sees it wasn’t made, and can make it again');
+});
+
+test('a move made at a table whose connection the server closed for good brings the page back to its seat', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  table.show(game);
+  table.socket.close(JOIN_TIMEOUT);
+  await flush();
+  assert.equal(page.sockets.length, 1, 'nothing reconnects by itself');
+
+  await page.click('end');
+  assert.match(page.app.innerHTML, /data-sending>Ending…</);
+  assert.equal(page.requests.at(-1), ticketFor('return'));
+  assert.equal(page.sockets.length, 2);
+  page.sockets[1].open();
+  page.sockets[1].receive({ type: 'joined', gameId: 'game', token: 'secret' });
+  table.show(game, 0, true);
+  assert.deepEqual(moves(page.sockets[1].sent).at(-1), { action: 'end' });
+});
+
+test('a socket that is not seated in fifteen seconds is given up on, whatever the browser says of it', async () => {
+  // A return is safe to make again.
+  const back = browser('return');
+  await flush();
+  assert.equal(await back.retry(), 15_500, 'one that never opened');
+  assert.equal(back.sockets[0].readyState, 3);
+  back.sockets[1].open();
+  assert.equal(await back.retry(), 16_000, 'one that opened and then heard nothing');
+  back.sockets[2].open();
+  back.joined(back.sockets[2]);
+  for (let i = 0; i < 20; i++) {
+    try {
+      await back.step();
+    } catch {
+      break;
+    }
+  }
+  assert.equal(back.sockets.length, 3, 'a seated socket is kept');
+  assert.match(back.app.innerHTML, /Waiting for players/);
+
+  // So is a create or a join that can't have been sent.
+  const unsent = browser('create');
+  await unsent.submit();
+  assert.equal(await unsent.retry(), 15_500);
+  assert.equal(unsent.requests.filter(url => url === ticketFor('create')).length, 2);
+
+  // One that was sent may have been made, so the player decides.
+  const sent = browser('create');
+  await sent.submit();
+  sent.sockets[0].open();
+  for (let i = 0; i < 20 && sent.sockets[0].readyState !== 3; i++) await sent.step();
+  assert.match(sent.app.innerHTML, /The connection closed before your seat was confirmed\. Try again\./);
+  assert.equal(sent.sockets.length, 1);
 });
 
 test('a spent rejoin link ends with the server’s message, from the line or from the game', async () => {

@@ -94,6 +94,15 @@ A game's ID is in its share link. Joining returns a secret seat token that
 the browser keeps, so a reload or a dropped connection puts you back in your
 seat. Games survive a server restart.
 
+The page is made for a poor connection. A button or a spot on the board shows
+that its move is on its way as soon as it is pressed, and no other move goes
+out until the server has answered. Each move carries an ID, and a player's
+view says which of their moves the server made last. So when a connection
+drops or stalls with a move on its way, the page reconnects, reads whether the
+move was made, and sends it again only if it wasn't. Requests for a place in
+line and new connections have time limits, and are tried again when they run
+out.
+
 ## Run it for real
 
 ```bash

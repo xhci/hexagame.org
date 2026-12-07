@@ -7,6 +7,10 @@
 // with `sync`; every later change arrives as a numbered `update` holding just
 // the parts of that view that changed.
 //
+// A connection can drop with an action on its way, and the page can't tell
+// whether it got here. So a page may number its actions, and its view says
+// which one the server made last (`act`).
+//
 // The server keeps no copy of what each client holds. Every saved change is
 // broadcast, so a client's view always matches the game as it was before the
 // latest change, and an update is the diff between the views of the game
@@ -154,6 +158,15 @@ export interface UpdateEvent {
   /** -1 when the server itself made the change, such as withdrawing an expired offer. */
   player: number;
   action: string;
+}
+
+/** The longest ID a page may give an action. Ours are a dozen characters. */
+const ACTION_ID_MAX = 40;
+
+/** The ID a page gave its action, if it gave one that can be kept. */
+function actionId(message: Message): string | undefined {
+  const { id } = message;
+  return typeof id === 'string' && id.length > 0 && id.length <= ACTION_ID_MAX ? id : undefined;
 }
 
 /** A seat token or rejoin code: 128 random bits. */
@@ -439,13 +452,27 @@ export class GameService {
     this.sendFull(connectionId, state, seat.player);
   }
 
-  /** Any other message: a move in the sender's game, which the rules accept or refuse. */
+  /**
+   * Any other message: a move in the sender's game, which the rules accept or
+   * refuse. A page may give its move an ID. The player's view then says which
+   * ID the last move made for them came with, so a page whose connection
+   * dropped before the answer can tell whether the move was made, and send it
+   * again only if it wasn't. A move that comes with that same ID again is not
+   * made a second time; it is answered like any other.
+   */
   private act(connectionId: string, message: Message, now: number): void {
     const seat = this.seatOf(connectionId);
+    const id = actionId(message);
+    let repeated = false;
     const { before, state } = this.update(seat.gameId, now, (game, ms) => {
+      // Before the action: taking a bot out of the lobby moves the seats after it up.
+      const player = game.players[seat.player];
+      repeated = id !== undefined && player?.lastAction === id;
+      if (repeated) return;
       applyAction(game, seat.player, message as Action, this.rng, ms);
+      if (id !== undefined) player.lastAction = id;
     });
-    this.lastPlayed.set(seat.gameId, this.clock());
+    if (!repeated) this.lastPlayed.set(seat.gameId, this.clock());
     // A bot taken out of the lobby moves the seats after it up one.
     if (state.players.length < before.players.length) this.reseat(seat.gameId, state);
     const player = this.seats.get(connectionId)?.player ?? seat.player;

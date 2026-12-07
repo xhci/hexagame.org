@@ -14,6 +14,7 @@ import {
   pendingActionProblem,
 } from '../../shared/game.ts';
 import { RESOURCE_COLOR } from './palette.ts';
+import { moveButton } from './sending.ts';
 import { draft, ui } from './state.ts';
 import { tradingOpen } from './trade.ts';
 
@@ -64,11 +65,16 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   }
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
   const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
-  const unplayable = reason ? `disabled title="${reason}"` : '';
   const play =
     v.phase === 'play'
-      ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ` +
-        `${unplayable}>Play</button>`
+      ? moveButton('playCard', {
+          label: 'Play',
+          busy: 'Playing…',
+          can: !reason,
+          data: { card: i },
+          classes: 'primary',
+          attributes: `aria-label="Play ${CARD_NAMES[kind]}"${reason ? ` title="${reason}"` : ''}`,
+        })
       : '';
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
@@ -139,7 +145,7 @@ function cardChoices(v: GameView): string {
   return (
     `<div class="trade-form card-options"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
     choices +
-    `<div class="row"><button class="primary" data-act="confirmCard" ${validChoice ? '' : 'disabled'}>Play</button>` +
+    `<div class="row">${moveButton('confirmCard', { label: 'Play', busy: 'Playing…', can: validChoice, classes: 'primary' })}` +
     '<button data-act="cancelCard">Cancel</button></div></div>'
   );
 }
@@ -175,7 +181,7 @@ export function progressPanel(v: GameView): string {
     playedCards(v),
     cardChoices(v),
     '<div class="draw-progress">',
-    `<button data-act="buyProgress" ${canDraw ? '' : 'disabled'}>Draw card · ${v.deckCount} left</button>`,
+    moveButton('buyProgress', { label: `Draw card · ${v.deckCount} left`, busy: 'Drawing…', can: !!canDraw }),
     '</div></section>',
   ].join('');
 }

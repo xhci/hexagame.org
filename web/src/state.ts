@@ -15,6 +15,27 @@ export interface Spot {
 }
 
 /**
+ * A move the player has made that the server has not answered yet. The page
+ * waits for the answer to one before it sends another (main.ts, sendMove).
+ */
+export interface PendingMove {
+  /** What the move is sent with, and what the view gives back once it is made (GameView's `lastAction`). */
+  id: string;
+  /** The move as it is sent. */
+  message: { action: string; id: string; [part: string]: unknown };
+  /** The button it was made with, as sending.ts names one, so that the button can say so. */
+  button: string;
+  /** The corner, edge or tile it is made on, if it is made on one, which the board marks. */
+  spot: Spot | null;
+  /** When the player made it. */
+  at: number;
+  /** Whether it has gone out on the connection the page has now. */
+  sent: boolean;
+  /** How many times it has gone out. */
+  tries: number;
+}
+
+/**
  * What the next render puts in a side column for this player to see: a
  * refusal, a theft, their next setup step, or a spot's panel.
  */
@@ -46,8 +67,8 @@ export const ui = {
   // What the player has chosen on the board and in the panels.
 
   selected: null as Spot | null,
-  /** A piece placed or picked up by a click is on its way to the server: another click waits for the answer. */
-  placementPending: false,
+  /** The move that is on its way to the server, or waiting for a connection to go out on. Another waits for its answer. */
+  pending: null as PendingMove | null,
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */
   selectedCard: null as number | null,
   discoveryChoices: ['', ''] as [Resource | '', Resource | ''],
@@ -55,8 +76,6 @@ export const ui = {
   drawnCardIndex: null as number | null,
   /** The tile chosen for the Raider, until the move is confirmed. */
   raidDestination: null as number | null,
-  /** The Raider's move is on its way to the server. */
-  pendingRaid: false,
   /** The panels the player has open, and the kinds of Action Card whose description they have closed. */
   expandedPanels: new Set<string>(['offer', 'played', 'log']),
   collapsedCards: new Set(load(collapsedCardsKey).split(',').filter(Boolean)),

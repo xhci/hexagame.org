@@ -1,6 +1,12 @@
 // The page's place in the server's waiting line (backend/queue.ts): it takes
 // a ticket, asks now and then how far the ticket is from the front, and gives
 // it back when the page stops waiting.
+//
+// Each request has a time limit. A request on a stalled connection gives no
+// error for minutes, and whatever waits on it waits as long. Running out of
+// time is a failure like any other, and each request here is tried again
+// after one: by the caller (connection.ts) for a ticket, at the next check
+// for a place in line.
 
 import {
   LINE_CHECK_FAR_MS,
@@ -9,6 +15,19 @@ import {
   type LineKind,
   type LineStatus,
 } from '../../shared/admission.ts';
+
+/** How long a request to the server may take before the page gives up on it. */
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+/**
+ * A signal that ends a request after `ms`, where the browser has one (all
+ * do since 2022). Where it hasn't, the request has the browser's own limit.
+ */
+export function timeLimit(ms: number): AbortSignal | undefined {
+  return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(ms)
+    : undefined;
+}
 
 export interface QueuePosition<T> {
   kind: LineKind;
@@ -48,6 +67,8 @@ interface Options<T> {
   now?: () => number;
   random?: () => number;
   schedule?: (run: () => void, ms: number) => () => void;
+  /** Makes the signal that ends a request after `ms` (timeLimit). */
+  timeLimit?: (ms: number) => AbortSignal | undefined;
 }
 
 export class QueueRequestError extends Error {
@@ -76,6 +97,7 @@ export class QueueClient<T> {
         const timer = setTimeout(run, ms);
         return () => clearTimeout(timer);
       },
+      timeLimit,
       ...options,
     };
   }
@@ -115,6 +137,7 @@ export class QueueClient<T> {
           cache: 'no-store',
           headers: seat ? { 'content-type': 'application/json' } : undefined,
           body: seat ? JSON.stringify(seat) : undefined,
+          signal: this.options.timeLimit(REQUEST_TIMEOUT_MS),
         },
       );
       const body = await response.json();
@@ -158,7 +181,10 @@ export class QueueClient<T> {
     attempt.checking = true;
     attempt.checkedAt = this.options.now();
     try {
-      const response = await this.options.fetch(`/queue/${attempt.ticket}`, { cache: 'no-store' });
+      const response = await this.options.fetch(`/queue/${attempt.ticket}`, {
+        cache: 'no-store',
+        signal: this.options.timeLimit(REQUEST_TIMEOUT_MS),
+      });
       if (this.attempt !== attempt) return;
       if (response.status === 404) {
         // The server restarted or forgot this ticket. Retake it with the same intent.
@@ -230,7 +256,13 @@ export class QueueClient<T> {
 
   private async release(ticket: string, keepalive = false): Promise<void> {
     try {
-      await this.options.fetch(`/queue/${ticket}`, { method: 'DELETE', keepalive });
+      // A return waits for this before it asks for its next ticket (serializeReturn), so it
+      // must end. On the way out of the page nothing waits, and the request is left to finish.
+      await this.options.fetch(`/queue/${ticket}`, {
+        method: 'DELETE',
+        keepalive,
+        signal: keepalive ? undefined : this.options.timeLimit(REQUEST_TIMEOUT_MS),
+      });
     } catch {
       /* An unreachable server will eventually expire the ticket. */
     }

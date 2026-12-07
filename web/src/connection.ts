@@ -1,6 +1,8 @@
 // The page's way into a game and its connection to it: a place in the
 // server's waiting line (queue.ts), then one WebSocket, and the retries when
-// either is refused or dropped.
+// either is refused, dropped, or stalled. A poor connection often fails
+// without saying so: the browser reports nothing for minutes. So each step
+// has a time limit, and running out of it counts as a drop.
 
 import { QueueClient, QueueRequestError } from './queue.ts';
 import { backoff } from './backoff.ts';
@@ -15,6 +17,12 @@ export type ConnectionIntent =
         | { action: 'join'; gameId: string; token: string }
         | { action: 'join'; gameId: string; rejoin: string; held?: string };
     };
+
+/**
+ * How long a new socket has to open and be given its seat. One that takes
+ * longer has stalled, and another attempt may get through at once.
+ */
+export const SEAT_WAIT_MS = 15_000;
 
 type Refusal = '' | 'full' | 'address';
 type State =
@@ -50,6 +58,7 @@ interface Options {
 export class ConnectionClient {
   private current: State = { phase: 'idle' };
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private seatTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly reconnect = backoff();
   private readonly busyBackoff = backoff(5000, 60_000);
   private readonly queue: QueueClient<ConnectionIntent>;
@@ -112,6 +121,7 @@ export class ConnectionClient {
   stop(keepalive = false): void {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    clearTimeout(this.seatTimer);
     const socket = this.socket;
     this.current = { phase: 'idle' };
     // Invalidate callbacks before closing: even a synchronous close must be stale.
@@ -125,6 +135,21 @@ export class ConnectionClient {
 
   send(message: object): void {
     if (this.current.phase === 'connected') this.current.socket.send(JSON.stringify(message));
+  }
+
+  /**
+   * Gives up on a seated socket that has stopped answering, though the
+   * browser still calls it open, and takes the seat again on a new one. The
+   * page hears `interrupted`, as after any drop.
+   */
+  reopen(): void {
+    if (this.current.phase !== 'connected') return;
+    const { socket, intent } = this.current;
+    // As in `stop`: its callbacks are stale before it closes.
+    this.current = { phase: 'idle' };
+    socket.close();
+    this.options.interrupted();
+    this.retry(intent, '');
   }
 
   private requestAdmission(intent: ConnectionIntent): void {
@@ -158,6 +183,7 @@ export class ConnectionClient {
         // backoff and replaces the submission with safe return credentials.
         this.reconnect.reset();
         this.busyBackoff.reset();
+        clearTimeout(this.seatTimer);
         this.current = {
           phase: 'connected',
           socket,
@@ -166,24 +192,26 @@ export class ConnectionClient {
       }
       this.options.message(message);
     };
-    socket.onclose = event => {
+    /** The socket has closed with `code`, or run out of time, which is no code at all. */
+    const closed = (code: number) => {
       if (this.socket !== socket || !('intent' in this.current)) return;
+      clearTimeout(this.seatTimer);
       const state = this.current;
       const intent = state.intent;
       this.current = { phase: 'idle' };
       this.options.interrupted();
-      if (event.code === JOIN_TIMEOUT) {
+      if (code === JOIN_TIMEOUT) {
         this.options.changed();
         return;
       }
-      if (event.code === GAME_IDLE) {
+      if (code === GAME_IDLE) {
         this.options.idle(intent);
         this.options.changed();
         return;
       }
       // TRY_AGAIN_LATER means the ticket was missing or had lapsed, before the
       // server read anything, so the submission is safe to send again.
-      if (event.code === TRY_AGAIN_LATER || intent.kind === 'return' || state.phase === 'connecting') {
+      if (code === TRY_AGAIN_LATER || intent.kind === 'return' || state.phase === 'connecting') {
         this.retry(intent, '');
       } else {
         // A submission may have succeeded before its reply was lost. Replaying
@@ -192,6 +220,15 @@ export class ConnectionClient {
         this.options.changed();
       }
     };
+    socket.onclose = event => closed(event.code);
+    clearTimeout(this.seatTimer);
+    this.seatTimer = setTimeout(() => {
+      if (this.socket !== socket || this.current.phase === 'connected') return;
+      // Handled here, not when the browser reports the close: on a stalled
+      // connection that can be as long in coming as the seat was.
+      closed(0);
+      socket.close();
+    }, SEAT_WAIT_MS);
   }
 
   private retry(intent: ConnectionIntent, refusal: Refusal): void {

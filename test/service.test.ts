@@ -369,6 +369,86 @@ test('a rejected move changes nothing', () => {
   assert.equal(JSON.stringify(net.store.getGame(gameId, net.now())), before);
 });
 
+test('a move that comes with an ID is made once, and only its player’s view says which was made last', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId, token } = net.last('c1', 'joined');
+  net.say('c2', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.view('c1').lastAction, '', 'none yet');
+
+  net.say('c1', { action: 'addBot', id: 'page-1' });
+  assert.equal(net.view('c1').players.length, 3);
+  assert.equal(net.view('c1').lastAction, 'page-1');
+  assert.equal(net.view('c2').lastAction, '', 'another player’s move is not this one’s');
+  assert.doesNotMatch(JSON.stringify(net.view('c2')), /page-1/, 'nor is it anywhere else in their view');
+
+  // The page sends it again, not knowing that it was made. It is answered, and not made again.
+  const { moves } = net.view('c1');
+  const heard = net.count('c1');
+  net.say('c1', { action: 'addBot', id: 'page-1' });
+  assert.equal(net.view('c1').players.length, 3, 'no second bot');
+  assert.equal(net.view('c1').moves, moves);
+  assert.equal(net.count('c1'), heard + 1);
+  assert.deepEqual(net.last('c1', 'update').event, { player: 0, action: 'addBot' });
+  assert.equal(net.last('c1', 'update').changes, undefined);
+
+  // A move the rules refuse was not made, so the last one made is still the one before it.
+  net.say('c1', { action: 'roll', id: 'page-2' });
+  assert.ok(net.last('c1', 'error'));
+  assert.equal(net.truth('c1').lastAction, 'page-1');
+
+  // The same move under its own ID is another move.
+  net.say('c1', { action: 'addBot', id: 'page-3' });
+  assert.equal(net.view('c1').players.length, 4);
+  assert.equal(net.view('c1').lastAction, 'page-3');
+
+  // A page whose connection dropped reads it in the whole view it comes back to.
+  net.drop('c1');
+  net.say('c1b', { action: 'join', gameId, token });
+  assert.equal(net.last('c1b', 'state').state.lastAction, 'page-3');
+  assert.deepEqual(net.view('c1b'), net.truth('c1b'));
+});
+
+test('a move with no ID, or one that can’t be kept, is made all the same and leaves the last ID as it was', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  net.say('c1', { action: 'numbers', numbers: 'random', id: 'page-1' });
+  const layouts = ['standard', 'random'];
+  [undefined, '', 7, null, ['page-2'], 'x'.repeat(41)].forEach((id, i) => {
+    net.say('c1', { action: 'numbers', numbers: layouts[i % 2], id });
+    assert.equal(net.view('c1').numbers, layouts[i % 2], `the move is made (${JSON.stringify(id)})`);
+    assert.equal(net.view('c1').lastAction, 'page-1');
+  });
+  // Twice over with no ID is two moves, as it always was.
+  net.say('c1', { action: 'addBot' });
+  net.say('c1', { action: 'addBot' });
+  assert.equal(net.view('c1').players.length, 3);
+
+  net.say('c1', { action: 'numbers', numbers: 'random', id: 'x'.repeat(40) });
+  assert.equal(net.view('c1').lastAction, 'x'.repeat(40), 'the longest that is kept');
+});
+
+test('a player whose seat moves up as their move takes a bot out is still told the move was made', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId } = net.last('c1', 'joined');
+  net.say('c1', { action: 'addBot', id: 'ada-1' });
+  net.say('c2', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.view('c2').you, 2);
+
+  net.say('c2', { action: 'removeBot', player: 1, id: 'bo-1' });
+  assert.equal(net.view('c2').you, 1);
+  assert.equal(net.view('c2').lastAction, 'bo-1');
+  assert.equal(net.view('c1').lastAction, 'ada-1');
+  // Sent again, it takes out nobody else.
+  net.say('c2', { action: 'removeBot', player: 1, id: 'bo-1' });
+  assert.equal(net.last('c2', 'error'), undefined);
+  assert.deepEqual(
+    net.view('c1').players.map(p => p.name),
+    ['Ada', 'Bo'],
+  );
+});
+
 test('a connection that moves to another game leaves its old seat', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });
