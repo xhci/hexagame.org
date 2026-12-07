@@ -141,6 +141,8 @@ function browser(
   };
   const document = {
     getElementById: () => app,
+    // The page writes here how much of a phone's screen the bar at its bottom covers.
+    documentElement: { style: {} as Record<string, string> },
     activeElement: null,
     visibilityState: visible ? 'visible' : 'hidden',
     addEventListener: (name: string, listener: (event: any) => void) => documentListeners.set(name, listener),
@@ -255,6 +257,14 @@ function browser(
     },
     leavePage() {
       listeners.get('pagehide')!({ persisted: false });
+    },
+    /** Opens or closes one of the page's `<details>`, as a click on its summary does. */
+    toggle(details: object) {
+      listeners.get('toggle')!({ target: details });
+    },
+    /** How much of the bottom of the screen the page has told the browser its bar covers, or '' for none. */
+    get underBar(): string {
+      return document.documentElement.style.scrollPaddingBottom ?? '';
     },
     /** The tab goes out of view, as when another tab is chosen, or comes back into it. */
     look(to: 'away' | 'back') {
@@ -955,7 +965,8 @@ function buildOutpost(game: ReturnType<typeof newGame>): number {
  * page's HTML has it. The side columns show 500 pixels, and anything looked for
  * inside them is 100 tall and starts 50 below the top of its column's contents.
  * A phone's table has no columns: there the board is wherever `boardAt` put its
- * top, and `broughtUp` names what the page scrolled to.
+ * top, the bar at the bottom of the screen is 90 tall with what is on top of
+ * it, and `broughtUp` names what the page scrolled to.
  */
 async function tablePage() {
   const page = browser('create');
@@ -978,6 +989,7 @@ async function tablePage() {
     if (!parts.has(selector)) {
       parts.set(selector, {
         scrollTop: 0,
+        offsetHeight: 90,
         // Scrolling to a prompt or card moves the column it is in.
         scrollIntoView: () => {
           broughtUp.push(selector);
@@ -1755,6 +1767,53 @@ test('on a phone the page moves only to bring back the board for a move to make 
   play({ mustRaid: true });
   assert.deepEqual(table.broughtUp, ['#required-raider']);
   assert.deepEqual(glides(), [toBoard, toBoard], 'so the board is not');
+});
+
+test('what an Action Card asks is scrolled to as it opens, and on a phone stops above the bar', async () => {
+  const table = await tablePage();
+  const game = startedGame('game');
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 2], turnNumber: 4 });
+  game.players[0].progressCards.push({ kind: 'discovery', revealed: false, bought: 1 });
+  const play = () =>
+    table.page.click('playCard', { dataset: { act: 'playCard', card: '0' }, disabled: false, textContent: '' });
+  table.show(game);
+  // The card is new to the page, which scrolled to it as to one just drawn.
+  table.broughtUp.length = 0;
+  assert.equal(table.page.underBar, '', 'a window with columns has no bar over its page');
+
+  // The choices open under the cards, where the window may end: unseen, the button seems to do nothing.
+  await play();
+  assert.match(table.page.app.innerHTML, /Choose two resources from the supply/);
+  assert.deepEqual(table.broughtUp, ['.card-options']);
+  game.log.push('Bo did something.');
+  table.show(game);
+  assert.match(table.page.app.innerHTML, /Choose two resources from the supply/);
+  assert.deepEqual(table.broughtUp, ['.card-options'], 'once, as they open');
+
+  // Each of Resource Discovery's lists opens downwards, and is scrolled to as it does.
+  let lists = 0;
+  const list = (open: boolean, name: string) => ({
+    isConnected: true,
+    open,
+    dataset: {},
+    classList: { contains: (asked: string) => asked === name },
+    scrollIntoView: () => lists++,
+  });
+  table.page.toggle(list(true, 'resource-picker'));
+  assert.equal(lists, 1);
+  table.page.toggle(list(false, 'resource-picker'));
+  table.page.toggle(list(true, 'compact-details'));
+  assert.equal(lists, 1, 'not as it closes, and not another part of the page that opens');
+
+  // A phone's bar lies over the bottom of its page. The browser is told how
+  // much of the screen that is, so what is scrolled to stops above the bar.
+  table.page.resize('phone');
+  assert.equal(table.page.underBar, '90px');
+  await play();
+  assert.deepEqual(table.broughtUp, ['.card-options', '.card-options']);
+  // On its side a phone has no bar at the bottom of its screen.
+  table.page.resize('phone on its side');
+  assert.equal(table.page.underBar, '');
 });
 
 test('a double-click on the start button sends one start, and a refusal brings the button back', async () => {

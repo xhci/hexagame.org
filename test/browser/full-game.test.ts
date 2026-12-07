@@ -275,6 +275,44 @@ async function choose(list: Locator, value: string): Promise<void> {
   await checkHeld(list, value, `once ${value} was chosen from it`);
 }
 
+/**
+ * Checks that all of something is where its player can see it: on the screen,
+ * inside whatever scrolls around it, and above the bar a phone keeps at the
+ * bottom of its screen. What opens out of view looks to its player like a
+ * button that did nothing.
+ */
+async function checkInView(part: Locator, what: string): Promise<void> {
+  const hidden = await part.evaluate(element => {
+    const { top, bottom } = element.getBoundingClientRect();
+    let from = 0;
+    let to = window.innerHeight;
+    for (let around = element.parentElement; around; around = around.parentElement) {
+      if (!/auto|scroll/.test(getComputedStyle(around).overflowY)) continue;
+      const edges = around.getBoundingClientRect();
+      from = Math.max(from, edges.top);
+      to = Math.min(to, edges.bottom);
+    }
+    const bar = document.querySelector('.phone .dock');
+    if (bar && getComputedStyle(bar).position === 'sticky') to = Math.min(to, bar.getBoundingClientRect().top);
+    return Math.round(Math.max(0, from - top) + Math.max(0, bottom - to));
+  });
+  assert.equal(hidden, 0, `how many pixels of ${what} are out of view`);
+}
+
+/**
+ * Scrolls a phone's page until a button is as low on the screen as it can be
+ * pressed: just above the bar. There is then no room under it, and what it
+ * opens there is out of view until the page brings it up. Clicking the button
+ * where it happened to be would leave that to chance.
+ */
+async function lowOnScreen(pressed: Locator): Promise<void> {
+  await pressed.evaluate(element => {
+    const bar = document.querySelector('.phone .dock');
+    if (!bar || getComputedStyle(bar).position !== 'sticky') return;
+    window.scrollBy(0, element.getBoundingClientRect().bottom - bar.getBoundingClientRect().top + 4);
+  });
+}
+
 /** How many times a page has shown a number its player asked for that no hand could pay any more. */
 let pastWanted = 0;
 
@@ -458,13 +496,26 @@ const table: Table = {
 
   playCard: (player, { kind, resource, resources }) =>
     move(player, `the ${CARD_NAMES[kind]} played`, async page => {
-      await button(page, `Play ${CARD_NAMES[kind]}`).click();
-      if (kind === 'cavalry' || kind === 'freePaths') return;
+      const play = button(page, `Play ${CARD_NAMES[kind]}`);
+      if (kind === 'cavalry' || kind === 'freePaths') return play.click();
+      await lowOnScreen(play);
+      await play.click();
       const options = page.locator('.card-options');
+      // What the card asks opens under the cards, and is brought to where the player sees it.
+      await checkInView(options, `what ${CARD_NAMES[kind]} asks, once its Play button was pressed`);
+      assert.ok(await options.evaluate(element => element === document.activeElement), 'it has the focus');
       if (kind === 'seizure') await options.getByLabel('Choose one resource type').selectOption(resource);
       else {
         for (const [slot, chosen] of resources.entries()) {
-          await options.locator('.resource-picker > summary').nth(slot).click();
+          const list = options.locator('.resource-picker').nth(slot);
+          // Heard on the list itself, so after the page has heard it on the way down.
+          const opened = list.evaluate(
+            element =>
+              new Promise<void>(resolve => element.addEventListener('toggle', () => resolve(), { once: true })),
+          );
+          await list.locator('summary').click();
+          await opened;
+          await checkInView(list, `the list for resource ${slot + 1}, once it was opened`);
           await options.locator(`[data-slot="${slot}"][data-resource="${chosen}"]`).click();
         }
       }
