@@ -137,7 +137,8 @@ function cardChoices(v: GameView): string {
       : `<p>Choose two resources from the supply.</p><div class="discovery-choices">${pickers}</div>`;
   const validChoice = card.kind !== 'discovery' || discoveryValid(v);
   return (
-    `<div class="trade-form card-options"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
+    // It can take the focus: main.ts gives it that as it opens.
+    `<div class="trade-form card-options" tabindex="-1"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
     choices +
     `<div class="row"><button class="primary" data-act="confirmCard" ${validChoice ? '' : 'disabled'}>Play</button>` +
     '<button data-act="cancelCard">Cancel</button></div></div>'
