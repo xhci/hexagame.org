@@ -266,10 +266,19 @@ function linkSvg(v: GameView, i: number, marks: RecentMarks): string {
   );
 }
 
+/** A Trading Post's badge: its rate over what it takes, upright, in a box this size. */
+const POST_WIDTH = 34;
+const POST_HEIGHT = 23;
 /**
- * One Trading Post: its badge, out to sea, and a line to each of its two
- * corners. Returns the badge's opposite corners too, for the board to make
- * room for.
+ * Between a coast edge and the nearest part of its post's badge: room for a
+ * Path on the edge and the line round it, and for a Town on either corner.
+ */
+const POST_GAP = 10;
+
+/**
+ * One Trading Post: its badge, just off the coast, and a line to each of its
+ * two corners. Returns the badge's opposite corners too, for the board to
+ * make room for.
  */
 function postSvg(v: GameView, post: GameView['posts'][number]): { post: string; reach: [number, number][] } {
   const a = v.corners[post.corners[0]];
@@ -288,21 +297,27 @@ function postSvg(v: GameView, post: GameView['posts'][number]): { post: string; 
     nx = -nx;
     ny = -ny;
   }
-  const x = cx + nx * 46;
-  const y = cy + ny * 46;
-  const label = post.resource ? `2:1 ${post.resource}` : '3:1 any';
-  const connectors = [a, b].map(corner => {
-    const [tx, ty] = px(corner.x, corner.y);
-    return `<line class="post-connector" x1="${tx}" y1="${ty}" x2="${x}" y2="${y}"/>`;
-  });
+  // As far out as leaves the gap between the edge and the badge's nearest
+  // corner or side, whichever way the edge lies.
+  const out = POST_GAP + (POST_WIDTH / 2) * Math.abs(nx) + (POST_HEIGHT / 2) * Math.abs(ny);
+  const x = cx + nx * out;
+  const y = cy + ny * out;
+  const left = x - POST_WIDTH / 2;
+  const top = y - POST_HEIGHT / 2;
+  const [rate, takes] = post.resource ? ['2:1', post.resource] : ['3:1', 'any'];
+  const connectors = [
+    [ax, ay],
+    [bx, by],
+  ].map(([tx, ty]) => `<line class="post-connector" x1="${tx}" y1="${ty}" x2="${x}" y2="${y}"/>`);
   return {
     post:
       `<g class="post">${connectors.join('')}` +
-      `<rect class="post-badge" x="${x - 33}" y="${y - 10}" width="66" height="20" rx="6"/>` +
-      `<text x="${x}" y="${y + 3.5}" text-anchor="middle">${label}</text></g>`,
+      `<rect class="post-badge" x="${left}" y="${top}" width="${POST_WIDTH}" height="${POST_HEIGHT}" rx="5"/>` +
+      `<text class="post-rate" x="${x}" y="${y - 1.5}">${rate}</text>` +
+      `<text class="post-takes" x="${x}" y="${y + 7.5}">${takes}</text></g>`,
     reach: [
-      [x - 33, y - 10],
-      [x + 33, y + 10],
+      [left, top],
+      [left + POST_WIDTH, top + POST_HEIGHT],
     ],
   };
 }
@@ -368,12 +383,16 @@ export function boardSvg(v: GameView, label = 'Game board'): string {
     return cornerSvg(v, i, tight, marks);
   });
 
-  // Fit the board and all Trading Post labels, leaving a small safe margin.
-  const bounds = [...v.corners.map(c => px(c.x, c.y)), ...posts.flatMap(p => p.reach)];
-  const left = Math.min(...bounds.map(([x]) => x)) - 14;
-  const top = Math.min(...bounds.map(([, y]) => y)) - 14;
-  const width = Math.max(...bounds.map(([x]) => x)) + 14 - left;
-  const height = Math.max(...bounds.map(([, y]) => y)) + 14 - top;
+  // Fit the land, with room past each coast corner for a Town and the marks
+  // round it, and the Trading Posts' badges, with a little water past each.
+  const bounds = [
+    ...v.corners.map(c => [...px(c.x, c.y), 14]),
+    ...posts.flatMap(p => p.reach.map(([x, y]) => [x, y, 4])),
+  ];
+  const left = Math.min(...bounds.map(([x, , room]) => x - room));
+  const top = Math.min(...bounds.map(([, y, room]) => y - room));
+  const width = Math.max(...bounds.map(([x, , room]) => x + room)) - left;
+  const height = Math.max(...bounds.map(([, y, room]) => y + room)) - top;
   // Blurs a settled piece's shadow. The region is the whole board, in board
   // units: one sized to each shape would have no width under an upright Path
   // and draw nothing.
