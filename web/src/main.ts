@@ -24,8 +24,9 @@
 // under the list of players, the hand and the turn in a bar at the bottom of
 // the screen, and whatever waits for the player on top of that bar.
 //
-// and under them: moves.ts (what a click on the board would do), links.ts,
-// html.ts, palette.ts and storage.ts.
+// and under them: moves.ts (what a click on the board would do), redraw.ts
+// (drawing the page again around a list the player is choosing from),
+// links.ts, html.ts, palette.ts and storage.ts.
 
 import {
   type GameView,
@@ -63,6 +64,7 @@ import { discoveryBundle, discoveryValid, progressPanel } from './progress-cards
 import { discardLimit, discardProgress, discardPrompt, raiderPrompt, setupPrompt, tradePrompt } from './prompts.ts';
 import { QueueRequestError } from './queue.ts';
 import { movedSpots, recentPieces } from './recent-pieces.ts';
+import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
 import {
@@ -830,11 +832,10 @@ function gameTable(v: GameView): string {
 }
 
 function render(): void {
-  // Keep focus and caret when the sidebar is rebuilt mid-typing.
-  const focused = document.activeElement as HTMLInputElement | null;
-  const focusKey = focused?.dataset?.draft
-    ? `[data-draft="${focused.dataset.draft}"][data-resource="${focused.dataset.resource}"]`
-    : '';
+  // A list of one of the forms keeps the focus when the page is drawn again.
+  const focused = document.activeElement as HTMLElement | null;
+  const { draft: form, resource } = focused?.dataset ?? {};
+  const focusKey = form ? `[data-draft="${form}"]${resource ? `[data-resource="${resource}"]` : ''}` : '';
   // The landing page re-renders when the connection or /status changes; keep what's been typed.
   const nameInput = app.querySelector<HTMLInputElement>('input[name="name"]');
   const typedName = nameInput?.value;
@@ -901,7 +902,10 @@ function render(): void {
   // An update that changes nothing on the cover leaves it on the page, so its
   // button keeps the focus and an offer's bar runs on.
   if (!(coverOn && coverWasOn && withoutTimers(html) === withoutTimers(ui.drawnHtml))) {
-    app.innerHTML = html;
+    // The same table drawn again leaves a list the player is choosing from
+    // on the page (redraw.ts). Anything else is drawn whole.
+    const list = restoreScroll && focusKey && focused instanceof HTMLSelectElement ? focused : null;
+    if (!(list && redrawAround(app, list, focusKey, html))) app.innerHTML = html;
     ui.drawnHtml = html;
   }
   ui.coverDrawn = coverOn;
@@ -947,7 +951,10 @@ function render(): void {
   // A selected spot's panel may come with a later update, such as the roll.
   else if (restoreScroll && !panelWasVisible && !coverWasOn) reveal('.selection-panel');
   ui.news = '';
-  if (focusKey) (app.querySelector(focusKey) as HTMLInputElement | null)?.focus({ preventScroll: true });
+  // Not a list that stayed on the page: it has the focus still, and a phone
+  // may open a list that is given it.
+  const refocused = focusKey ? app.querySelector<HTMLElement>(focusKey) : null;
+  if (refocused !== document.activeElement) refocused?.focus({ preventScroll: true });
   const nextName = app.querySelector<HTMLInputElement>('input[name="name"]');
   if (nextName && typedName !== undefined) {
     nextName.value = typedName;
