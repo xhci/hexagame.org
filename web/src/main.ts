@@ -31,6 +31,7 @@
 
 import {
   type GameView,
+  type Hand,
   type NumberLayout,
   type Resource,
   GAME_GONE,
@@ -63,7 +64,7 @@ import { asksFirst, canTakeBack, clickable, moveFor } from './moves.ts';
 import { playersPanel, rejoinLinks } from './players-panel.ts';
 import { discoveryBundle, discoveryValid, progressPanel } from './progress-cards.ts';
 import { discardLimit, discardProgress, discardPrompt, raiderPrompt, setupPrompt, tradePrompt } from './prompts.ts';
-import { QueueRequestError, REQUEST_TIMEOUT_MS, timeLimit } from './queue.ts';
+import { QueueRequestError } from './queue.ts';
 import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
@@ -155,6 +156,9 @@ const RESEND_MS = 60_000;
 /** What the page says of a move it gave up on. */
 const MOVE_NOT_MADE =
   'Your last move wasn’t made: the connection to the server was gone for too long. Make it again if you still want to.';
+/** And of one it can't find out about. */
+const MOVE_UNANSWERED =
+  'The connection to the server closed before it answered your last move, so the move may not have been made.';
 /** This page's mark on the IDs of its moves, so that no two pages give a seat's moves the same one. */
 const PAGE_MARK = Math.random().toString(36).slice(2, 10);
 /** Long enough to cover the second click of a double-click. */
@@ -288,13 +292,15 @@ function settle(): void {
 /**
  * Whether a view shows that the server made the move the page is waiting on:
  * the view says which of the player's moves was made last. A server from
- * before views said so is taken at its word as it was then: a whole view
- * holds every move made so far, and an update says whose move brought it and
- * of what kind.
+ * before views said so is taken at its word as it was then: an update says
+ * whose move brought it and of what kind, and a whole view holds every move
+ * that reached the server. One that never went out is not among them, and
+ * is still to send (carryOn).
  */
 function moveMade(pending: PendingMove, next: GameView, event?: { player: number; action: string }): boolean {
   if (next.lastAction !== undefined) return next.lastAction === pending.id;
-  return !event || (event.player === next.you && event.action === pending.message.action);
+  if (!event) return pending.tries > 0;
+  return event.player === next.you && event.action === pending.message.action;
 }
 
 /**
@@ -308,10 +314,31 @@ function moveMade(pending: PendingMove, next: GameView, event?: { player: number
 function carryOn(): void {
   const pending = ui.pending;
   if (!pending || pending.sent) return;
-  if (Date.now() - pending.at < RESEND_MS) return deliver();
+  if (Date.now() - pending.at < RESEND_MS) deliver();
+  else giveUp(MOVE_NOT_MADE);
+}
+
+/** Stops waiting on a move that the page can do no more for, and says why. */
+function giveUp(why: string): void {
   settle();
-  ui.notice = MOVE_NOT_MADE;
+  ui.notice = why;
   ui.news = '.notice';
+}
+
+/**
+ * The server closed the connection for good with a move waiting. Nothing
+ * else can be pressed until that move is answered, so the page goes back to
+ * its seat for it, as it does for a move made after such a close (sendMove):
+ * the view it comes back to says what became of the move. Where there is no
+ * way back, or the move is too old to send again, the page says that it
+ * doesn't know.
+ */
+function connectionEnded(): void {
+  const pending = ui.pending;
+  if (!pending) return;
+  const back = Date.now() - pending.at < RESEND_MS ? returnIntent() : null;
+  if (back) connection.start(back);
+  else giveUp(MOVE_UNANSWERED);
 }
 
 /** Notes what each resource in the hand has just gained or lost, to show beside it for a few seconds. */
@@ -373,6 +400,9 @@ function normalizeSupplyDrafts(v: GameView): void {
   for (const rate of [2, 3, 4]) draft.supplyTrades[rate] = normalizeSupplyTrade(v, rate, draft.supplyTrades[rate]);
 }
 
+/** Whether two hands hold as many of each resource. */
+const sameHand = (one: Hand, other: Hand) => RESOURCES.every(resource => one[resource] === other[resource]);
+
 /**
  * Takes a new view from the server and settles the UI state that depends on it.
  * `event` says whose move changed the view and of what kind; a whole view has none.
@@ -383,8 +413,10 @@ function receive(next: GameView, event?: { player: number; action: string }): vo
   if (pending && moveMade(pending, next, event)) {
     settle();
     if (PLACEMENTS.includes(pending.message.action)) ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
-    // The offer is posted, and the form is ready for the next. One that was refused keeps what it held.
-    if (pending.message.action === 'offer') {
+    // The offer is posted, and the form is ready for the next. One that was refused keeps
+    // what it held, and so does one the player has changed since: that is their next offer.
+    const { action, give, want } = pending.message;
+    if (action === 'offer' && sameHand(draft.give, give as Hand) && sameHand(draft.want, want as Hand)) {
       draft.give = emptyHand();
       draft.want = emptyHand();
     }
@@ -620,6 +652,7 @@ const connection = new ConnectionClient({
   },
   release: reloadForRelease,
   failed: attemptFailed,
+  ended: connectionEnded,
   idle: intent => {
     ui.idleReturn = intent;
     ui.notice = '';
@@ -744,7 +777,7 @@ async function refreshStatus(): Promise<void> {
     // An invite link asks about its own game, so that a server made of several
     // processes answers for the one that holds it.
     const url = ui.gameId ? `/status?game=${encodeURIComponent(ui.gameId)}` : '/status';
-    const response = await fetch(url, { cache: 'no-store', signal: timeLimit(REQUEST_TIMEOUT_MS) });
+    const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) return;
     const { creating, joining } = await response.json();
     if (ui.creatingPaused === !creating && ui.joiningPaused === !joining) return;
@@ -1254,8 +1287,9 @@ function openTabForAnotherPlayer(): void {
 /**
  * A click on a button. Its `data-act` says what it does; one with no case of
  * its own here is sent as it is. A button that sends a move sends none while
- * another waits for its answer (sendMove), which is also what keeps the
- * second click of a double-click from sending the move again.
+ * another waits for its answer (sendMove). That stops the second click of a
+ * double-click only while the first click's move is on its way: once the
+ * answer has come and the button is back, a click on it is a new press.
  */
 function press(button: HTMLButtonElement): void {
   const act = button.dataset.act!;

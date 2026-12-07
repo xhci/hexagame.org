@@ -364,16 +364,28 @@ test('a ticket is asked for at an address that names the game it is for', async 
 
 /**
  * A line whose requests end only when the test says so, as on a connection
- * that has stalled: `runOut` is the time limit of a request passing, which
- * fails the request as the browser would.
+ * that has stalled. `runOut` is a request's time limit passing. That fails a
+ * request the page ends when its time is up, as the browser would. One the
+ * page leaves going is unanswered until `answer` is called.
  */
 function stalled() {
-  const requests: { url: string; method: string; keepalive: boolean; limit?: number; runOut: () => void }[] = [];
+  interface Request {
+    url: string;
+    method: string;
+    keepalive: boolean;
+    /** The time the request was given, if it was given a limit. */
+    limit?: number;
+    /** Whether the request is ended when that time is up. */
+    ended: boolean;
+    runOut: () => void;
+    answer: (response: Response) => void;
+  }
+  const requests: Request[] = [];
   const timers: number[] = [];
   const admitted: QueuePosition<string>[] = [];
   const errors: unknown[] = [];
   const answers: Response[] = [];
-  const limits = new Map<AbortSignal, { ms: number; controller: AbortController }>();
+  let made: { ms: number; controller: AbortController } | undefined;
   const queue = new QueueClient<string>({
     changed() {},
     admitted: position => admitted.push(position),
@@ -384,13 +396,14 @@ function stalled() {
       return () => {};
     },
     timeLimit: ms => {
-      const controller = new AbortController();
-      limits.set(controller.signal, { ms, controller });
-      return controller.signal;
+      made = { ms, controller: new AbortController() };
+      return made.controller.signal;
     },
     fetch: (url, init) => {
-      const limit = init?.signal ? limits.get(init.signal) : undefined;
-      const answer = answers.shift();
+      // The limit made just before a request is that request's.
+      const limit = made;
+      made = undefined;
+      const ready = answers.shift();
       return new Promise<Response>((resolve, reject) => {
         init?.signal?.addEventListener('abort', () =>
           reject(new DOMException('The request took too long.', 'TimeoutError')),
@@ -400,9 +413,11 @@ function stalled() {
           method: init?.method ?? 'GET',
           keepalive: !!init?.keepalive,
           limit: limit?.ms,
-          runOut: () => limit?.controller.abort(),
+          ended: !!init?.signal,
+          runOut: () => limit?.controller.abort(new DOMException('The request took too long.', 'TimeoutError')),
+          answer: resolve,
         });
-        if (answer) resolve(answer);
+        if (ready) resolve(ready);
       });
     },
   });
@@ -420,37 +435,107 @@ test('every request to the line has ten seconds, but for the one that gives a ti
   await f.queue.check();
   f.queue.leave();
   f.answer(response(waiting('t2')));
-  await f.queue.enter('join', 'another', undefined, 'game');
+  await f.queue.enter('return', 'a seat', { gameId: 'game', token: 'secret' });
   f.queue.leave(true);
+  await settled();
   assert.deepEqual(
-    f.requests.map(r => [r.method, r.url, r.limit]),
+    f.requests.map(r => [r.method, r.url, r.limit, r.ended ? 'ended' : 'left to finish']),
     [
-      ['POST', '/queue?kind=join&game=game', REQUEST_TIMEOUT_MS],
-      ['GET', '/queue/t1', REQUEST_TIMEOUT_MS],
-      ['DELETE', '/queue/t1', REQUEST_TIMEOUT_MS],
-      ['POST', '/queue?kind=join&game=game', REQUEST_TIMEOUT_MS],
+      // A create or a join may have made a ticket by then, which has to be given back.
+      ['POST', '/queue?kind=join&game=game', REQUEST_TIMEOUT_MS, 'left to finish'],
+      ['GET', '/queue/t1', REQUEST_TIMEOUT_MS, 'ended'],
+      ['DELETE', '/queue/t1', REQUEST_TIMEOUT_MS, 'ended'],
+      ['POST', '/queue?kind=return&game=game', REQUEST_TIMEOUT_MS, 'ended'],
       // Nothing waits on this one, and it has to outlive the page.
-      ['DELETE', '/queue/t2', undefined],
+      ['DELETE', '/queue/t2', undefined, 'left to finish'],
     ],
   );
   assert.equal(REQUEST_TIMEOUT_MS, 10_000);
   assert.equal(f.requests.at(-1)!.keepalive, true);
 });
 
-test('a request for a ticket that runs out of time fails as an unreachable server does, for the caller to try again', async () => {
-  const f = stalled();
-  const entered = f.queue.enter('create', 'a new game');
-  await settled();
-  assert.equal(f.errors.length, 0, 'still waiting');
-  f.requests[0].runOut();
-  await entered;
-  assert.equal(f.errors.length, 1);
-  assert.equal(f.errors[0] instanceof QueueRequestError, false, 'not a refusal, which would end the attempt');
-  assert.equal(f.queue.state, null);
+test('a create or a join that runs out of time fails for the caller to try again, and a ticket it brings late is given back', async () => {
+  for (const kind of ['create', 'join'] as const) {
+    const f = stalled();
+    const place = () => f.queue.state;
+    void f.queue.enter(kind, 'first try', undefined, kind === 'join' ? 'game' : undefined);
+    await settled();
+    assert.equal(f.errors.length, 0, 'still waiting');
+    f.requests[0].runOut();
+    assert.equal(f.errors.length, 1);
+    assert.equal(f.errors[0] instanceof QueueRequestError, false, 'not a refusal, which would end the attempt');
+    assert.equal(place(), null);
 
-  f.answer(response(go('t1')));
-  await f.queue.enter('create', 'a new game');
-  assert.equal(f.admitted[0].ticket, 't1');
+    // The caller's next try has its ticket when the first request is answered after all.
+    f.answer(response(waiting('second')));
+    await f.queue.enter(kind, 'second try', undefined, kind === 'join' ? 'game' : undefined);
+    f.requests[0].answer(response(waiting('first')));
+    await settled();
+    assert.deepEqual(
+      f.requests.slice(2).map(r => [r.method, r.url]),
+      [['DELETE', '/queue/first']],
+      'the ticket nobody holds is given back',
+    );
+    assert.equal(place()?.ticket, 'second');
+    assert.equal(place()?.message, 'second try');
+    assert.equal(f.errors.length, 1);
+    assert.equal(f.admitted.length, 0);
+  }
+});
+
+test('a late answer that is a refusal, or a time limit that passes after the answer, changes nothing', async () => {
+  const f = stalled();
+  void f.queue.enter('create', 'first try');
+  await settled();
+  f.requests[0].runOut();
+  f.requests[0].answer(response({ error: 'The line is full.' }, 503));
+  await settled();
+  assert.equal(f.requests.length, 1, 'there is no ticket to give back');
+  assert.equal(f.errors.length, 1);
+
+  f.answer(response(waiting('t1')));
+  await f.queue.enter('create', 'second try');
+  f.requests[1].runOut();
+  assert.equal(f.queue.state?.ticket, 't1', 'the place in line is kept');
+  assert.equal(f.errors.length, 1);
+});
+
+test('each request that runs out of time gives the next twice as long, up to eight times, until one is answered', async () => {
+  const f = stalled();
+  const limits = () => f.requests.map(r => r.limit);
+  for (let i = 0; i < 5; i++) {
+    void f.queue.enter('create', `try ${i}`);
+    await settled();
+    f.requests.at(-1)!.runOut();
+  }
+  assert.deepEqual(limits(), [10_000, 20_000, 40_000, 80_000, 80_000]);
+
+  // An answer in time, even a place far back in the line, says the server is heard again.
+  f.answer(response({ ticket: 't1', position: 30, checkAgainMs: 60_000 }));
+  await f.queue.enter('create', 'heard');
+  const check = f.queue.check();
+  await settled();
+  assert.deepEqual(limits().slice(5), [80_000, 10_000]);
+
+  // A check that runs out of time counts too, and so does a return's request.
+  f.requests.at(-1)!.runOut();
+  await check;
+  f.queue.leave();
+  const back = f.queue.enter('return', 'a seat', { gameId: 'game', token: 'secret' });
+  await settled();
+  f.requests.at(-1)!.runOut();
+  await back;
+  void f.queue.enter('create', 'again');
+  await settled();
+  assert.deepEqual(
+    f.requests.slice(7).map(r => [r.method, r.limit]),
+    [
+      ['DELETE', 10_000],
+      ['POST', 20_000],
+      ['POST', 40_000],
+    ],
+    'giving a ticket back always has ten seconds: nothing needs its answer',
+  );
 });
 
 test('a check on a place in line that runs out of time is made again in fifteen seconds, and the place is kept', async () => {
@@ -476,7 +561,6 @@ test('a return is not held up for good by a ticket that can’t be given back', 
   const seat = { gameId: 'game', token: 'secret' };
   f.answer(response(waiting('old')));
   await f.queue.enter('return', 'old', seat);
-  f.answer(); // the DELETE stalls
   const next = f.queue.enter('return', 'new', seat);
   await settled();
   assert.deepEqual(

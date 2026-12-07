@@ -6,7 +6,8 @@
 // error for minutes, and whatever waits on it waits as long. Running out of
 // time is a failure like any other, and each request here is tried again
 // after one: by the caller (connection.ts) for a ticket, at the next check
-// for a place in line.
+// for a place in line. The next request then has twice as long, so that a
+// server or a connection that is only slow is heard in the end.
 
 import {
   LINE_CHECK_FAR_MS,
@@ -18,12 +19,14 @@ import {
 
 /** How long a request to the server may take before the page gives up on it. */
 export const REQUEST_TIMEOUT_MS = 10_000;
+/** How many times over that doubles, as request after request runs out of time: up to 80 seconds. */
+const MOST_DOUBLINGS = 3;
 
 /**
  * A signal that ends a request after `ms`, where the browser has one (all
  * do since 2022). Where it hasn't, the request has the browser's own limit.
  */
-export function timeLimit(ms: number): AbortSignal | undefined {
+function timeLimit(ms: number): AbortSignal | undefined {
   return typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
     ? AbortSignal.timeout(ms)
     : undefined;
@@ -85,6 +88,8 @@ export class QueueClient<T> {
   private attempt: Attempt<T> | null = null;
   private cancelTimer: (() => void) | undefined;
   private returnRequests: Promise<void> | undefined;
+  /** How many requests in a row have run out of time. */
+  private slow = 0;
   private readonly options: Required<Options<T>>;
 
   constructor(options: Options<T>) {
@@ -125,10 +130,41 @@ export class QueueClient<T> {
     return kind === 'return' ? this.serializeReturn(() => this.requestTicket(attempt)) : this.requestTicket(attempt);
   }
 
+  /**
+   * The time limit of the next request: REQUEST_TIMEOUT_MS, doubled for each
+   * request before it that ran out of time.
+   */
+  private limit(): AbortSignal | undefined {
+    return this.options.timeLimit(REQUEST_TIMEOUT_MS * 2 ** Math.min(this.slow, MOST_DOUBLINGS));
+  }
+
   private async requestTicket(attempt: Attempt<T>): Promise<void> {
     // A replacement can itself be canceled while waiting for return cleanup.
     if (this.attempt !== attempt) return;
     const { kind, seat, game } = attempt;
+    const limit = this.limit();
+    // A return's request is ended when its time runs out. The server keeps
+    // one ticket for a seat however often it is asked, so none is left over,
+    // and the next return waits for this request to end (serializeReturn).
+    //
+    // A create's or a join's is not ended: the server may already have made
+    // its ticket, a new one each time, and one that nobody holds would stay
+    // in the line and count against its address until it lapsed. So when the
+    // time runs out the attempt fails, for the caller to try again, and the
+    // request goes on: whatever ticket it brings is given back below.
+    const ended = kind === 'return';
+    let over = false;
+    if (!ended) {
+      limit?.addEventListener(
+        'abort',
+        () => {
+          if (over || this.attempt !== attempt) return;
+          this.slow++;
+          this.fail(attempt, limit.reason);
+        },
+        { once: true },
+      );
+    }
     try {
       const response = await this.options.fetch(
         `/queue?kind=${kind}${game ? `&game=${encodeURIComponent(game)}` : ''}`,
@@ -137,15 +173,17 @@ export class QueueClient<T> {
           cache: 'no-store',
           headers: seat ? { 'content-type': 'application/json' } : undefined,
           body: seat ? JSON.stringify(seat) : undefined,
-          signal: this.options.timeLimit(REQUEST_TIMEOUT_MS),
+          signal: ended ? limit : undefined,
         },
       );
       const body = await response.json();
+      over = true;
       if (this.attempt !== attempt) {
-        // A canceled POST can still create a ticket. Give that ticket back.
+        // A POST that was canceled, or took too long, can still create a ticket. Give that ticket back.
         if (response.ok && body.ticket) await this.release(body.ticket, attempt.keepalive);
         return;
       }
+      this.slow = 0;
       if (!response.ok) {
         throw new QueueRequestError(body.error ?? 'The server is busy. Try again in a few minutes.', response.status);
       }
@@ -157,11 +195,18 @@ export class QueueClient<T> {
       }
       this.receive(attempt, body);
     } catch (error) {
-      if (this.attempt !== attempt) return;
-      this.attempt = null;
-      this.options.failed(kind, error);
-      this.options.changed();
+      over = true;
+      if (this.attempt === attempt && ended && limit?.aborted) this.slow++;
+      this.fail(attempt, error);
     }
+  }
+
+  /** The request for `attempt`'s ticket has failed. The caller hears, unless the attempt was canceled first. */
+  private fail(attempt: Attempt<T>, error: unknown): void {
+    if (this.attempt !== attempt) return;
+    this.attempt = null;
+    this.options.failed(attempt.kind, error);
+    this.options.changed();
   }
 
   leave(keepalive = false): void {
@@ -180,11 +225,9 @@ export class QueueClient<T> {
     this.cancelTimer?.();
     attempt.checking = true;
     attempt.checkedAt = this.options.now();
+    const limit = this.limit();
     try {
-      const response = await this.options.fetch(`/queue/${attempt.ticket}`, {
-        cache: 'no-store',
-        signal: this.options.timeLimit(REQUEST_TIMEOUT_MS),
-      });
+      const response = await this.options.fetch(`/queue/${attempt.ticket}`, { cache: 'no-store', signal: limit });
       if (this.attempt !== attempt) return;
       if (response.status === 404) {
         // The server restarted or forgot this ticket. Retake it with the same intent.
@@ -195,9 +238,12 @@ export class QueueClient<T> {
       if (!response.ok) throw new Error();
       const status: LineStatus = await response.json();
       if (this.attempt !== attempt) return;
+      this.slow = 0;
       this.receive(attempt, status);
     } catch {
-      if (this.attempt === attempt) this.schedule(attempt, LINE_CHECK_NEAR_MS);
+      if (this.attempt !== attempt) return;
+      if (limit?.aborted) this.slow++;
+      this.schedule(attempt, LINE_CHECK_NEAR_MS);
     } finally {
       attempt.checking = false;
     }

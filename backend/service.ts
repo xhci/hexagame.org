@@ -160,6 +160,9 @@ export interface UpdateEvent {
   action: string;
 }
 
+/** Thrown to leave a game as it was (`update` saves nothing): the action that came had been made already. */
+class MadeAlready extends Error {}
+
 /** The longest ID a page may give an action. Ours are a dozen characters. */
 const ACTION_ID_MAX = 40;
 
@@ -458,25 +461,37 @@ export class GameService {
    * ID the last move made for them came with, so a page whose connection
    * dropped before the answer can tell whether the move was made, and send it
    * again only if it wasn't. A move that comes with that same ID again is not
-   * made a second time; it is answered like any other.
+   * made a second time. Nothing has changed, so nothing is saved and nobody
+   * else is told: its sender alone hears back.
    */
   private act(connectionId: string, message: Message, now: number): void {
     const seat = this.seatOf(connectionId);
     const id = actionId(message);
-    let repeated = false;
-    const { before, state } = this.update(seat.gameId, now, (game, ms) => {
-      // Before the action: taking a bot out of the lobby moves the seats after it up.
-      const player = game.players[seat.player];
-      repeated = id !== undefined && player?.lastAction === id;
-      if (repeated) return;
-      applyAction(game, seat.player, message as Action, this.rng, ms);
-      if (id !== undefined) player.lastAction = id;
-    });
-    if (!repeated) this.lastPlayed.set(seat.gameId, this.clock());
+    // A move the rules accept has a name. One that repeats an ID may be anything.
+    const event = { player: seat.player, action: typeof message.action === 'string' ? message.action : '' };
+    let moved: { before: GameState; state: GameState };
+    try {
+      moved = this.update(seat.gameId, now, (game, ms) => {
+        // Before the action: taking a bot out of the lobby moves the seats after it up.
+        const player = game.players[seat.player];
+        if (id !== undefined && player?.lastAction === id) throw new MadeAlready();
+        applyAction(game, seat.player, message as Action, this.rng, ms);
+        if (id !== undefined) player.lastAction = id;
+      });
+    } catch (error) {
+      if (!(error instanceof MadeAlready)) throw error;
+      const seq = this.synced.get(connectionId);
+      if (seq === undefined) return;
+      this.synced.set(connectionId, seq + 1);
+      this.send(connectionId, { type: 'update', seq: seq + 1, now: this.clock(), event });
+      return;
+    }
+    const { before, state } = moved;
+    this.lastPlayed.set(seat.gameId, this.clock());
     // A bot taken out of the lobby moves the seats after it up one.
     if (state.players.length < before.players.length) this.reseat(seat.gameId, state);
-    const player = this.seats.get(connectionId)?.player ?? seat.player;
-    this.broadcast(before, state, { player, action: String(message.action) });
+    event.player = this.seats.get(connectionId)?.player ?? seat.player;
+    this.broadcast(before, state, event);
   }
 
   /** The seat a connection holds. Throws if it has none. */

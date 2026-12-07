@@ -384,13 +384,25 @@ test('a move that comes with an ID is made once, and only its player’s view sa
 
   // The page sends it again, not knowing that it was made. It is answered, and not made again.
   const { moves } = net.view('c1');
-  const heard = net.count('c1');
+  const heard = [net.count('c1'), net.count('c2')];
+  const saved = net.store.getGame(gameId, net.now() + IDLE_TTL_SECONDS - 1);
+  net.advance(60);
   net.say('c1', { action: 'addBot', id: 'page-1' });
   assert.equal(net.view('c1').players.length, 3, 'no second bot');
   assert.equal(net.view('c1').moves, moves);
-  assert.equal(net.count('c1'), heard + 1);
+  assert.equal(net.count('c1'), heard[0] + 1);
   assert.deepEqual(net.last('c1', 'update').event, { player: 0, action: 'addBot' });
   assert.equal(net.last('c1', 'update').changes, undefined);
+  // Nothing happened, so nobody else hears of a move, and the game is no younger for it.
+  assert.equal(net.count('c2'), heard[1]);
+  assert.ok(saved, 'the game was to last this long');
+  assert.equal(net.store.getGame(gameId, net.now() - 60 + IDLE_TTL_SECONDS), null, 'and lasts no longer');
+  // The numbering goes on from there for the next real change.
+  net.say('c2', { action: 'color', color: 3 });
+  assert.deepEqual(net.view('c1'), net.truth('c1'));
+  // Whatever else the message holds, the ID alone says it was made.
+  assert.doesNotThrow(() => net.say('c1', { action: { toString: 1 }, id: 'page-1' }));
+  assert.equal(net.last('c1', 'update').event.action, '');
 
   // A move the rules refuse was not made, so the last one made is still the one before it.
   net.say('c1', { action: 'roll', id: 'page-2' });

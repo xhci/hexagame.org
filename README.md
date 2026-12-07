@@ -101,7 +101,7 @@ view says which of their moves the server made last. So when a connection
 drops or stalls with a move on its way, the page reconnects, reads whether the
 move was made, and sends it again only if it wasn't. Requests for a place in
 line and new connections have time limits, and are tried again when they run
-out.
+out, each time with twice as long.
 
 ## Run it for real
 

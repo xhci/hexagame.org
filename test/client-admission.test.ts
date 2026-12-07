@@ -2074,6 +2074,22 @@ test('an offer the server refuses stays in the form, and can be posted again', a
   );
 });
 
+test('an offer form the player changes while its offer is on its way keeps the change', async () => {
+  const { game, table, page, html } = await offerFilledIn();
+  await page.click('offer');
+  // Already on to the next offer.
+  page.choose({ draft: 'give', resource: 'clay' }, '3');
+  applyAction(game, 0, { action: 'offer', give: { clay: 2 }, want: { rock: 1 } }, () => 0.5);
+  table.update(game, { player: 0, action: 'offer' });
+  assert.deepEqual(
+    [table.sent()[0].give.clay, table.sent()[0].want.rock],
+    [2, 1],
+    'what was posted is what was pressed',
+  );
+  assert.deepEqual([offered(html(), 'give', 'clay'), offered(html(), 'want', 'rock')], [3, 1]);
+  assert.match(html(), /data-act="offer">Replace your offer</);
+});
+
 test('each button that makes a move says so while the move is on its way, and the rest wait', async () => {
   const game = adasTurn();
   game.rolled = null;
@@ -2278,13 +2294,7 @@ test('a connection that brings no answer in ten seconds is replaced, and the vie
     // Once it is answered, nothing is left waiting to replace the connection.
     applyAction(game, 0, { action: 'end' }, () => 0.5);
     table.update(game, { player: 0, action: 'end' });
-    for (let i = 0; i < 20; i++) {
-      try {
-        await page.step();
-      } catch {
-        break;
-      }
-    }
+    await runTimers(page);
     assert.equal(page.sockets.length, 3);
   }
 });
@@ -2326,6 +2336,24 @@ test('a server from before moves had IDs is answered as it was then, and no move
   assert.doesNotMatch(html(), /data-sending|data-waits/);
   assert.deepEqual(moves(table.sent()), [{ action: 'buyProgress' }, { action: 'end' }]);
   assert.match(html(), /data-act="end">End turn</, 'the player sees it wasn’t made, and can make it again');
+
+  // A move that never went out is not among them. It goes out now, and its form is as it was.
+  game.players[1].hand.rock = 1;
+  show();
+  page.choose({ draft: 'give', resource: 'clay' }, '2');
+  page.choose({ draft: 'want', resource: 'rock' }, '1');
+  page.sockets.at(-1)!.close(1006);
+  await page.click('offer');
+  assert.equal(table.sent().length, 2);
+  await table.reconnect();
+  show();
+  assert.equal(moves(table.sent()).at(-1).action, 'offer');
+  assert.match(html(), /data-sending>Posting…</);
+  assert.equal(offered(html(), 'give', 'clay'), 2);
+  applyAction(game, 0, { action: 'offer', give: { clay: 2 }, want: { rock: 1 } }, () => 0.5);
+  update({ player: 0, action: 'offer' });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.equal(offered(html(), 'give', 'clay'), 0);
 });
 
 test('a move made at a table whose connection the server closed for good brings the page back to its seat', async () => {
@@ -2347,39 +2375,117 @@ test('a move made at a table whose connection the server closed for good brings 
   assert.deepEqual(moves(page.sockets[1].sent).at(-1), { action: 'end' });
 });
 
-test('a socket that is not seated in fifteen seconds is given up on, whatever the browser says of it', async () => {
-  // A return is safe to make again.
+/** Runs the page's timers until none is left, or a good many have run. */
+async function runTimers(page: ReturnType<typeof browser>): Promise<void> {
+  for (let i = 0; i < 20; i++) {
+    try {
+      await page.step();
+    } catch {
+      return;
+    }
+  }
+}
+
+test('a move still waiting when the server closes the connection for good brings the page back for it', async () => {
+  for (const reached of [true, false]) {
+    const game = adasTurn();
+    const table = await tablePage();
+    const { page } = table;
+    table.show(game);
+    await page.click('end');
+    if (reached) applyAction(game, 0, { action: 'end' }, () => 0.5);
+    table.socket.close(JOIN_TIMEOUT);
+    await flush();
+    // Every button waits on that move, so no press could bring the page back.
+    assert.equal(page.requests.at(-1), ticketFor('return'));
+    assert.equal(page.sockets.length, 2);
+    assert.match(page.app.innerHTML, /data-sending>Ending…</);
+    page.sockets[1].open();
+    page.sockets[1].receive({ type: 'joined', gameId: 'game', token: 'secret' });
+    table.show(game, 0, !reached);
+    assert.equal(table.sent().length, reached ? 1 : 2);
+    assert.equal(/data-sending/.test(page.app.innerHTML), !reached);
+  }
+
+  // Too old to send again, it is given up on, and the page says what it knows.
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  table.show(game);
+  await page.click('end');
+  page.later(60_000);
+  table.socket.close(JOIN_TIMEOUT);
+  await flush();
+  assert.equal(page.sockets.length, 1);
+  assert.match(
+    page.app.innerHTML,
+    /class="notice" role="alert">The connection to the server closed before it answered/,
+  );
+  assert.match(page.app.innerHTML, /data-act="end">End turn</);
+  // The next press goes back, and its move follows the view.
+  await page.click('end');
+  assert.equal(page.sockets.length, 2);
+});
+
+test('a socket that is too long in opening, or a return too long in being seated, is given up on and tried again', async () => {
   const back = browser('return');
   await flush();
   assert.equal(await back.retry(), 15_500, 'one that never opened');
   assert.equal(back.sockets[0].readyState, 3);
+  // The next has twice as long, in case the connection is only slow. Opening starts the wait for the seat.
   back.sockets[1].open();
-  assert.equal(await back.retry(), 16_000, 'one that opened and then heard nothing');
+  assert.equal(await back.retry(), 31_000, 'one that opened and then heard nothing');
   back.sockets[2].open();
   back.joined(back.sockets[2]);
-  for (let i = 0; i < 20; i++) {
-    try {
-      await back.step();
-    } catch {
-      break;
-    }
-  }
+  await runTimers(back);
   assert.equal(back.sockets.length, 3, 'a seated socket is kept');
   assert.match(back.app.innerHTML, /Waiting for players/);
+  // A seat is the end of the trouble: the next wait is fifteen seconds again.
+  back.sockets[2].close(1006);
+  assert.equal(await back.retry(), 500);
+  assert.equal(await back.retry(), 16_000);
 
-  // So is a create or a join that can't have been sent.
+  // A create or a join that can't have been sent is as safe to make again.
   const unsent = browser('create');
   await unsent.submit();
   assert.equal(await unsent.retry(), 15_500);
   assert.equal(unsent.requests.filter(url => url === ticketFor('create')).length, 2);
+});
 
-  // One that was sent may have been made, so the player decides.
-  const sent = browser('create');
-  await sent.submit();
-  sent.sockets[0].open();
-  for (let i = 0; i < 20 && sent.sockets[0].readyState !== 3; i++) await sent.step();
-  assert.match(sent.app.innerHTML, /The connection closed before your seat was confirmed\. Try again\./);
-  assert.equal(sent.sockets.length, 1);
+for (const kind of ['create', 'join'] as const) {
+  test(`a ${kind} that has been sent is waited for, however long the server takes over it`, async () => {
+    const page = browser(kind);
+    await page.submit();
+    page.sockets[0].open();
+    // Giving up here would leave whatever the server then made with nobody in it.
+    await runTimers(page);
+    assert.equal(page.sockets.length, 1);
+    assert.equal(page.sockets[0].readyState, 1, 'the socket is left open');
+    assert.doesNotMatch(page.app.innerHTML, /closed before your seat was confirmed/);
+    page.joined(page.sockets[0]);
+    assert.match(page.app.innerHTML, /Waiting for players/);
+  });
+}
+
+test('a return the server refuses is not made again when no seat comes of it', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  table.show(game);
+  table.socket.close(1006);
+  await page.retry();
+  page.sockets[1].open();
+  page.sockets[1].receive({ type: 'error', message: 'Refused.' });
+  assert.match(page.app.innerHTML, /class="notice" role="alert">Refused\.</);
+  // The server has answered. It closes the socket itself, and that ends the attempt.
+  const asked = page.requests.length;
+  await runTimers(page);
+  assert.equal(page.sockets.length, 2, 'no other socket');
+  assert.equal(page.requests.length, asked, 'and no other ticket');
+  assert.equal(page.sockets[1].readyState, 1);
+  page.sockets[1].close(JOIN_TIMEOUT);
+  await runTimers(page);
+  assert.equal(page.sockets.length, 2);
 });
 
 test('a spent rejoin link ends with the server’s message, from the line or from the game', async () => {
