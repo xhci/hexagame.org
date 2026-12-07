@@ -19,10 +19,17 @@ import {
 export { tradingOpen } from '../../shared/game.ts';
 
 /**
- * The most of one resource an offer may ask for: all of it there is. The limit
- * is fixed, whatever the supply and the other players' hands hold just now.
+ * The most of one resource the offer form lets the player ask for: as many
+ * cards as the fullest hand the offer could be paid from. On the player's own
+ * turn an offer goes to every other player, and on another's turn only to the
+ * player whose turn it is. Their hands are hidden, so how many cards each
+ * holds is all there is to go by. No hand has more of a resource than the
+ * game has of it.
  */
-const MOST_WANTED = SUPPLY_EACH;
+export function mostWanted(v: Pick<GameView, 'players' | 'turn' | 'you'>): number {
+  const partners = v.players.filter((_, i) => i !== v.you && (v.turn === v.you || i === v.turn));
+  return Math.min(SUPPLY_EACH, Math.max(0, ...partners.map(p => p.cards)));
+}
 
 /** How many of a resource the offer form lets the player give, or ask for. */
 export function tradeAmountLimit(
@@ -33,26 +40,38 @@ export function tradeAmountLimit(
   want: Hand,
 ): number {
   if (side === 'give') return want[resource] ? 0 : v.hand[resource];
-  return give[resource] ? 0 : MOST_WANTED;
+  return give[resource] ? 0 : mostWanted(v);
 }
 
 /**
- * Whether the form's problem is that the player no longer holds what it
- * offers, which the page shows in red.
+ * Whether the form's problem is one of cards that aren't there: the player no
+ * longer holds what it offers, or it asks for more than any hand it could be
+ * paid from holds. The page shows such a note in red.
  */
-export function tradeShortfall(v: GameView, give: Hand): boolean {
-  return tradingOpen(v) && !hasResources(v.hand, give);
+export function tradeShortfall(v: GameView, give: Hand, want: Hand): boolean {
+  return tradingOpen(v) && (!hasResources(v.hand, give) || askedTooMuch(v, want));
+}
+
+/** A number picked while a hand was fuller stays in the form until the player changes it. */
+function askedTooMuch(v: GameView, want: Hand): boolean {
+  const most = mostWanted(v);
+  return RESOURCES.some(r => want[r] > most);
 }
 
 export function tradeProblem(v: GameView, give: Hand, want: Hand): string {
   if (!tradingOpen(v)) return 'Trading is available during the Action Phase.';
-  if (tradeShortfall(v, give)) return 'You no longer have all the resources offered.';
+  if (!hasResources(v.hand, give)) return 'You no longer have all the resources offered.';
+  const most = mostWanted(v);
+  const none = 'No one you can trade with has any cards.';
+  if (askedTooMuch(v, want)) return most ? 'No one you can trade with has that many cards.' : none;
   if (RESOURCES.some(r => give[r] && want[r])) return 'Give and receive different resource types.';
+  // Said before the form is called empty: there is nothing to pick while nobody could pay.
+  if (!most) return none;
   if (!RESOURCES.some(r => give[r]) || !RESOURCES.some(r => want[r])) {
     return 'Pick what you’ll give and what you want.';
   }
-  if (RESOURCES.some(r => !Number.isInteger(want[r]) || want[r] < 0 || want[r] > MOST_WANTED)) {
-    return `Request between 0 and ${MOST_WANTED} of each resource.`;
+  if (RESOURCES.some(r => !Number.isInteger(want[r]) || want[r] < 0)) {
+    return `Request between 0 and ${most} of each resource.`;
   }
   return '';
 }

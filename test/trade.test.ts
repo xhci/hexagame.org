@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addPlayer, emptyHand, newGame, viewFor } from '../shared/game.ts';
 import {
+  mostWanted,
   offerNeedsYou,
   offerNews,
   offerShortfalls,
@@ -26,39 +27,80 @@ function fixture() {
   return s;
 }
 
-test('requests allow up to 19 per resource regardless of supply, opponents, or other requests', () => {
+test('requests stop at the fullest hand an offer could be paid from', () => {
   const s = fixture();
-  for (const turn of [0, 1, 2]) {
+  const give = { ...emptyHand(), clay: 1 };
+  const most = (turn: number, player: number) => {
     s.turn = turn;
-    const v = viewFor(s, 0);
-    const give = { ...emptyHand(), clay: 1 };
-    const want = emptyHand();
-    assert.equal(tradeAmountLimit(v, 'give', 'clay', give, want), 3);
-    for (const resource of ['timber', 'fiber', 'grain', 'rock'] as const) {
-      assert.equal(tradeAmountLimit(v, 'want', resource, give, want), 19);
-      want[resource] = 19;
-    }
-    assert.equal(tradeProblem(v, give, want), '');
-    want.timber = 20;
-    assert.match(tradeProblem(v, give, want), /0 and 19/);
+    return mostWanted(viewFor(s, player));
+  };
+  // A's offer goes to B and C on A's own turn, and on another's turn to that player alone.
+  assert.deepEqual([most(0, 0), most(1, 0), most(2, 0)], [4, 2, 4]);
+  assert.deepEqual([most(0, 1), most(1, 1), most(2, 1)], [3, 4, 4]);
+  // The limit is the same for every resource, since which cards a hand holds is hidden.
+  const v = viewFor(s, 0);
+  assert.equal(tradeAmountLimit(v, 'give', 'clay', give, emptyHand()), 3);
+  for (const resource of ['timber', 'fiber', 'grain', 'rock'] as const) {
+    assert.equal(tradeAmountLimit(v, 'want', resource, give, emptyHand()), 4);
   }
+  // A player's own hand is no part of it, however full.
+  s.players[0].hand.clay = 12;
+  assert.deepEqual([most(0, 0), most(1, 0), most(2, 0)], [4, 2, 4]);
+  // No hand has more of one resource than the game has.
+  s.players[2].hand = { ...emptyHand(), rock: 19, grain: 3 };
+  assert.equal(most(0, 0), 19);
+});
+
+test('an offer that asks for more than any hand holds can’t be posted, and says so in red', () => {
+  const s = fixture();
+  s.turn = 0;
+  const give = { ...emptyHand(), clay: 1 };
+  const want = { ...emptyHand(), timber: 2, rock: 4 };
+  const problem = () => tradeProblem(viewFor(s, 0), give, want);
+  const red = () => tradeShortfall(viewFor(s, 0), give, want);
+  assert.deepEqual([problem(), red()], ['', false]);
+  // C spends a card after A picked 4: the number stays in the form, and the offer waits.
+  s.players[2].hand.rock = 3;
+  assert.equal(tradeAmountLimit(viewFor(s, 0), 'want', 'rock', give, want), 3);
+  assert.match(problem(), /that many cards/);
+  assert.equal(red(), true);
+  want.rock = 3;
+  assert.deepEqual([problem(), red()], ['', false]);
+  s.players[2].hand.rock = 4;
+  assert.equal(problem(), '', 'a hand that grows takes nothing away');
+  // With no cards in any other hand there is nothing to ask for. Only a number picked earlier is in red.
+  s.players[1].hand.timber = 0;
+  s.players[2].hand.rock = 0;
+  assert.equal(tradeAmountLimit(viewFor(s, 0), 'want', 'rock', give, want), 0);
+  assert.match(problem(), /has any cards/);
+  assert.equal(red(), true);
+  assert.match(tradeProblem(viewFor(s, 0), give, emptyHand()), /has any cards/);
+  assert.equal(tradeShortfall(viewFor(s, 0), give, emptyHand()), false);
+  // On B's turn its hand alone counts, for A and for C.
+  s.turn = 1;
+  s.players[2].hand.rock = 4;
+  assert.match(problem(), /has any cards/);
+  s.players[1].hand.timber = 2;
+  assert.match(problem(), /that many cards/);
+  want.rock = 0;
+  assert.deepEqual([problem(), red()], ['', false]);
 });
 
 test('offers still require owned resources and different resource types', () => {
   const v = viewFor(fixture(), 0);
   const give = { ...emptyHand(), clay: 1 };
-  const want = { ...emptyHand(), timber: 19 };
+  const want = { ...emptyHand(), timber: 1 };
   assert.equal(tradeAmountLimit(v, 'want', 'clay', give, want), 0);
   assert.equal(tradeAmountLimit(v, 'give', 'timber', give, want), 0);
   // The form shows this one in red, and no other.
-  assert.equal(tradeShortfall(v, give), false);
+  assert.equal(tradeShortfall(v, give, want), false);
   give.clay = 4;
   assert.match(tradeProblem(v, give, want), /no longer/);
-  assert.equal(tradeShortfall(v, give), true);
+  assert.equal(tradeShortfall(v, give, want), true);
   give.clay = 1;
   want.clay = 1;
   assert.match(tradeProblem(v, give, want), /different/);
-  assert.equal(tradeShortfall(v, give), false);
+  assert.equal(tradeShortfall(v, give, want), false);
 });
 
 test('UI blocks trading outside the Action Phase and during unresolved effects', async () => {
@@ -77,7 +119,11 @@ test('UI blocks trading outside the Action Phase and during unresolved effects',
     const v = { ...viewFor(s, 0), ...change };
     assert.equal(tradingOpen(v), false);
     assert.match(tradeProblem(v, { ...emptyHand(), clay: 1 }, { ...emptyHand(), timber: 1 }), /Action Phase/);
-    assert.equal(tradeShortfall(v, { ...emptyHand(), clay: 9 }), false, 'the closed form’s note stays grey');
+    assert.equal(
+      tradeShortfall(v, { ...emptyHand(), clay: 9 }, { ...emptyHand(), timber: 9 }),
+      false,
+      'the closed form’s note stays grey',
+    );
   }
   assert.equal(tradingOpen(viewFor(s, 0)), true);
   assert.equal(tradingOpen(viewFor(s, 1)), true, 'non-active players may offer trades to the active player');

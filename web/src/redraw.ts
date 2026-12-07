@@ -63,7 +63,12 @@ export function redrawAround(root: HTMLElement, list: HTMLSelectElement, key: st
     element.after(...beside.slice(at + 1));
     takeAttributes(element, twins[i]);
   });
-  if (!sameChoices(list, twin)) list.replaceChildren(...Array.from(twin.childNodes));
-  else if (list.value !== twin.value) list.value = twin.value;
+  if (!sameChoices(list, twin)) {
+    // A list that loses the option it shows takes up the next, so options moved
+    // out of one list one at a time all arrive chosen, and the last of them wins.
+    const chosen = twin.selectedIndex;
+    list.replaceChildren(...Array.from(twin.childNodes));
+    list.selectedIndex = chosen;
+  } else if (list.value !== twin.value) list.value = twin.value;
   return true;
 }

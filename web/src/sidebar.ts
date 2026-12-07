@@ -225,7 +225,7 @@ function playerTrades(v: GameView): string {
         'so you can only trade with them.</p>';
   const problem = tradeProblem(v, draft.give, draft.want);
   const heads = RESOURCES.map(r => `<span class="trade-resource">${r}</span>`).join('');
-  const shortfall = tradeShortfall(v, draft.give) ? ' class="shortfall"' : '';
+  const shortfall = tradeShortfall(v, draft.give, draft.want) ? ' class="shortfall"' : '';
   const label = v.offers.some(o => o.from === v.you) ? 'Replace your offer' : 'Post offer';
   return (
     `<section><h2>Player trades</h2>${context}` +
