@@ -1427,47 +1427,6 @@ test('the turn panel says whose turn it is, then the step', async () => {
   assert.deepEqual(lines({ turn: 1, rolled: [2, 3], freePaths: 2 }), ['Bo’s turn', 'Placing free Paths']);
 });
 
-test('Free Paths can’t be played before the roll, and its card says so', async () => {
-  const table = await tablePage();
-  const game = startedGame('game');
-  game.players[0].progressCards = [
-    { kind: 'freePaths', bought: 1, revealed: false },
-    { kind: 'cavalry', bought: 1, revealed: false },
-  ];
-  /** A card's tags, and its Play button's `disabled` and reason, or '' where it can be pressed. */
-  const card = (kind: 'freePaths' | 'cavalry', change: Partial<typeof game>) => {
-    Object.assign(
-      game,
-      { phase: 'play', turn: 0, turnNumber: 2, rolled: null, actionPlayed: false, mustRaid: false, freePaths: 0 },
-      change,
-    );
-    table.show(game);
-    const [, summary, off] = new RegExp(
-      `data-card-kind="${kind}".*?<summary>(.*?)</summary>.*?<button[^>]*data-card="\\d+" ([^>]*)>Play<`,
-      's',
-    ).exec(table.page.app.innerHTML)!;
-    const tags = [...summary.matchAll(/class="card-tag">(.*?)</g)].map(([, tag]) => tag);
-    return { tags, off };
-  };
-  const waits = { tags: ['After roll'], off: 'disabled title="Places pieces · playable after you roll"' };
-  const playable = { tags: [], off: '' };
-
-  assert.deepEqual(card('freePaths', {}), waits, 'before the roll');
-  assert.deepEqual(card('cavalry', {}), playable, 'which another card does not wait for');
-  assert.deepEqual(card('freePaths', { rolled: [2, 3] }), playable, 'after it');
-  assert.deepEqual(card('cavalry', { rolled: [2, 3] }), playable);
-  // Any other reason comes first, and is the same for every card.
-  for (const kind of ['freePaths', 'cavalry'] as const) {
-    assert.deepEqual(card(kind, { turn: 1 }), { tags: [], off: 'disabled title="Playable on your turn"' }, kind);
-    assert.deepEqual(
-      card(kind, { actionPlayed: true }),
-      { tags: [], off: 'disabled title="You already played an Action Card this turn"' },
-      kind,
-    );
-  }
-  assert.deepEqual(card('freePaths', { turnNumber: 1 }).tags, ['Next turn'], 'a card drawn this turn');
-});
-
 test('scrolling to a new prompt wins over the kept scroll position', async () => {
   const table = await tablePage();
   const game = startedGame('game');

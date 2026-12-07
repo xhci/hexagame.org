@@ -1031,15 +1031,6 @@ export function tradingOpen(state: ActionPhase): boolean {
   return actionPhaseProblem(state) === null;
 }
 
-/**
- * Whether an Action Card of this kind has to wait for the roll. A piece goes
- * on the board only after its player has rolled, so the card that places two
- * can't be played before. Every other Action Card can.
- */
-export function cardWaitsForRoll(state: Pick<GameState, 'rolled'>, kind: CardKind): boolean {
-  return kind === 'freePaths' && !state.rolled;
-}
-
 function requireTurn(state: GameState, player: number): void {
   if (activePlayer(state) !== player) fail("It isn't your turn.");
 }
@@ -1596,9 +1587,8 @@ function buildPath(state: GameState, player: number, { link }: ActionOf<'link'>)
     state.setupLink = link;
   } else {
     if (state.phase !== 'play') fail('The game is not in progress.');
-    // Free Paths need no check of their own: their card is played after the roll, and nothing
-    // else can be done until they are placed. (A game that an earlier release saved with free
-    // Paths waiting before its roll still places them, or it would have no move left.)
+    // Free Paths are placed as soon as their card is played, which may be before the roll, as in
+    // the tabletop game: the one way a piece goes on the board before it. Every other Path waits.
     if (!state.freePaths) requireActionPhase(state);
     if (!canBuildLink(state, link, player)) {
       fail('Paths must connect to your network without crossing an opponent’s structure.');
@@ -1647,7 +1637,7 @@ function pickUp(state: GameState, player: number, action: ActionOf<'pickup'>): v
   const kind = 'link' in action ? 'link' : 'corner';
   const index = 'link' in action ? action.link : action.corner;
   if (!pickable(state, kind, index)) {
-    fail('You can only pick up a piece you placed this turn, before trading or using a Progress Card.');
+    fail('You can only pick up a piece you placed this turn, before rolling, trading, or using a Progress Card.');
   }
   if (state.phase === 'setup') {
     if (typeof state.setupLink === 'number') state.links[state.setupLink].owner = null;
@@ -1680,10 +1670,7 @@ function buyProgressCard(state: GameState, player: number): void {
   log(state, `${me.name} took a Progress Card.`);
 }
 
-/**
- * Plays an Action Card: one a turn, and not on the turn it was taken. Any but
- * Free Paths may be played before the roll (`cardWaitsForRoll`).
- */
+/** Plays an Action Card: one a turn, before or after the roll, and not on the turn it was taken. */
 function playProgressCard(state: GameState, player: number, action: ActionOf<'playCard'>): void {
   const me = state.players[player];
   requireTurn(state, player);
@@ -1693,7 +1680,6 @@ function playProgressCard(state: GameState, player: number, action: ActionOf<'pl
   const card = me.progressCards[action.card];
   if (!card || card.revealed || card.kind === 'achievement') fail('Choose an unplayed Action Card.');
   if (card.bought === state.turnNumber) fail('You cannot play an Action Card on the turn you took it.');
-  if (cardWaitsForRoll(state, card.kind)) fail('Roll the dice before you play Free Paths.');
   switch (card.kind) {
     case 'cavalry':
       me.cavalry++;

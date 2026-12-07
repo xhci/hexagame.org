@@ -9,7 +9,6 @@ import {
   CARD_NAMES,
   PROGRESS_COST,
   RESOURCES,
-  cardWaitsForRoll,
   emptyHand,
   hasResources,
   pendingActionProblem,
@@ -64,14 +63,7 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
     );
   }
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
-  // With nothing else in the way, a card that places pieces still waits for the roll, as every piece does.
-  const afterRoll = !waits && !blocked && v.phase === 'play' && cardWaitsForRoll(v, kind);
-  const reason = waits
-    ? 'Drawn this turn · playable on your next turn'
-    : afterRoll
-      ? 'Places pieces · playable after you roll'
-      : blocked;
-  const wait = waits ? 'Next turn' : afterRoll ? 'After roll' : '';
+  const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
   const unplayable = reason ? `disabled title="${reason}"` : '';
   const play =
     v.phase === 'play'
@@ -81,7 +73,7 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
     `<details data-card-toggle="${kind}" ${ui.collapsedCards.has(kind) ? '' : 'open'}>` +
-    `<summary><h3>${name}</h3>${tags}${wait ? `<span class="card-tag">${wait}</span>` : ''}</summary>` +
+    `<summary><h3>${name}</h3>${tags}${waits ? '<span class="card-tag">Next turn</span>' : ''}</summary>` +
     `<p class="progress-description">${DESCRIPTIONS[kind]}</p></details>` +
     play +
     '</article>'

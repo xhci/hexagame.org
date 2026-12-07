@@ -430,7 +430,7 @@ test('only the active player can place or upgrade pieces, including setup and fr
   }
 });
 
-test('in play, a piece goes on the board only on its player’s turn after the roll', () => {
+test('in play, a piece is paid for only on its player’s turn after the roll, and only Free Paths places any before it', () => {
   const { s, run, at } = builder({ clay: 5, timber: 5, fiber: 5, grain: 5, rock: 5 });
   for (const i of [0, 1]) s.links[run[i]].owner = 0;
   // One of each piece, which player 0 has the cards and the place for.
@@ -439,8 +439,8 @@ test('in play, a piece goes on the board only on its player’s turn after the r
     { action: 'build', corner: at(1) },
     { action: 'upgrade', corner: 0 },
   ];
-  const refused = (state: GameState, player: number, why: RegExp, when: string) => {
-    for (const piece of pieces) {
+  const refused = (state: GameState, player: number, why: RegExp, when: string, tried = pieces) => {
+    for (const piece of tried) {
       const copy = structuredClone(state);
       assert.throws(() => applyAction(copy, player, piece, seeded()), why, `${piece.action} ${when}`);
     }
@@ -457,7 +457,7 @@ test('in play, a piece goes on the board only on its player’s turn after the r
   refused(s, 0, /Roll the dice first/, 'before the roll');
   refused(s, 1, /isn't your turn/, 'before another player’s roll');
 
-  // The Action Cards that can be played before the roll put nothing on the board...
+  // An Action Card can be played before the roll, as in the tabletop game. Three of them put nothing on the board...
   const freeTile = (state: GameState) => state.tiles.findIndex((_, t) => t !== state.raider);
   for (const kind of ['cavalry', 'seizure', 'discovery'] as const) {
     const t = structuredClone(s);
@@ -469,13 +469,20 @@ test('in play, a piece goes on the board only on its player’s turn after the r
     }
     refused(t, 0, /Roll the dice first/, `before the roll, after ${kind}`);
   }
-  // ...and the one that places pieces waits for the roll itself.
-  s.players[0].progressCards = [{ kind: 'freePaths', bought: 0, revealed: false }];
-  assert.throws(
-    () => applyAction(structuredClone(s), 0, { action: 'playCard', card: 0 }, seeded()),
-    /Roll the dice before/,
-  );
-  assert.equal(s.freePaths, 0);
+  // ...and Free Paths puts down its two Paths, free, and nothing more.
+  const t = structuredClone(s);
+  t.players[0].progressCards = [{ kind: 'freePaths', bought: 0, revealed: false }];
+  applyAction(t, 0, { action: 'playCard', card: 0 }, seeded());
+  const hand = { ...t.players[0].hand };
+  refused(t, 0, /Roll the dice first/, 'before the roll, with free Paths to place', pieces.slice(1));
+  refused(t, 1, /isn't your turn/, 'with another player’s free Paths to place');
+  for (let i = 0; i < 2; i++) {
+    const link = t.links.findIndex((_, l) => l !== run[2] && canBuildLink(t, l, 0));
+    applyAction(t, 0, { action: 'link', link }, seeded());
+  }
+  assert.deepEqual(t.players[0].hand, hand, 'the two Paths cost nothing');
+  assert.equal(t.freePaths, 0);
+  refused(t, 0, /Roll the dice first/, 'before the roll, once the free Paths are placed');
 
   // A 7 comes first too: its discards, then the Raider.
   applyAction(s, 0, { action: 'roll' }, dice(3, 4));
@@ -493,7 +500,7 @@ test('in play, a piece goes on the board only on its player’s turn after the r
   conservation(s);
 });
 
-test('whatever the players try, through whole games, no piece is placed before its player’s roll', () => {
+test('whatever the players try, through whole games, the only pieces placed before a roll are a card’s two free Paths', () => {
   const random = seeded(20261207);
   const pick = <T>(items: T[]): T | undefined => items[Math.floor(random() * items.length)];
   const indexes = <T>(items: T[], keep: (item: T, i: number) => boolean) =>
@@ -558,11 +565,14 @@ test('whatever the players try, through whole games, no piece is placed before i
   /** What the rules refused for want of a roll, by the kind of action. */
   const toldToRoll: Record<string, number> = {};
   let s = inPlay(),
+    atTurnStart = onBoard(s),
     pieces = 0,
+    freeBeforeRoll = 0,
     games = 0;
   for (let step = 0; step < 6000; step++) {
     if (s.phase === 'over') {
       s = inPlay();
+      atTurnStart = onBoard(s);
       games++;
     }
     // Cards for any piece and an Action Card of each kind, so that only the rules are in the way.
@@ -584,22 +594,29 @@ test('whatever the players try, through whole games, no piece is placed before i
       applyAction(next, p, action, random);
     } catch (error) {
       if (!(error instanceof GameError)) throw error;
-      if (error.message.startsWith('Roll the dice')) toldToRoll[action.action] = (toldToRoll[action.action] ?? 0) + 1;
+      if (error.message === 'Roll the dice first.') toldToRoll[action.action] = (toldToRoll[action.action] ?? 0) + 1;
       continue;
     }
     const said = `step ${step}: ${JSON.stringify(action)}`;
     const placed = onBoard(next) - onBoard(s);
-    if (placed > 0) {
-      pieces++;
-      assert.equal(p, s.turn, `${said} placed a piece out of turn`);
+    if (placed) assert.equal(p, s.turn, `${said} moved a piece out of turn`);
+    if (placed > 0) pieces++;
+    if (placed && !s.rolled) {
+      // A free Path of the card going down, or coming up to be placed elsewhere: no cards change hands.
+      assert.match(action.action, /^(link|pickup)$/, `${said} before the roll`);
+      assert.ok(placed > 0 ? s.freePaths > 0 : next.freePaths > s.freePaths, `${said} was not a free Path`);
+      assert.deepEqual(next.players[p].hand, s.players[p].hand, `${said} moved cards before the roll`);
+      assert.ok(onBoard(next) - atTurnStart <= 2, `${said} is a third piece before the roll`);
+      if (placed > 0) freeBeforeRoll++;
     }
-    if (!s.rolled) assert.equal(placed, 0, `${said} changed the board before the roll`);
+    if (next.turn !== s.turn) atTurnStart = onBoard(next);
     s = next;
   }
-  // The games had pieces to place and turns to end, and each kind of piece was tried before a roll.
+  // The games had pieces to place and turns to end; each kind of piece was tried before a roll, and Free Paths used.
   assert.ok(pieces > 200, `${pieces} pieces`);
   assert.ok(games > 3, `${games} games`);
-  for (const kind of ['link', 'build', 'upgrade', 'playCard']) {
+  assert.ok(freeBeforeRoll > 20, `${freeBeforeRoll} free Paths placed before a roll`);
+  for (const kind of ['link', 'build', 'upgrade']) {
     assert.ok(toldToRoll[kind] > 20, `${kind} was refused before the roll ${toldToRoll[kind] ?? 0} times`);
   }
 });
@@ -923,38 +940,22 @@ test('Resource Seizure takes every opponent’s selected resource and Discovery 
   conservation(d);
 });
 
-test('Free Paths waits for the roll, is placed before anything else, and stops at remaining piece count', () => {
+test('Free Paths resolves before roll and stops at remaining piece count', () => {
   const s = cardState('freePaths'),
     p = s.turn;
-  const open = () => s.links.findIndex((_, i) => canBuildLink(s, i, p));
-  // Its Paths are pieces, and no piece goes on the board before the roll.
-  const unrolled = structuredClone(s);
-  assert.throws(() => applyAction(s, p, { action: 'playCard', card: 0 }, seeded()), /Roll the dice before/);
-  assert.deepEqual(s, unrolled);
-  applyAction(s, p, { action: 'roll' }, dice(1, 1));
   const before = { ...s.players[p].hand };
   applyAction(s, p, { action: 'playCard', card: 0 }, seeded());
   assert.equal(s.freePaths, 2);
-  assert.throws(() => applyAction(structuredClone(s), p, { action: 'end' }, seeded()), /free Paths/);
-  assert.throws(() => applyAction(structuredClone(s), p, { action: 'buyProgress' }, seeded()), /free Paths/);
-  for (let i = 0; i < 2; i++) applyAction(s, p, { action: 'link', link: open() }, seeded());
+  assert.throws(() => applyAction(s, p, { action: 'roll' }, dice(1, 1)), /free Paths/);
+  for (let i = 0; i < 2; i++) {
+    applyAction(s, p, { action: 'link', link: s.links.findIndex((_, i) => canBuildLink(s, i, p)) }, seeded());
+  }
   assert.deepEqual(s.players[p].hand, before);
   assert.equal(s.freePaths, 0);
   conservation(s);
 
-  // A game that an earlier release saved with free Paths waiting before its roll still has a move.
-  const saved = inPlay();
-  saved.freePaths = 2;
-  assert.throws(() => applyAction(structuredClone(saved), saved.turn, { action: 'roll' }, dice(1, 1)), /free Paths/);
-  for (let i = 0; i < 2; i++) {
-    const link = saved.links.findIndex((_, i) => canBuildLink(saved, i, saved.turn));
-    applyAction(saved, saved.turn, { action: 'link', link }, seeded());
-  }
-  applyAction(saved, saved.turn, { action: 'roll' }, dice(1, 1));
-
   const t = cardState('freePaths'),
     q = t.turn;
-  t.rolled = [1, 1];
   t.links.forEach(l => {
     l.owner = null;
   });
@@ -1869,6 +1870,7 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
 
 test('free Paths picked up are free again, and a paid one takes the place of one picked up', () => {
   const { s, run } = builder({ clay: 1, timber: 1 });
+  s.rolled = null;
   s.players[0].progressCards.push({ kind: 'freePaths', bought: 0, revealed: false });
   applyAction(s, 0, { action: 'playCard', card: s.players[0].progressCards.length - 1 }, seeded());
   applyAction(s, 0, { action: 'link', link: run[0] }, seeded());
@@ -1878,7 +1880,11 @@ test('free Paths picked up are free again, and a paid one takes the place of one
   assert.equal(s.players[0].hand.clay, 1);
   for (const i of [0, 1]) applyAction(s, 0, { action: 'link', link: run[i] }, seeded());
   assert.equal(s.freePaths, 0);
-  // With both placed, another may be bought.
+  // With both placed, another may be bought after the roll; before it, rolling settles the free ones.
+  const rolled = structuredClone(s);
+  applyAction(rolled, 0, { action: 'roll' }, dice(1, 1));
+  assert.equal(canPickUp(rolled, 0, 'link', run[1]), false);
+  s.rolled = [1, 1];
   applyAction(s, 0, { action: 'link', link: run[2] }, seeded());
   assert.equal(s.players[0].hand.clay, 0);
   // Picking up the last free one is refused while the paid one rests on it; picking up the paid one refunds it.
