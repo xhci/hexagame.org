@@ -580,9 +580,10 @@ button:disabled {
   align-items: start;
 }
 
+/* As wide for its height as the board is drawn, so no water is left over above and below it. */
 .board-wrap {
   width: 100%;
-  aspect-ratio: 1;
+  aspect-ratio: 14 / 13;
   box-sizing: border-box;
   padding: 6px;
   background: var(--water);
@@ -1096,15 +1097,24 @@ aside section.row button {
 }
 .post text {
   fill: #d7e0dc;
+  text-anchor: middle;
+}
+.post-rate {
   font:
     700 10px system-ui,
     sans-serif;
 }
+.post-takes {
+  font:
+    600 8.5px system-ui,
+    sans-serif;
+}
+/* Short, so a plain line: dashes this close to the coast are only specks. */
 .post-connector {
   stroke: #bbcfc9;
-  stroke-width: 1.25;
-  stroke-dasharray: 3 4;
-  opacity: 0.65;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.5;
 }
 .post-badge {
   fill: #244e52;
