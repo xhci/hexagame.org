@@ -15,6 +15,7 @@ import {
   cornerOpen,
   emptyHand,
   expireOffers,
+  GameError,
   generateBoard,
   handSize,
   HISTORY_LIMIT,
@@ -429,6 +430,180 @@ test('only the active player can place or upgrade pieces, including setup and fr
   }
 });
 
+test('in play, a piece goes on the board only on its player’s turn after the roll', () => {
+  const { s, run, at } = builder({ clay: 5, timber: 5, fiber: 5, grain: 5, rock: 5 });
+  for (const i of [0, 1]) s.links[run[i]].owner = 0;
+  // One of each piece, which player 0 has the cards and the place for.
+  const pieces: Action[] = [
+    { action: 'link', link: run[2] },
+    { action: 'build', corner: at(1) },
+    { action: 'upgrade', corner: 0 },
+  ];
+  const refused = (state: GameState, player: number, why: RegExp, when: string) => {
+    for (const piece of pieces) {
+      const copy = structuredClone(state);
+      assert.throws(() => applyAction(copy, player, piece, seeded()), why, `${piece.action} ${when}`);
+    }
+  };
+  const placed = (state: GameState, when: string) => {
+    for (const piece of pieces) {
+      assert.doesNotThrow(() => applyAction(structuredClone(state), 0, piece, seeded()), `${piece.action} ${when}`);
+    }
+  };
+  placed(s, 'after the roll');
+  refused(s, 1, /isn't your turn/, 'on another player’s turn');
+
+  s.rolled = null;
+  refused(s, 0, /Roll the dice first/, 'before the roll');
+  refused(s, 1, /isn't your turn/, 'before another player’s roll');
+
+  // The Action Cards that can be played before the roll put nothing on the board...
+  const freeTile = (state: GameState) => state.tiles.findIndex((_, t) => t !== state.raider);
+  for (const kind of ['cavalry', 'seizure', 'discovery'] as const) {
+    const t = structuredClone(s);
+    t.players[0].progressCards = [{ kind, bought: 0, revealed: false }];
+    applyAction(t, 0, { action: 'playCard', card: 0, resource: 'clay', resources: { clay: 2 } }, seeded());
+    if (kind === 'cavalry') {
+      refused(t, 0, /Roll the dice first/, 'before the roll, with the Raider to move');
+      applyAction(t, 0, { action: 'raider', tile: freeTile(t) }, seeded());
+    }
+    refused(t, 0, /Roll the dice first/, `before the roll, after ${kind}`);
+  }
+  // ...and the one that places pieces waits for the roll itself.
+  s.players[0].progressCards = [{ kind: 'freePaths', bought: 0, revealed: false }];
+  assert.throws(
+    () => applyAction(structuredClone(s), 0, { action: 'playCard', card: 0 }, seeded()),
+    /Roll the dice before/,
+  );
+  assert.equal(s.freePaths, 0);
+
+  // A 7 comes first too: its discards, then the Raider.
+  applyAction(s, 0, { action: 'roll' }, dice(3, 4));
+  refused(s, 0, /discards/, 'with cards to discard');
+  applyAction(s, 0, { action: 'discard', resources: { clay: 3, timber: 3, fiber: 3, grain: 2, rock: 1 } }, seeded());
+  refused(s, 0, /Raider/, 'with the Raider to move');
+  applyAction(s, 0, { action: 'raider', tile: freeTile(s) }, seeded());
+  placed(s, 'once a 7 is dealt with');
+
+  // The turn over, the next player has a roll of their own to make.
+  applyAction(s, 0, { action: 'end' }, seeded());
+  assert.equal(s.turn, 1);
+  refused(s, 0, /isn't your turn/, 'once the turn is over');
+  refused(s, 1, /Roll the dice first/, 'before the next player’s roll');
+  conservation(s);
+});
+
+test('whatever the players try, through whole games, no piece is placed before its player’s roll', () => {
+  const random = seeded(20261207);
+  const pick = <T>(items: T[]): T | undefined => items[Math.floor(random() * items.length)];
+  const indexes = <T>(items: T[], keep: (item: T, i: number) => boolean) =>
+    items.map((item, i) => (keep(item, i) ? i : -1)).filter(i => i >= 0);
+  /** Something for `p` to try: as often as not a piece, on a spot that would take one of theirs. */
+  const attempt = (s: GameState, p: number): Action | undefined => {
+    const cards = s.players[p].progressCards;
+    const one = <T>(items: T[], action: (item: T) => Action) => {
+      const item = pick(items);
+      return item === undefined ? undefined : action(item);
+    };
+    if (s.discards[p]) {
+      const resources = emptyHand();
+      for (let n = s.discards[p]; n > 0; n--) resources[RESOURCES.find(r => s.players[p].hand[r] > resources[r])!]++;
+      return { action: 'discard', resources };
+    }
+    switch (Math.floor(random() * 12)) {
+      case 0:
+      case 1:
+      case 2:
+        return one(
+          indexes(s.links, (_, i) => canBuildLink(s, i, p)),
+          link => ({ action: 'link', link }),
+        );
+      case 3:
+      case 4:
+        return one(
+          indexes(s.corners, (_, i) => canBuildOutpost(s, i, p)),
+          corner => ({ action: 'build', corner }),
+        );
+      case 5:
+      case 6:
+        return one(
+          indexes(s.corners, c => c.owner === p && !c.town),
+          corner => ({ action: 'upgrade', corner }),
+        );
+      case 7:
+        return one(
+          indexes(cards, c => !c.revealed),
+          card => ({ action: 'playCard', card, resource: 'rock', resources: { rock: 1, grain: 1 } }),
+        );
+      case 8:
+        return one(
+          indexes(s.tiles, (_, t) => t !== s.raider),
+          tile => ({ action: 'raider', tile, victim: pick(raidVictims(s, tile, p)) }),
+        );
+      case 9:
+        return one(
+          indexes(s.links, (_, i) => canPickUp(s, p, 'link', i)),
+          link => ({ action: 'pickup', link }),
+        );
+      case 10:
+        return { action: 'roll' };
+      default:
+        return { action: 'end' };
+    }
+  };
+  /** How many pieces are on the board, a Town counting as two: the Outpost and its upgrade. */
+  const onBoard = (state: GameState) =>
+    state.links.filter(l => l.owner !== null).length +
+    state.corners.reduce((n, c) => n + Number(c.owner !== null) + Number(c.town), 0);
+  /** What the rules refused for want of a roll, by the kind of action. */
+  const toldToRoll: Record<string, number> = {};
+  let s = inPlay(),
+    pieces = 0,
+    games = 0;
+  for (let step = 0; step < 6000; step++) {
+    if (s.phase === 'over') {
+      s = inPlay();
+      games++;
+    }
+    // Cards for any piece and an Action Card of each kind, so that only the rules are in the way.
+    s.players.forEach((player, p) => {
+      grant(s, p, { clay: 2, timber: 2, fiber: 1, grain: 3, rock: 3 });
+      for (const kind of ['cavalry', 'seizure', 'discovery', 'freePaths'] as const) {
+        if (!player.progressCards.some(c => c.kind === kind && !c.revealed)) {
+          player.progressCards.push({ kind, bought: 0, revealed: false });
+        }
+      }
+    });
+    // Mostly the player whose turn it is, or one with cards to discard.
+    const owing = s.discards.findIndex(Boolean);
+    const p = owing >= 0 ? owing : random() < 0.8 ? s.turn : Math.floor(random() * s.players.length);
+    const action = attempt(s, p);
+    if (!action) continue;
+    const next = structuredClone(s);
+    try {
+      applyAction(next, p, action, random);
+    } catch (error) {
+      if (!(error instanceof GameError)) throw error;
+      if (error.message.startsWith('Roll the dice')) toldToRoll[action.action] = (toldToRoll[action.action] ?? 0) + 1;
+      continue;
+    }
+    const said = `step ${step}: ${JSON.stringify(action)}`;
+    const placed = onBoard(next) - onBoard(s);
+    if (placed > 0) {
+      pieces++;
+      assert.equal(p, s.turn, `${said} placed a piece out of turn`);
+    }
+    if (!s.rolled) assert.equal(placed, 0, `${said} changed the board before the roll`);
+    s = next;
+  }
+  // The games had pieces to place and turns to end, and each kind of piece was tried before a roll.
+  assert.ok(pieces > 200, `${pieces} pieces`);
+  assert.ok(games > 3, `${games} games`);
+  for (const kind of ['link', 'build', 'upgrade', 'playCard']) {
+    assert.ok(toldToRoll[kind] > 20, `${kind} was refused before the roll ${toldToRoll[kind] ?? 0} times`);
+  }
+});
+
 test('production uses the sum once, doubles pay once, Towns pay two, Raider blocks', () => {
   const s = inPlay();
   s.corners.forEach(c => {
@@ -748,22 +923,38 @@ test('Resource Seizure takes every opponent’s selected resource and Discovery 
   conservation(d);
 });
 
-test('Free Paths resolves before roll and stops at remaining piece count', () => {
+test('Free Paths waits for the roll, is placed before anything else, and stops at remaining piece count', () => {
   const s = cardState('freePaths'),
     p = s.turn;
+  const open = () => s.links.findIndex((_, i) => canBuildLink(s, i, p));
+  // Its Paths are pieces, and no piece goes on the board before the roll.
+  const unrolled = structuredClone(s);
+  assert.throws(() => applyAction(s, p, { action: 'playCard', card: 0 }, seeded()), /Roll the dice before/);
+  assert.deepEqual(s, unrolled);
+  applyAction(s, p, { action: 'roll' }, dice(1, 1));
   const before = { ...s.players[p].hand };
   applyAction(s, p, { action: 'playCard', card: 0 }, seeded());
   assert.equal(s.freePaths, 2);
-  assert.throws(() => applyAction(s, p, { action: 'roll' }, dice(1, 1)), /free Paths/);
-  for (let i = 0; i < 2; i++) {
-    applyAction(s, p, { action: 'link', link: s.links.findIndex((_, i) => canBuildLink(s, i, p)) }, seeded());
-  }
+  assert.throws(() => applyAction(structuredClone(s), p, { action: 'end' }, seeded()), /free Paths/);
+  assert.throws(() => applyAction(structuredClone(s), p, { action: 'buyProgress' }, seeded()), /free Paths/);
+  for (let i = 0; i < 2; i++) applyAction(s, p, { action: 'link', link: open() }, seeded());
   assert.deepEqual(s.players[p].hand, before);
   assert.equal(s.freePaths, 0);
   conservation(s);
 
+  // A game that an earlier release saved with free Paths waiting before its roll still has a move.
+  const saved = inPlay();
+  saved.freePaths = 2;
+  assert.throws(() => applyAction(structuredClone(saved), saved.turn, { action: 'roll' }, dice(1, 1)), /free Paths/);
+  for (let i = 0; i < 2; i++) {
+    const link = saved.links.findIndex((_, i) => canBuildLink(saved, i, saved.turn));
+    applyAction(saved, saved.turn, { action: 'link', link }, seeded());
+  }
+  applyAction(saved, saved.turn, { action: 'roll' }, dice(1, 1));
+
   const t = cardState('freePaths'),
     q = t.turn;
+  t.rolled = [1, 1];
   t.links.forEach(l => {
     l.owner = null;
   });
@@ -1678,7 +1869,6 @@ test('pieces stay put once anything that cannot be undone happens, but not for o
 
 test('free Paths picked up are free again, and a paid one takes the place of one picked up', () => {
   const { s, run } = builder({ clay: 1, timber: 1 });
-  s.rolled = null;
   s.players[0].progressCards.push({ kind: 'freePaths', bought: 0, revealed: false });
   applyAction(s, 0, { action: 'playCard', card: s.players[0].progressCards.length - 1 }, seeded());
   applyAction(s, 0, { action: 'link', link: run[0] }, seeded());
@@ -1688,11 +1878,7 @@ test('free Paths picked up are free again, and a paid one takes the place of one
   assert.equal(s.players[0].hand.clay, 1);
   for (const i of [0, 1]) applyAction(s, 0, { action: 'link', link: run[i] }, seeded());
   assert.equal(s.freePaths, 0);
-  // With both placed, another may be bought after the roll; before it, rolling settles the free ones.
-  const rolled = structuredClone(s);
-  applyAction(rolled, 0, { action: 'roll' }, dice(1, 1));
-  assert.equal(canPickUp(rolled, 0, 'link', run[1]), false);
-  s.rolled = [1, 1];
+  // With both placed, another may be bought.
   applyAction(s, 0, { action: 'link', link: run[2] }, seeded());
   assert.equal(s.players[0].hand.clay, 0);
   // Picking up the last free one is refused while the paid one rests on it; picking up the paid one refunds it.
