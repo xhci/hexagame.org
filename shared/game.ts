@@ -1587,6 +1587,8 @@ function buildPath(state: GameState, player: number, { link }: ActionOf<'link'>)
     state.setupLink = link;
   } else {
     if (state.phase !== 'play') fail('The game is not in progress.');
+    // Free Paths are placed as soon as their card is played, which may be before the roll, as in
+    // the tabletop game: the one way a piece goes on the board before it. Every other Path waits.
     if (!state.freePaths) requireActionPhase(state);
     if (!canBuildLink(state, link, player)) {
       fail('Paths must connect to your network without crossing an opponent’s structure.');
