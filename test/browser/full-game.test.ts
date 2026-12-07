@@ -25,11 +25,12 @@ import {
   PIECE_LIMITS,
   RESOURCES,
   WIN_POINTS,
+  emptyHand,
   piecesLeft,
 } from '../../shared/game.ts';
 import { applyPatch } from '../../shared/patch.ts';
 import { movedSpots } from '../../web/src/recent-pieces.ts';
-import { offerShortfalls, offersMoved } from '../../web/src/trade.ts';
+import { mostWanted, offerShortfalls, offersMoved, tradeProblem, tradeShortfall } from '../../web/src/trade.ts';
 import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './game.ts';
 
 /**
@@ -274,6 +275,36 @@ async function choose(list: Locator, value: string): Promise<void> {
   await checkHeld(list, value, `once ${value} was chosen from it`);
 }
 
+/** How many times a page has shown a number its player asked for that no hand could pay any more. */
+let pastWanted = 0;
+
+/**
+ * Checks a list of the offer form from which a player chose to ask for `most`,
+ * once the hands they could trade with have changed. It is the list it was. It
+ * offers what those hands could pay now. A number past that is still the one
+ * it shows, marked, and the form says in red why the offer can't be posted.
+ */
+async function checkWanted(seat: Seat, list: Locator, most: number): Promise<void> {
+  const view = seat.view!;
+  const now = mostWanted(view);
+  await checkHeld(list, String(most), 'once the hands it is limited by changed');
+  assert.deepEqual(
+    await list.evaluate((element: HTMLSelectElement) => Array.from(element.options, option => option.text)),
+    [...Array.from({ length: now + 1 }, (_, n) => String(n)), ...(most > now ? [`${most} (unavailable)`] : [])],
+    `what ${seat.name}'s page lets them ask for after ${moves} moves`,
+  );
+  const asked = { ...emptyHand(), clay: most };
+  assert.deepEqual(
+    await seat.page.locator('#trade-feedback').evaluate(note => [note.textContent, note.className === 'shortfall']),
+    [tradeProblem(view, emptyHand(), asked), tradeShortfall(view, emptyHand(), asked)],
+    `why ${seat.name} can't post an offer after ${moves} moves, and whether it is in red`,
+  );
+  if (most > now) {
+    assert.ok(await button(seat.page, /^(Post|Replace your) offer$/).isDisabled());
+    pastWanted++;
+  }
+}
+
 /** What a player's page shows of the game, to hold against the view the server sent it. */
 function shown(page: Page) {
   return page.evaluate(() => {
@@ -288,6 +319,11 @@ function shown(page: Page) {
       toPlace: texts('.pieces-left .piece > b').map(Number),
       outposts: document.querySelectorAll('.corner.owned').length,
       paths: document.querySelectorAll('.link.owned').length,
+      // The most the offer form lets the player ask for, of each resource.
+      wanted: Array.from(
+        document.querySelectorAll<HTMLSelectElement>('select[data-draft="want"]'),
+        list => list.options.length - 1,
+      ),
       // A refusal, a lost connection, moves the server lost, a page from another release.
       trouble: texts('.notice, .conn, .lost-moves'),
       // Nothing on the page is wider than the window.
@@ -312,6 +348,7 @@ async function checkPages(): Promise<void> {
         toPlace: (Object.keys(PIECE_LIMITS) as PieceKind[]).map(kind => piecesLeft(view, view.you, kind)),
         outposts: view.corners.filter(corner => corner.owner !== null).length,
         paths: view.links.filter(link => link.owner !== null).length,
+        wanted: view.phase === 'play' ? RESOURCES.map(() => mostWanted(view)) : [],
         trouble: [],
         overflows: false,
       },
@@ -349,14 +386,24 @@ const table: Table = {
       await button(page, victim === undefined ? 'Move the Raider' : 'Move and steal').click();
     }),
 
-  build: (player, step) =>
-    move(player, `the ${step.do}`, async page => {
+  async build(player, step) {
+    // Another player is asking for as many cards as this one holds when the building takes some.
+    const asking = seats[(player + 1) % seats.length];
+    const list = asking.page.getByLabel('Request clay', { exact: true });
+    const most = mostWanted(asking.view!);
+    await choose(list, String(most));
+    await move(player, `the ${step.do}`, async page => {
       // A click builds. One on an Outpost built this turn opens its panel instead,
       // to choose between a Town and picking it up.
       await (step.do === 'path' ? clickSpot(player, 'link', step.link) : clickSpot(player, 'corner', step.corner));
       const panel = page.locator('.selection-panel');
       if (step.do === 'upgrade' && (await panel.count())) await button(panel, 'Upgrade to Town').click();
-    }),
+    });
+    // The building that wins the game takes the form off every page.
+    if (asking.view!.phase !== 'play') return;
+    await checkWanted(asking, list, most);
+    await choose(list, '0');
+  },
 
   pickUp: (player, step) =>
     move(player, `the ${step.do} picked up`, async page => {
@@ -507,6 +554,7 @@ test('three players in three browsers play a whole game against the built server
       [],
     );
     assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
+    assert.ok(pastWanted > 0, 'no page showed a number past what could be asked for, so none was checked');
     assert.deepEqual(pageErrors, [], 'a page logged an error');
     assert.deepEqual(refusals, [], 'the server refused a move');
   } catch (error) {
