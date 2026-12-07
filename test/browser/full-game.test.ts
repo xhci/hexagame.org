@@ -235,6 +235,45 @@ const spot = (page: Page, kind: 'corner' | 'link' | 'tile', index: number) => pa
 
 const button = (within: Page | Locator, name: string | RegExp) => within.getByRole('button', { name, exact: true });
 
+/**
+ * Gives a list of one of a page's forms the focus, as it has while a player
+ * chooses from it, and marks it so that `checkHeld` knows it again. Returns
+ * what the list shows.
+ */
+async function hold(list: Locator): Promise<string> {
+  await list.focus();
+  return list.evaluate((element: HTMLSelectElement) => {
+    (element as any).held = true;
+    return element.value;
+  });
+}
+
+/**
+ * Checks that a list is still the one `hold` marked, has the focus still, and
+ * shows `value`. A browser closes a list that is taken off the page, and a
+ * phone's may open one that is given the focus. So a list that the page
+ * replaced while a player had it open would close under their finger, and
+ * might come up again by itself.
+ */
+async function checkHeld(list: Locator, value: string, when: string): Promise<void> {
+  assert.deepEqual(
+    await list.evaluate((element: HTMLSelectElement) => ({
+      kept: (element as any).held === true,
+      focused: document.activeElement === element,
+      value: element.value,
+    })),
+    { kept: true, focused: true, value },
+    `the list ${await list.getAttribute('aria-label')} ${when}`,
+  );
+}
+
+/** Chooses from a list as a player does, and checks that the page drawn for the choice left the list where it was. */
+async function choose(list: Locator, value: string): Promise<void> {
+  await hold(list);
+  await list.selectOption(value);
+  await checkHeld(list, value, `once ${value} was chosen from it`);
+}
+
 /** What a player's page shows of the game, to hold against the view the server sent it. */
 function shown(page: Page) {
   return page.evaluate(() => {
@@ -298,7 +337,7 @@ const table: Table = {
   discard: (player, cards) =>
     move(player, 'the discard', async page => {
       for (const resource of RESOURCES) {
-        if (cards[resource]) await page.getByLabel(`${resource} to discard`).selectOption(String(cards[resource]));
+        if (cards[resource]) await choose(page.getByLabel(`${resource} to discard`), String(cards[resource]));
       }
       await button(page, /^Discard \d+ cards$/).click();
     }),
@@ -331,17 +370,25 @@ const table: Table = {
 
   supply: (player, { rate, give, get }) =>
     move(player, 'the supply trade', async page => {
-      await page.getByLabel(`Give resource at ${rate}:1`).selectOption(give);
-      await page.getByLabel(`Receive resource at ${rate}:1`).selectOption(get);
+      await choose(page.getByLabel(`Give resource at ${rate}:1`), give);
+      await choose(page.getByLabel(`Receive resource at ${rate}:1`), get);
       await button(page, `Trade ${rate} ${give} for 1 ${get}`).click();
     }),
 
-  offer: (player, give, want) =>
-    move(player, 'the offer', async page => {
-      await page.getByLabel(`Give ${give}`, { exact: true }).selectOption('1');
-      await page.getByLabel(`Request ${want}`, { exact: true }).selectOption('1');
+  async offer(player, give, want) {
+    // The other players each have a list of their own form open as the offer reaches their page.
+    const lists = seats
+      .filter((_, other) => other !== player)
+      .map(seat => seat.page.getByLabel(`Give ${give}`, { exact: true }));
+    const before: string[] = [];
+    for (const list of lists) before.push(await hold(list));
+    await move(player, 'the offer', async page => {
+      await choose(page.getByLabel(`Give ${give}`, { exact: true }), '1');
+      await choose(page.getByLabel(`Request ${want}`, { exact: true }), '1');
       await button(page, 'Post offer').click();
-    }),
+    });
+    for (const [i, list] of lists.entries()) await checkHeld(list, before[i], 'once another player’s offer came');
+  },
 
   async withdraw(player) {
     await offersSettled(player);
