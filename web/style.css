@@ -1349,6 +1349,16 @@ aside .prompt.blocking {
   border: 2px solid var(--card-line);
   border-radius: 10px;
 }
+/* The choices are brought into view as they open, and each of their lists as
+   it does, with a little of the page showing past them. They take the focus
+   so that a screen reader reads them. Their border already marks them. */
+.card-options,
+.resource-picker {
+  scroll-margin: 8px;
+}
+.card-options:focus {
+  outline: none;
+}
 .draw-progress {
   border-top: 1px solid var(--line);
   margin-top: 12px;

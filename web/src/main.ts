@@ -1037,6 +1037,11 @@ function render(): void {
     else if (themePicker.parentElement !== document.body) document.body.prepend(themePicker);
     if (pickerFocused) themePicker.querySelector('select')?.focus({ preventScroll: true });
   }
+  // A phone's bar lies over the bottom of its page, with whatever is on top of
+  // it. The browser is told how much of the screen that is, so what it scrolls
+  // into view stops above the bar and not under it.
+  const dock = inView ? app.querySelector<HTMLElement>('.dock') : null;
+  document.documentElement.style.scrollPaddingBottom = dock ? `${dock.offsetHeight}px` : '';
 
   if (coverOn) {
     // What an update would bring into view, and a new prompt or card would
@@ -1127,6 +1132,11 @@ app.addEventListener(
       if (details.open) ui.collapsedCards.delete(cardKind);
       else ui.collapsedCards.add(cardKind);
       save(collapsedCardsKey, [...ui.collapsedCards].join(','));
+      return;
+    }
+    // One of Resource Discovery's lists opens downwards, where there may be no room for it.
+    if (details.open && details.classList.contains('resource-picker')) {
+      details.scrollIntoView({ block: 'nearest' });
       return;
     }
     const panel = details.dataset.panel;
@@ -1366,6 +1376,9 @@ function press(button: HTMLButtonElement): void {
         ui.discoveryChoices = ['', ''];
         ui.notice = '';
         render();
+        // The choices open under the cards, which may be past the end of the
+        // window or under a phone's bar. Out of view, the button seems to do nothing.
+        bringUp(app.querySelector<HTMLElement>('.card-options'), 'nearest');
       } else if (!ui.pending) {
         ui.selectedCard = null;
         sendMove({ action: act, card }, { button });
