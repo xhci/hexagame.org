@@ -274,7 +274,8 @@ function supplyOption(v: GameView, rate: number): string {
       busy: 'Trading…',
       can: available,
       data: { rate },
-      attributes: `aria-label="Trade ${rate} ${give} for 1 ${get}"`,
+      ariaLabel: `Trade ${rate} ${give} for 1 ${get}`,
+      busyAriaLabel: `Trading ${rate} ${give} for 1 ${get}…`,
     }) +
     '</div></div>'
   );

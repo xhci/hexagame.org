@@ -75,7 +75,8 @@ function setupTurn(v: GameView, myTurn: boolean): TurnParts {
       busy: 'Picking up…',
       can: myTurn && outpost,
       data: { kind: path ? 'link' : 'corner', index: path ? v.setupLink : v.setupCorner },
-      attributes: `aria-label="Pick up ${last}"`,
+      ariaLabel: `Pick up ${last}`,
+      busyAriaLabel: `Picking up ${last}…`,
     }) +
     moveButton('end', {
       label: 'End turn',

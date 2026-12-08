@@ -27,6 +27,12 @@ export interface PendingMove {
   spot: Spot | null;
   /** When the player made it. */
   at: number;
+  /**
+   * The page has asked for a whole view since it sent the move. The server
+   * answers a connection's messages in the order they came, so that view comes
+   * after whatever answered the move, and only it ends the wait.
+   */
+  viewAsked: boolean;
 }
 
 /**
@@ -86,6 +92,12 @@ export const ui = {
 
   /** What last went wrong, in the server's words or the connection's. The next view from the server clears it. */
   notice: '',
+  /**
+   * The server didn't answer the player's last move in time, so the page
+   * connected to it again. The notice says so until the player makes another
+   * move: the view that comes back shows whether that one was made.
+   */
+  unanswered: false,
   /** Cards just taken from you, or that you took, by a raid or Resource Seizure; kept until the turn moves on. */
   theftMessage: '',
   news: '' as News,
@@ -100,6 +112,12 @@ export const ui = {
 
   /** When the offers' buttons last moved, so that another may be under the pointer. */
   offersMovedAt: 0,
+  /**
+   * When the player last pressed "+ Add a bot" or a bot's Remove. The answer
+   * can come before the second click of a double-click, which would then add
+   * a second bot, or remove the bot that has moved up into the seat.
+   */
+  seatsPressedAt: 0,
   /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a

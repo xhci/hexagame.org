@@ -457,6 +457,25 @@ p {
 .lobby .swatch[aria-pressed='true']:disabled {
   opacity: 1;
 }
+/* Nor does the color lent to the player dim while a move waits (web/src/sending.ts):
+   it is theirs as much as one they chose. */
+.lobby .swatch[aria-pressed='true'][data-waits]:disabled {
+  animation: none;
+}
+/* A swatch's and a choice's contents wrap or sit in a grid, where the ring a
+   move on its way turns beside the words would take a line of its own. It
+   sits in the corner instead, and takes no room. */
+.lobby .swatch[data-sending],
+.lobby .choice[data-sending] {
+  position: relative;
+}
+.lobby .swatch[data-sending]::after,
+.lobby .choice[data-sending]::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+}
 /* How the production numbers are laid out: two choices, each with a line saying what it does. */
 .lobby .choices {
   display: grid;

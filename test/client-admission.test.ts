@@ -1251,7 +1251,7 @@ test('a double-click that places a setup piece does not pick it up again', async
     const before = sent().length;
     table.page.tap(kind, index);
     applyAction(game, first, action, () => 0.5);
-    table.show(game, first);
+    table.update(game, { player: first, action: action.action }, first);
     table.page.tap(kind, index);
     assert.deepEqual(
       sent().slice(before),
@@ -1261,7 +1261,8 @@ test('a double-click that places a setup piece does not pick it up again', async
     table.page.later(600);
     table.page.tap(kind, index);
     assert.deepEqual(sent().slice(before), [action.action, 'pickup'], 'a later click picks it up');
-    table.show(game, first);
+    // Here the server answers it without picking anything up.
+    table.update(game, { player: first, action: 'pickup' }, first);
   }
 });
 
@@ -1284,14 +1285,14 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   assert.deepEqual(sent(), [{ action: 'link', link }], 'a double-click builds one Path');
   assert.doesNotMatch(table.page.app.innerHTML, /selection-panel/, 'with no panel');
   applyAction(game, 0, { action: 'link', link }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'link' });
   table.page.tap('link', link);
   assert.equal(sent().length, 1, 'a click just after the Path appears does nothing');
   table.page.later(600);
   table.page.tap('link', link);
   assert.deepEqual(sent().at(-1), { action: 'pickup', link }, 'a later one picks it up');
   applyAction(game, 0, { action: 'pickup', link }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'pickup' });
 
   table.page.tap('corner', outpost);
   assert.deepEqual(
@@ -1300,7 +1301,7 @@ test('in play, a click builds at once, and a later click on the piece picks it u
     'an Outpost from an earlier turn becomes a Town at once',
   );
   applyAction(game, 0, { action: 'upgrade', corner: outpost }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'upgrade' });
   table.page.later(600);
   table.page.tap('corner', outpost);
   assert.deepEqual(sent().at(-1), { action: 'pickup', corner: outpost }, 'and a click on the Town turns it back');
@@ -1308,7 +1309,7 @@ test('in play, a click builds at once, and a later click on the piece picks it u
   applyAction(game, 0, { action: 'pickup', corner: outpost }, () => 0.5);
 
   const corner = roomForOutpost(game);
-  table.show(game);
+  table.update(game, { player: 0, action: 'pickup' });
   table.page.tap('corner', corner);
   assert.deepEqual(sent().at(-1), { action: 'build', corner }, 'an open corner gets an Outpost at once');
   assert.doesNotMatch(table.page.app.innerHTML, /selection-panel/);
@@ -1346,7 +1347,7 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   );
   applyAction(game, 0, { action: 'link', link: near }, () => 0.5);
   applyAction(game, 0, { action: 'link', link: far }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'upgrade' });
   table.page.later(600);
   table.page.tap('link', near);
   assert.match(
@@ -1377,7 +1378,7 @@ test('in play, a double-click that picks a piece up does not put it back', async
 
   table.page.tap('link', link);
   applyAction(game, 0, { action: 'pickup', link }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'pickup' });
   table.page.tap('link', link);
   assert.deepEqual(
     sent(),
@@ -1387,17 +1388,18 @@ test('in play, a double-click that picks a piece up does not put it back', async
   table.page.later(600);
   table.page.tap('link', link);
   assert.deepEqual(sent().at(-1), { action: 'link', link }, 'a later click does');
-  table.show(game);
+  // Here the server answers it without building anything.
+  table.update(game, { player: 0, action: 'link' });
 
   // A click turns a Town built this turn back into an Outpost, which the second
   // click must not upgrade again.
   table.page.tap('corner', outpost);
   applyAction(game, 0, { action: 'upgrade', corner: outpost }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'upgrade' });
   table.page.later(600);
   table.page.tap('corner', outpost);
   applyAction(game, 0, { action: 'pickup', corner: outpost }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'pickup' });
   table.page.tap('corner', outpost);
   assert.deepEqual(
     sent().slice(-2),
@@ -1423,7 +1425,7 @@ test('in play, a double-click that builds an Outpost does not open its panel, th
   table.show(game);
   table.page.tap('corner', corner);
   applyAction(game, 0, { action: 'build', corner }, () => 0.5);
-  table.show(game);
+  table.update(game, { player: 0, action: 'build' });
   table.page.tap('corner', corner);
   assert.doesNotMatch(html(), /selection-panel/, 'the second click, after the Outpost appears, does nothing');
   assert.deepEqual(sent(), [{ action: 'build', corner }]);
@@ -1913,7 +1915,15 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
     applyAction(game, player, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, Math.random);
   }
   const [first, second] = game.offers.map(o => o.id);
-  const show = (n: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, 0) });
+  let shown = structuredClone(viewFor(game, 0));
+  const show = (n: number) =>
+    socket.receive({ type: 'state', seq: n, state: (shown = structuredClone(viewFor(game, 0))) });
+  /** The server's answer to Ada's move, with what it changed. */
+  const answer = (n: number, action: string) => {
+    const before = shown;
+    shown = structuredClone(viewFor(game, 0));
+    socket.receive({ type: 'update', seq: n, event: { player: 0, action }, changes: diff(before, shown) ?? undefined });
+  };
   const reject = (offer: number) => ({
     dataset: { act: 'reject', offer: String(offer) },
     disabled: false,
@@ -1932,7 +1942,7 @@ test('a double-click on Reject rejects one offer, not the one that moves up into
   assert.deepEqual(sent(), [first], 'a second press before the answer sends nothing');
 
   applyAction(game, 0, { action: 'reject', offer: first }, Math.random);
-  show(2);
+  answer(2, 'reject');
   await page.click('reject', reject(second));
   assert.deepEqual(sent(), [first], 'nor does one just after the list moves');
 
@@ -1953,7 +1963,15 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   Object.assign(game, { phase: 'play', turn: 0, rolled: [1, 1] });
   game.players[0].hand.clay = 1;
   game.players[1].hand.timber = 1;
-  const show = (n: number, seat: number) => socket.receive({ type: 'state', seq: n, state: viewFor(game, seat) });
+  let shown = structuredClone(viewFor(game, 1));
+  const show = (n: number, seat: number) =>
+    socket.receive({ type: 'state', seq: n, state: (shown = structuredClone(viewFor(game, seat))) });
+  /** The server's answer to Ada's move, with what it changed. */
+  const answer = (n: number, action: string) => {
+    const before = shown;
+    shown = structuredClone(viewFor(game, 1));
+    socket.receive({ type: 'update', seq: n, event: { player: 1, action }, changes: diff(before, shown) ?? undefined });
+  };
   const press = (act: string, data: Record<string, string> = {}) =>
     page.click(act, {
       dataset: { act, offer: String(game.offers[0].id), ...data },
@@ -1971,16 +1989,18 @@ test('a double-click on Accept accepts, and does not go on to reject instead', a
   page.later(600);
   await press('accept');
   applyAction(game, 1, { action: 'accept', offer: game.offers[0].id }, Math.random);
-  show(3, 1);
+  answer(3, 'accept');
   assert.match(page.app.innerHTML, /You accepted/);
   await press('reject');
   assert.deepEqual(sent(), ['accept']);
   page.later(600);
   await press('reject');
   assert.deepEqual(sent(), ['accept', 'reject'], 'they may still change their mind');
+  // The server answers it, changing nothing here: the test leaves the offer accepted.
+  answer(4, 'reject');
 
   // Its maker sees who has answered, and whom to trade with.
-  show(4, 0);
+  show(5, 0);
   page.later(600);
   assert.match(page.app.innerHTML, /Trade with Ada/);
   assert.match(page.app.innerHTML, /Waiting…/);
@@ -2728,33 +2748,56 @@ test('a click that builds draws the piece on its spot at once, and the board tak
   assert.doesNotMatch(edge()[1], /class="road"/);
 });
 
-test('a move with no answer in ten seconds lets the player make another, and says so', async () => {
+test('a move with no answer in ten seconds makes the page connect again, and the view it gets back says whether it was made', async () => {
   const game = adasTurn();
   const table = await tablePage();
-  const { page } = table;
+  const { page, socket } = table;
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
-  const sent = () => table.socket.sent.filter((m: { action: string }) => !['create', 'join'].includes(m.action));
+  const moves = (on: { sent: { action: string }[] }) =>
+    on.sent.map(m => m.action).filter(a => !['create', 'join', 'sync'].includes(a));
   table.show(game);
 
   await press('buyProgress');
   assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
   // The page's other timers (here, one for each resource the hand gained) run in turn until the wait ends.
   let waited = 0;
-  for (let i = 0; i < 10 && /data-sending/.test(html()); i++) waited += await page.step();
+  for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
   assert.equal(waited, 10_000);
-  assert.match(html(), /data-act="buyProgress">Draw card/, 'the button is back');
-  assert.match(html(), /The server hasn’t answered yet\. If your move doesn’t show, try it again\./);
+  assert.equal(socket.readyState, 3, 'the page lets go of the connection, which may still hold the move');
+  assert.match(html(), /The server hasn’t answered your move, so the page is connecting to it again\./);
   await press('buyProgress');
-  assert.deepEqual(
-    sent().map((move: { action: string }) => move.action),
-    ['buyProgress', 'buyProgress'],
-  );
+  assert.deepEqual(moves(socket), ['buyProgress'], 'and the move can’t be made again until it is back');
 
-  // The answer to the second, in time, ends its wait for good.
+  // The first move's answer turns up late on the old connection: the page no longer listens to it.
   applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  const before = html();
   table.update(game, { player: 0, action: 'buyProgress' });
-  assert.doesNotMatch(html(), /data-sending|data-waits|hasn’t answered/);
+  assert.equal(html(), before);
+
+  await page.retry();
+  const again = page.sockets[1];
+  again.open();
+  assert.deepEqual(again.sent, [{ action: 'join', gameId: 'game', token: 'secret' }], 'it takes its seat back');
+  again.receive({ type: 'joined', gameId: 'game', token: 'secret' });
+  again.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+  assert.match(html(), /Your Progress Cards · 1 in hand/, 'the view shows the move was made');
+  assert.match(html(), /data-act="buyProgress">Draw card/, 'the button is back');
+  assert.match(html(), /The server didn’t answer your last move in time\. The board shows whether it was made\./);
+  // Another player's move leaves that said.
+  game.log.push('Bo did something.');
+  const later = structuredClone(viewFor(game, 0));
+  again.receive({
+    type: 'update',
+    seq: 1,
+    event: { player: 1, action: 'reject' },
+    changes: diff(viewFor(game, 0), later),
+  });
+  assert.match(html(), /didn’t answer your last move in time/);
+
+  await press('buyProgress');
+  assert.deepEqual(moves(again), ['buyProgress']);
+  assert.doesNotMatch(html(), /didn’t answer/, 'the next move takes its place');
 });
 
 test('a move on its way when the connection drops waits no longer, and none is sent while there is no connection', async () => {
@@ -2775,4 +2818,211 @@ test('a move on its way when the connection drops waits no longer, and none is s
     table.socket.sent.filter((m: { action: string }) => m.action === 'buyProgress'),
     [{ action: 'buyProgress' }],
   );
+});
+
+/**
+ * A lobby page for Ada in the third seat, after Bo and a bot, with a bot after
+ * her, and the lobby. `show` sends her whole view as the server's answer to
+ * a `sync` or after seating her again; `answer` sends what changed, as the
+ * server does after a move.
+ */
+async function lobbyPage() {
+  const page = browser('create');
+  await page.submit();
+  const socket = page.sockets[0];
+  socket.open();
+  page.joined(socket);
+  const lobby = newGame('game');
+  addPlayer(lobby, 'Bo', 'tokenBo');
+  applyAction(lobby, 0, { action: 'addBot' }, () => 0.5);
+  addPlayer(lobby, 'Ada', 'secret');
+  applyAction(lobby, 0, { action: 'addBot' }, () => 0.5);
+  const ada = () => lobby.players.findIndex(p => p.token === 'secret');
+  let seq = 0;
+  let shown = structuredClone(viewFor(lobby, ada()));
+  socket.receive({ type: 'state', seq, state: shown });
+  return {
+    page,
+    socket,
+    lobby,
+    ada,
+    show() {
+      seq = 0;
+      shown = structuredClone(viewFor(lobby, ada()));
+      socket.receive({ type: 'state', seq, state: shown });
+    },
+    answer(player: number, action: string) {
+      const before = shown;
+      shown = structuredClone(viewFor(lobby, ada()));
+      socket.receive({
+        type: 'update',
+        seq: ++seq,
+        event: { player, action },
+        changes: diff(before, shown) ?? undefined,
+      });
+    },
+    syncs: () => socket.sent.filter((m: { action: string }) => m.action === 'sync').length,
+    moves: () =>
+      socket.sent
+        .map((m: { action: string }) => m.action)
+        .filter((a: string) => !['create', 'join', 'sync'].includes(a)),
+  };
+}
+
+test('a whole view the page didn’t ask for doesn’t end the wait: it asks for one, which comes after the answer', async () => {
+  const { page, lobby, ada, show, answer, syncs, moves } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  assert.equal(ada(), 2);
+
+  await press('color', { color: '3' });
+  assert.match(html(), /data-act="color" data-color="3" disabled data-sending/);
+  // Bo takes out the bot ahead of Ada just before her color reaches the server,
+  // which seats her again and sends her whole view.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
+  show();
+  assert.equal(ada(), 1);
+  assert.match(html(), /data-act="color" data-color="3" disabled data-sending/, 'Ada’s move is still on its way');
+  assert.equal(syncs(), 1, 'so the page asks for a view of its own');
+  await press('numbers', { numbers: 'random' });
+  assert.deepEqual(moves(), ['color'], 'and makes no other move');
+
+  // Her color's answer comes, then the view she asked for.
+  applyAction(lobby, ada(), { action: 'color', color: 3 }, () => 0.5);
+  answer(ada(), 'color');
+  assert.match(html(), /data-sending/, 'the view comes after the answer, and only it ends the wait');
+  show();
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.equal(syncs(), 1);
+  await press('numbers', { numbers: 'random' });
+  assert.deepEqual(moves(), ['color', 'numbers']);
+});
+
+test('a Remove that seats the player again is answered by the view the page asks for after it', async () => {
+  const { page, lobby, show, syncs, moves } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+
+  await press('removeBot', { player: '1' });
+  assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending>Removing…</);
+  assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
+  applyAction(lobby, 2, { action: 'removeBot', player: 1 }, () => 0.5);
+  show();
+  assert.equal(syncs(), 1, 'Ada has been seated again: the page can’t tell whose Remove did that');
+  assert.match(html(), /data-waits/);
+  show();
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  page.later(600);
+  await press('removeBot', { player: '2' });
+  assert.deepEqual(moves(), ['removeBot', 'removeBot']);
+});
+
+test('a double-click on Remove or + Add a bot removes or adds one bot, however soon the answer comes', async () => {
+  const { page, lobby, ada, answer, moves } = await lobbyPage();
+  const press = pressOn(page);
+
+  await press('removeBot', { player: '3' });
+  applyAction(lobby, ada(), { action: 'removeBot', player: 3 }, () => 0.5);
+  answer(ada(), 'removeBot');
+  await press('removeBot', { player: '1' });
+  assert.deepEqual(moves(), ['removeBot'], 'the second click, after the answer, removes no other bot');
+
+  page.later(600);
+  await press('addBot');
+  applyAction(lobby, ada(), { action: 'addBot' }, () => 0.5);
+  answer(ada(), 'addBot');
+  await press('addBot');
+  assert.deepEqual(moves(), ['removeBot', 'addBot'], 'nor adds a second bot');
+  page.later(600);
+  await press('removeBot', { player: '3' });
+  assert.deepEqual(moves(), ['removeBot', 'addBot', 'removeBot'], 'a later click does');
+});
+
+test('an update missed while a move is on its way: the view the page asks for answers it, and no move goes before', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page, socket } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  const syncs = () => socket.sent.filter((m: { action: string }) => m.action === 'sync').length;
+  const moves = () =>
+    socket.sent.map((m: { action: string }) => m.action).filter((a: string) => !['create', 'join', 'sync'].includes(a));
+  table.show(game);
+
+  // No move goes out while the page waits for a whole view: that view would come first and end its wait.
+  socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
+  assert.equal(syncs(), 1);
+  await press('buyProgress');
+  assert.deepEqual(moves(), []);
+  table.show(game);
+
+  await press('buyProgress');
+  socket.receive({ type: 'update', seq: 99, event: { player: 0, action: 'buyProgress' } });
+  assert.equal(syncs(), 2, 'the update missed may have been the answer');
+  assert.match(html(), /data-sending/);
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.show(game);
+  assert.doesNotMatch(html(), /data-sending|data-waits/, 'the view asked for after the move holds its answer');
+
+  // Another player's update is missed, and then the move is refused: the
+  // view asked for is still to come, and a move sent now would take it as
+  // its answer.
+  await press('buyProgress');
+  socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
+  assert.equal(syncs(), 3);
+  socket.receive({ type: 'error', message: 'Refused.' });
+  assert.match(html(), /Refused\./);
+  assert.match(html(), /data-sending/, 'the move still waits for the view');
+  table.show(game);
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+});
+
+test('an update of the player’s own answers only the move it is for', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  table.show(game);
+
+  await press('supply', { rate: '4' });
+  assert.match(html(), /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending/);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  table.update(game, { player: 0, action: 'supply' });
+  assert.match(html(), /aria-label="Trade 4 \w+ for 1 \w+" data-act="supply" data-rate="4">Trade</);
+});
+
+test('a button that only opens a card’s choices doesn’t wait for a move on its way', async () => {
+  const game = adasTurn();
+  game.players[0].progressCards.push({ kind: 'seizure', revealed: false, bought: 0 });
+  game.turnNumber = 2;
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  table.show(game);
+
+  await press('buyProgress');
+  assert.match(html(), /aria-label="Play Resource Seizure" data-act="playCard" data-card="0">Play</);
+  await press('playCard', { card: '0' });
+  assert.match(html(), /class="trade-form card-options"/, 'its choices open');
+  assert.match(html(), /data-act="confirmCard" disabled data-waits/, 'and the move they make waits');
+});
+
+test('a move the page can’t send leaves what was chosen on the page', async () => {
+  const game = adasTurn();
+  const outpost = buildOutpost(game);
+  const table = await tablePage();
+  const { page, socket } = table;
+  const html = () => page.app.innerHTML;
+  table.show(game);
+  page.tap('corner', outpost);
+  assert.match(html(), /class="selection-panel"/);
+  socket.close(1006);
+  await page.click('upgrade');
+  // The page is drawn again as it tries to connect.
+  await page.step();
+  assert.match(html(), /class="selection-panel"/, 'the panel stays, and its button can be pressed again once back');
+  assert.ok(!socket.sent.some((m: { action: string }) => m.action === 'upgrade'));
 });

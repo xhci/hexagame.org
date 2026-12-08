@@ -36,6 +36,13 @@ export interface MoveButton {
   can?: boolean;
   data?: ButtonData;
   classes?: string;
+  /** What a screen reader says for it in place of `label`, where that needs more words. */
+  ariaLabel?: string;
+  /**
+   * What a screen reader says in place of `ariaLabel` while its own move is on
+   * its way. Without it, `busy`: an `ariaLabel` that stayed would hide that.
+   */
+  busyAriaLabel?: string;
   /** Any other attributes, as markup. */
   attributes?: string;
 }
@@ -47,9 +54,10 @@ export interface MoveButton {
  * that, with how long each has still to look as it did.
  */
 export function moveButton(act: string, button: MoveButton): string {
-  const { label, busy, can = true, data = {}, classes, attributes } = button;
+  const { label, busy, can = true, data = {}, classes, ariaLabel, busyAriaLabel, attributes } = button;
   const pending = ui.pending;
   const sending = pending?.button === buttonKey({ act, ...data });
+  const spoken = sending && busy ? (busyAriaLabel ?? busy) : ariaLabel;
   let state = can ? '' : ' disabled';
   if (sending) state = ' disabled data-sending';
   else if (pending && can) {
@@ -59,7 +67,8 @@ export function moveButton(act: string, button: MoveButton): string {
     .map(([name, value]) => ` data-${name}="${value}"`)
     .join('');
   return (
-    `<button${classes ? ` class="${classes}"` : ''}${attributes ? ` ${attributes}` : ''} data-act="${act}"${named}` +
+    `<button${classes ? ` class="${classes}"` : ''}${spoken ? ` aria-label="${spoken}"` : ''}` +
+    `${attributes ? ` ${attributes}` : ''} data-act="${act}"${named}` +
     `${state}>${sending && busy ? busy : label}</button>`
   );
 }

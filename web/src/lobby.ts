@@ -34,7 +34,8 @@ function seat(v: GameView, i: number): string {
         busy: 'Removing…',
         data: { player: i },
         classes: 'remove-bot',
-        attributes: `aria-label="Remove ${esc(p.name)}"`,
+        ariaLabel: `Remove ${esc(p.name)}`,
+        busyAriaLabel: `Removing ${esc(p.name)}…`,
       })
     : rejoinButton(p, i, v.you);
   return (

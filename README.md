@@ -96,9 +96,10 @@ seat. Games survive a server restart.
 
 A button or a spot on the board shows that its move is on its way as soon as
 it is pressed, and no other move goes out until the server has answered it.
-If no answer comes in ten seconds, the page says so and lets the player make
-another. A move is never sent twice by the page itself: after a dropped
-connection, the view the page gets back shows whether it was made.
+If no answer comes in ten seconds, the page says so and connects again: the
+server takes nothing more from the old connection once the new one has the
+seat. A move is never sent twice by the page itself: after a dropped or
+stalled connection, the view the page gets back shows whether it was made.
 
 ## Run it for real
 

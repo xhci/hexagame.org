@@ -65,17 +65,28 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   }
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
   const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
-  const play =
-    v.phase === 'play'
-      ? moveButton('playCard', {
-          label: 'Play',
-          busy: 'Playing…',
-          can: !reason,
-          data: { card: i },
-          classes: 'primary',
-          attributes: `aria-label="Play ${CARD_NAMES[kind]}"${reason ? ` title="${reason}"` : ''}`,
-        })
-      : '';
+  const title = reason ? `title="${reason}"` : '';
+  let play = '';
+  if (v.phase !== 'play') {
+    // No card is played before the game is.
+  } else if (kind === 'seizure' || kind === 'discovery') {
+    // It only opens the card's choices on the page, and sends nothing, so it
+    // need not wait for the answer to a move on its way.
+    play =
+      `<button class="primary" aria-label="Play ${CARD_NAMES[kind]}"${title ? ` ${title}` : ''} data-act="playCard"` +
+      ` data-card="${i}"${reason ? ' disabled' : ''}>Play</button>`;
+  } else {
+    play = moveButton('playCard', {
+      label: 'Play',
+      busy: 'Playing…',
+      can: !reason,
+      data: { card: i },
+      classes: 'primary',
+      ariaLabel: `Play ${CARD_NAMES[kind]}`,
+      busyAriaLabel: `Playing ${CARD_NAMES[kind]}…`,
+      attributes: title,
+    });
+  }
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
     `<details data-card-toggle="${kind}" ${ui.collapsedCards.has(kind) ? '' : 'open'}>` +
