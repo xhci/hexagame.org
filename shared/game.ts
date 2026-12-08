@@ -683,9 +683,14 @@ export type Action =
   // In the lobby.
   | { action: 'color'; color: number }
   | { action: 'numbers'; numbers: NumberLayout }
-  /** Seat a bot, or take one away by its seat. */
+  /**
+   * Seat a bot, or take one away. `name` says which: the seats after a bot
+   * move up when it goes, so another player's Remove can move this one's bot
+   * to another seat before the server reads it. Without `name`, as from a
+   * page before it, the bot in seat `player`.
+   */
   | { action: 'addBot' }
-  | { action: 'removeBot'; player: number }
+  | { action: 'removeBot'; player: number; name?: string }
   | { action: 'start' }
   // In setup: a starting Outpost, then `link` for the Path beside it, then `end`.
   | { action: 'place'; corner: number }
@@ -1396,9 +1401,17 @@ function seatBot(state: GameState, player: number): void {
 function removeBot(state: GameState, player: number, action: ActionOf<'removeBot'>): void {
   const me = state.players[player];
   if (state.phase !== 'lobby') fail('Bots can only be removed before the game starts.');
-  const bot = Number.isInteger(action.player) ? state.players[action.player] : undefined;
-  if (!bot?.bot) fail('Choose a bot to remove.');
-  state.players.splice(action.player, 1);
+  // A bot's name is its own in the game (nameTaken), and stays with it when it moves up a seat.
+  const named = typeof action.name === 'string';
+  const seat = named
+    ? state.players.findIndex(p => p.bot && p.name === action.name)
+    : Number.isInteger(action.player)
+      ? action.player
+      : -1;
+  const bot = state.players[seat];
+  // By name, the bot may have gone already: another player removed it, or a person took its seat.
+  if (!bot?.bot) fail(named ? 'That bot has already left the game.' : 'Choose a bot to remove.');
+  state.players.splice(seat, 1);
   log(state, `${me.name} removed ${bot.name}.`);
 }
 

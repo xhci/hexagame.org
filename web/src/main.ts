@@ -352,6 +352,11 @@ function receive(next: GameView, answer: boolean): void {
     if (PLACEMENTS.includes(ui.pending.message.action)) {
       ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
     }
+    // The offer is posted: the form starts again for the next.
+    if (ui.pending.message.action === 'offer') {
+      draft.give = emptyHand();
+      draft.want = emptyHand();
+    }
     settle();
   }
   const hadDiscard = !!previous?.discards[previous.you];
@@ -687,6 +692,11 @@ function joinNextGame(): void {
   if (!view || !next) return;
   const name = view.players[view.you].name;
   const { nextToken } = view;
+  // A move still on its way in the finished game gets no answer the page will
+  // hear: the connection it went out on is let go here, with no `interrupted`.
+  // Its wait ends now, or it would hold every button in the lobby until its
+  // time ran out, and then drop the lobby's connection (noAnswer).
+  settle();
   connection.stop();
   ui.playAgainAsked = false;
   ui.playAgainRefused = '';
@@ -1306,8 +1316,11 @@ function press(button: HTMLButtonElement): void {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
       if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
+      const player = Number(button.dataset.player);
+      // A Remove names the bot drawn on its button: another player's Remove may
+      // move it up a seat before the server reads this one.
       const move =
-        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player: Number(button.dataset.player) };
+        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player, name: view?.players[player]?.name };
       if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
       return;
     }
@@ -1413,9 +1426,8 @@ function press(button: HTMLButtonElement): void {
 
     case 'offer':
       if (!view || tradeProblem(view, draft.give, draft.want)) return;
-      if (!sendMove({ action: 'offer', give: draft.give, want: draft.want }, { button })) return;
-      draft.give = emptyHand();
-      draft.want = emptyHand();
+      // The form keeps the offer until its answer (receive): a refusal leaves it to be put right.
+      sendMove({ action: 'offer', give: { ...draft.give }, want: { ...draft.want } }, { button });
       return;
     case 'accept':
     case 'reject':
