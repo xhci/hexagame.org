@@ -147,6 +147,16 @@ export function discardPrompt(v: GameView): string {
 
 // ------------------------------------------------------------ the Raider ---
 
+/**
+ * Whom the Raider steals from at `tile`: the player chosen from the list, or
+ * the first it offers until one is. Null when no other player has a piece
+ * beside the tile.
+ */
+export function raidVictim(v: GameView, tile: number): number | null {
+  const victims = raidVictims(v, tile, v.you);
+  return ui.raidVictim !== null && victims.includes(ui.raidVictim) ? ui.raidVictim : (victims[0] ?? null);
+}
+
 /** Where the Raider goes and whom it steals from. While another player moves it, the turn panel says so. */
 export function raiderPrompt(v: GameView): string {
   if (v.phase !== 'play' || !v.mustRaid || v.discards.some(Boolean) || v.active !== v.you) return '';
@@ -164,15 +174,17 @@ export function raiderPrompt(v: GameView): string {
   // While the move is on its way, the list shows whom it names and can't be changed.
   const moving = ui.pending?.message.action === 'raider' ? ui.pending.message : null;
   const busy = moving ? 'disabled' : '';
+  const chosen = moving ? moving.victim : raidVictim(v, tile);
   const options = victims
     .map(
       p =>
-        `<option value="${p}"${moving?.victim === p ? ' selected' : ''}>` +
+        `<option value="${p}"${p === chosen ? ' selected' : ''}>` +
         `${esc(v.players[p].name)} (${cards(v.players[p].cards)})</option>`,
     )
     .join('');
+  // Marked as a form's list, so the page is drawn again around it while it has the focus.
   const theft = victims.length
-    ? `<label>Steal a random card from<select id="victim" ${busy}>${options}</select></label>`
+    ? `<label>Steal a random card from<select id="victim" data-draft="victim" ${busy}>${options}</select></label>`
     : '<p>No other player has an Outpost or Town beside this tile, so no card is stolen.</p>';
   const buttons =
     moveButton('confirmRaid', {
