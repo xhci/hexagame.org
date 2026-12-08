@@ -255,6 +255,10 @@ function browser(
         },
       });
     },
+    /** Chooses `value` from one of the page's lists, which has these data attributes. */
+    choose(dataset: Record<string, string>, value: string) {
+      listeners.get('input')!({ target: { dataset, value } });
+    },
     leavePage() {
       listeners.get('pagehide')!({ persisted: false });
     },
@@ -1113,6 +1117,54 @@ test('the thief and the victim are shown what the Raider took, once', async () =
     table.show(game, you);
     assert.equal(table.top('.personal-sidebar'), 300, 'once only');
   }
+});
+
+test('the player chosen for the Raider to steal from stays chosen when an update arrives', async () => {
+  const table = await tablePage();
+  const { page, socket } = table;
+  const game = startedGame('game');
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 4], mustRaid: true });
+  // Bo and Cy each have an Outpost beside a tile, and both are at the table.
+  const beside = (tile: number) => game.corners.filter(c => c.tiles.includes(tile));
+  const tile = game.tiles.findIndex((_, i) => i !== game.raider && beside(i).length >= 2);
+  const [bo, cy] = beside(tile);
+  bo.owner = 1;
+  cy.owner = 2;
+  game.players[1].conn = 'bo';
+  game.players[2].conn = 'cy';
+  table.show(game);
+  /** The player the list of whom to steal from shows as chosen. */
+  const chosen = () => {
+    const list = /<select id="victim"[^>]*>(.*?)<\/select>/s.exec(page.app.innerHTML);
+    assert.ok(list, 'the list is on the page');
+    return /<option value="(\d+)" selected>/.exec(list[1])?.[1] ?? 'none';
+  };
+
+  page.tap('tile', tile);
+  assert.equal(chosen(), '1', 'the first, Bo, until another is chosen');
+  page.choose({ draft: 'victim' }, '2');
+  // Bo's connection drops, and comes back: the page is drawn again for each.
+  Object.assign(game.players[1], { conn: null, rejoin: 'code' });
+  table.show(game);
+  assert.equal(chosen(), '2', 'Cy, while Bo is away');
+  Object.assign(game.players[1], { conn: 'bo', rejoin: undefined });
+  table.show(game);
+  assert.equal(chosen(), '2', 'Cy, once Bo is back');
+  await page.click('confirmRaid');
+  assert.deepEqual(socket.sent.at(-1), { action: 'raider', tile, victim: 2 });
+
+  // A move the server refuses leaves the choice as it was.
+  socket.receive({ type: 'error', message: 'Refused.' });
+  assert.equal(chosen(), '2', 'after a refusal');
+  // Cancelled, the Raider's next tile starts from its first player again.
+  await page.click('cancelRaid');
+  page.tap('tile', tile);
+  assert.equal(chosen(), '1', 'after Cancel');
+  page.choose({ draft: 'victim' }, '2');
+  const other = game.tiles.findIndex((_, i) => i !== game.raider && i !== tile && beside(i).includes(cy));
+  page.tap('tile', other);
+  page.tap('tile', tile);
+  assert.equal(chosen(), '1', 'after another tile was chosen');
 });
 
 test('a player is shown their next setup step, and the others are left where they are', async () => {

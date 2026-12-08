@@ -395,6 +395,31 @@ async function checkPages(): Promise<void> {
   }
 }
 
+/**
+ * Takes the page of the player in seat `leaving` off the game and brings it
+ * back, as a dropped connection does. `check` runs while the player in seat
+ * `watching` has been shown that they are away, and again once that player
+ * has been shown that they are back.
+ */
+async function awayAndBack(watching: number, leaving: number, check: (when: string) => Promise<void>): Promise<void> {
+  const seat = seats[leaving];
+  const address = seat.page.url();
+  await seat.page.goto('about:blank');
+  await until(seats[watching], view => !view.players[leaving].connected, `${seat.name} away`);
+  await check(`while ${seat.name} was away`);
+  seat.view = null;
+  await seat.page.goto(address);
+  await until(seat, view => (view.moves ?? 0) === moves, `the game, back in ${seat.name}'s seat`);
+  await until(seats[watching], view => view.players[leaving].connected, `${seat.name} back`);
+  await check(`once ${seat.name} was back`);
+}
+
+/**
+ * Whether a player has held the list of whom the Raider steals from, with
+ * another than its first chosen, while another player left and came back.
+ */
+let raidListHeld = false;
+
 /** The players' moves, made on their pages. */
 const table: Table = {
   view: async player => seats[player].view!,
@@ -420,7 +445,17 @@ const table: Table = {
   moveRaider: (player, tile, victim) =>
     move(player, 'the Raider moved', async page => {
       await spot(page, 'tile', tile).click();
-      if (victim !== undefined) await page.locator('#victim').selectOption(String(victim));
+      if (victim !== undefined) {
+        const list = page.locator('#victim');
+        await choose(list, String(victim));
+        // The first time a player chooses another than the first, another player
+        // leaves and comes back while the list is held. The page is drawn again
+        // for each, and the list stays as it is, with the player chosen.
+        if (!raidListHeld && (await list.locator('option').first().getAttribute('value')) !== String(victim)) {
+          raidListHeld = true;
+          await awayAndBack(player, (player + 1) % seats.length, when => checkHeld(list, String(victim), when));
+        }
+      }
       await button(page, victim === undefined ? 'Move the Raider' : 'Move and steal').click();
     }),
 
@@ -606,6 +641,7 @@ test('three players in three browsers play a whole game against the built server
     );
     assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
     assert.ok(pastWanted > 0, 'no page showed a number past what could be asked for, so none was checked');
+    assert.ok(raidListHeld, 'no player chose another than the first to steal from, so no such list was held');
     assert.deepEqual(pageErrors, [], 'a page logged an error');
     assert.deepEqual(refusals, [], 'the server refused a move');
   } catch (error) {
