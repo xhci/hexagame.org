@@ -20,6 +20,7 @@ import { canTakeBack, moveFor, pickUpLabel } from './moves.ts';
 import { RESOURCE_COLOR, TERRAIN } from './palette.ts';
 import { promptNeedsYou } from './prompts.ts';
 import { referenceCards } from './reference-cards.ts';
+import { moveButton } from './sending.ts';
 import { type Spot, draft, ui } from './state.ts';
 import { tradeAmountLimit, tradeProblem, tradeShortfall, tradingOpen } from './trade.ts';
 
@@ -161,14 +162,13 @@ export function selectionPanel(v: GameView): string {
   let build = '';
   if (building) {
     const cost = building.cost ? `<div class="build-cost">${resourceMarks(building.cost)}</div>` : '';
-    build = `<button class="primary" data-act="${building.action}">${building.label}</button>${cost}`;
+    build = moveButton(building.action, { label: building.label, classes: 'primary' }) + cost;
   }
   let pickUp = '';
   if (built) {
     const free = canTakeBack(v, spot);
     pickUp =
-      `<button data-act="pickup" data-kind="${spot.kind}" data-index="${spot.index}" ${free ? '' : 'disabled'}>` +
-      `${pickUpLabel(v, spot)}</button>` +
+      moveButton('pickup', { label: pickUpLabel(v, spot), can: free, data: { kind: spot.kind, index: spot.index } }) +
       (free ? '' : '<p>Pick up the piece that depends on it first.</p>');
   }
   return (
@@ -234,7 +234,7 @@ function playerTrades(v: GameView): string {
     `<span class="trade-side">Give</span>${bundleInputs(v, 'give')}` +
     `<span class="trade-side">Want</span>${bundleInputs(v, 'want')}</div>` +
     `<p id="trade-feedback" role="status"${shortfall}>${problem}</p>` +
-    `<button data-act="offer" ${problem ? 'disabled' : ''}>${label}</button></div>` +
+    `${moveButton('offer', { label, busy: 'Posting…', can: !problem })}</div>` +
     '</section>'
   );
 }
@@ -269,8 +269,13 @@ function supplyOption(v: GameView, rate: number): string {
     '<div class="row">' +
     `<label>Give ${rate}${select('Give', give, 'supplyGive', giveOptions)}</label>` +
     `<label>Get 1${select('Receive', get, 'supplyGet', getOptions)}</label>` +
-    `<button data-act="supply" data-rate="${rate}" aria-label="Trade ${rate} ${give} for 1 ${get}"` +
-    ` ${available ? '' : 'disabled'}>Trade</button>` +
+    moveButton('supply', {
+      label: 'Trade',
+      busy: 'Trading…',
+      can: available,
+      data: { rate },
+      attributes: `aria-label="Trade ${rate} ${give} for 1 ${get}"`,
+    }) +
     '</div></div>'
   );
 }

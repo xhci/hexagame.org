@@ -1272,7 +1272,7 @@ test('in play, a click on a piece placed this turn opens its panel where there i
   table.page.tap('corner', outpost);
   assert.match(html(), /class="selection-panel"/, 'an Outpost built this turn, with the cards for a Town');
   assert.match(html(), /data-act="upgrade">Upgrade to Town</);
-  assert.match(html(), new RegExp(`data-index="${outpost}" >Pick up Outpost<`), 'or to pick it up');
+  assert.match(html(), new RegExp(`data-index="${outpost}">Pick up Outpost<`), 'or to pick it up');
   assert.deepEqual(sent(), [], 'the click sends nothing');
   table.page.tap('tile', 0);
   assert.doesNotMatch(html(), /selection-panel/, 'a click on a tile lets go of it');
@@ -1827,13 +1827,18 @@ test('a double-click on the start button sends one start, and a refusal brings t
   socket.receive({ type: 'state', seq: 1, state: viewFor(lobby, 0) });
   const starts = () => socket.sent.filter((message: { action: string }) => message.action === 'start').length;
 
-  const button = await page.click('start');
-  assert.equal(button.disabled, true);
-  await page.click('start', button);
+  await page.click('start');
+  assert.match(page.app.innerHTML, /data-act="start" disabled data-sending>Starting…</, 'the button says so at once');
+  assert.match(
+    page.app.innerHTML,
+    /data-act="numbers" data-numbers="random" disabled data-waits/,
+    'and the numbers can’t change once the start is sent: the server would refuse it after the start',
+  );
+  await page.click('start');
   assert.equal(starts(), 1, 'the second click sends nothing');
 
   socket.receive({ type: 'error', message: 'Refused.' });
-  assert.match(page.app.innerHTML, /data-act="start" >Start game/, 'it can be tried again');
+  assert.match(page.app.innerHTML, /data-act="start">Start game/, 'it can be tried again');
 });
 
 test('a double-click on Reject rejects one offer, not the one that moves up into its place', async () => {
@@ -2545,4 +2550,172 @@ test('an update that changes nothing on the cover leaves it on the page, offer b
   show(game);
   assert.equal(draws, 2);
   assert.match(html, /<p>Your turn · Roll dice<\/p>/);
+});
+
+/** A game in play where it is Ada's turn, she has rolled, and she has nine of every resource. */
+function adasTurn(): ReturnType<typeof newGame> {
+  const game = startedGame('game');
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [3, 2] });
+  for (const resource of RESOURCES) game.players[0].hand[resource] = 9;
+  return game;
+}
+
+/** Presses a button that makes a move, with what its `data-` attributes say beside `act`. */
+const pressOn =
+  (page: ReturnType<typeof browser>) =>
+  (act: string, data: Record<string, string> = {}) =>
+    page.click(act, { dataset: { act, ...data }, disabled: false, textContent: '' });
+
+test('each button that makes a move says so while the move is on its way, and the rest wait', async () => {
+  const game = adasTurn();
+  game.rolled = null;
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  const sent = () => table.socket.sent.filter((m: { action: string }) => !['create', 'join'].includes(m.action));
+  /** The server makes the move and says so. */
+  const answer = (action: Parameters<typeof applyAction>[2]) => {
+    applyAction(game, 0, action, () => 0.5);
+    table.update(game, { player: 0, action: action.action });
+  };
+  table.show(game);
+
+  await press('roll');
+  assert.match(html(), /data-act="roll" disabled data-sending>Rolling…</);
+  assert.match(html(), /data-act="end" disabled>End turn</, 'a button that could not be pressed anyway is as it was');
+  answer({ action: 'roll' });
+  assert.match(html(), /data-act="roll" disabled>Roll dice</);
+
+  await press('supply', { rate: '4' });
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  assert.match(html(), /data-act="buyProgress" disabled data-waits [^>]*>Draw card/);
+  assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:300ms">End turn</);
+  await press('end');
+  await press('buyProgress');
+  assert.equal(sent().length, 2, 'no other move is sent while one waits');
+
+  // Another player's move is no answer to Ada's.
+  game.offers = [];
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  page.later(200);
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(
+    html(),
+    /data-act="end" disabled data-waits style="animation-delay:100ms">/,
+    'a button drawn again dims when it would have, not 300 ms later',
+  );
+
+  const { give, get } = sent().at(-1);
+  answer({ action: 'supply', give, get });
+  assert.match(html(), /data-act="supply" data-rate="4">Trade</);
+
+  await press('buyProgress');
+  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-waits [^>]*>Trade</);
+  answer({ action: 'buyProgress' });
+  assert.match(html(), /data-act="buyProgress">Draw card/);
+
+  await press('end');
+  assert.match(html(), /data-act="end" disabled data-sending>Ending…</);
+  answer({ action: 'end' });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.deepEqual(
+    sent().map((move: { action: string }) => move.action),
+    ['roll', 'supply', 'buyProgress', 'end'],
+  );
+});
+
+test('a click that builds draws the piece on its spot at once, and the board takes no other until it is there', async () => {
+  const game = adasTurn();
+  const corner = roomForOutpost(game);
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const sent = () => table.socket.sent.filter((m: { action: string }) => !['create', 'join'].includes(m.action));
+  /** What the board draws on the corner. */
+  const spot = () => new RegExp(`<g class="([^"]*)" data-corner="${corner}">(.*?)</g>`).exec(html())!.slice(1);
+  table.show(game);
+  assert.match(spot()[0], /^corner hint clickable$/);
+  assert.doesNotMatch(spot()[1], /class="piece"/);
+  assert.match(html(), /<svg class="board" /);
+
+  page.tap('corner', corner);
+  assert.match(spot()[0], /^corner hint clickable sending$/);
+  assert.match(
+    spot()[1],
+    /<path class="piece" fill="#[0-9a-f]+" d="/,
+    'the Outpost to come, which the style sheet pulses',
+  );
+  assert.match(html(), /<svg class="board waiting" /);
+  assert.match(html(), /data-act="end" disabled data-waits /, 'the buttons wait too');
+  const free = game.links.findIndex(link => link.owner === null && (link.a === corner || link.b === corner));
+  page.tap('link', free);
+  page.tap('corner', corner);
+  assert.deepEqual(sent(), [{ action: 'build', corner }]);
+
+  applyAction(game, 0, { action: 'build', corner }, () => 0.5);
+  table.update(game, { player: 0, action: 'build' });
+  assert.match(spot()[0], /^corner owned\b(?!.*sending)/);
+  assert.match(html(), /<svg class="board" /);
+
+  // A refusal takes the piece off again.
+  page.later(600);
+  page.tap('link', free);
+  const edge = () => new RegExp(`<g class="([^"]*)" data-link="${free}">(.*?)</g>`).exec(html())!.slice(1);
+  assert.match(edge()[0], /sending/);
+  assert.match(edge()[1], /class="road"/);
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.doesNotMatch(edge()[0], /sending/);
+  assert.doesNotMatch(edge()[1], /class="road"/);
+});
+
+test('a move with no answer in ten seconds lets the player make another, and says so', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  const sent = () => table.socket.sent.filter((m: { action: string }) => !['create', 'join'].includes(m.action));
+  table.show(game);
+
+  await press('buyProgress');
+  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  // The page's other timers (here, one for each resource the hand gained) run in turn until the wait ends.
+  let waited = 0;
+  for (let i = 0; i < 10 && /data-sending/.test(html()); i++) waited += await page.step();
+  assert.equal(waited, 10_000);
+  assert.match(html(), /data-act="buyProgress">Draw card/, 'the button is back');
+  assert.match(html(), /The server hasn’t answered yet\. If your move doesn’t show, try it again\./);
+  await press('buyProgress');
+  assert.deepEqual(
+    sent().map((move: { action: string }) => move.action),
+    ['buyProgress', 'buyProgress'],
+  );
+
+  // The answer to the second, in time, ends its wait for good.
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  assert.doesNotMatch(html(), /data-sending|data-waits|hasn’t answered/);
+});
+
+test('a move on its way when the connection drops waits no longer, and none is sent while there is no connection', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  table.show(game);
+
+  await press('buyProgress');
+  assert.match(html(), /data-sending/);
+  table.socket.close(1006);
+  assert.doesNotMatch(html(), /data-sending|data-waits/, 'the view the page comes back with says whether it was made');
+  await press('buyProgress');
+  assert.doesNotMatch(html(), /data-sending/, 'with no connection to go out on, the move isn’t made');
+  assert.deepEqual(
+    table.socket.sent.filter((m: { action: string }) => m.action === 'buyProgress'),
+    [{ action: 'buyProgress' }],
+  );
 });

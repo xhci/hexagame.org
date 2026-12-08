@@ -28,16 +28,20 @@ function hexPoints(tile: Tile, size: number): string {
   }).join(' ');
 }
 
-/** The classes of a spot's group: what it is, and what a click on it would do. */
+/**
+ * The classes of a spot's group: what it is, what a click on it would do, and
+ * whether the move the page is waiting on was made on it.
+ */
 function classes(v: GameView, spot: Spot, base: string): string {
   const move = moveFor(v, spot);
-  const chosen = ui.selected?.kind === spot.kind && ui.selected.index === spot.index;
+  const at = (other: Spot | null | undefined) => other?.kind === spot.kind && other.index === spot.index;
   return [
     base,
     move?.affordable ? 'hint' : '',
     clickable(v, spot) ? 'clickable' : '',
     canTakeBack(v, spot) ? 'takeback' : '',
-    chosen ? 'selected' : '',
+    at(ui.selected) ? 'selected' : '',
+    at(ui.pending?.spot) ? 'sending' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -45,6 +49,17 @@ function classes(v: GameView, spot: Spot, base: string): string {
 
 /** Draws a piece's shape, or a mark in that shape, with the attributes it is given. */
 type Shape = (attributes: string) => string;
+
+/**
+ * The color of the piece that the move the page is waiting on would put on
+ * this free corner or edge, or '' if it would put none there. The board
+ * draws that piece at once, and the style sheet fades it in and out until the
+ * server's answer puts it there for good, or doesn't.
+ */
+function comingPiece(v: GameView, kind: 'corner' | 'link', index: number): string {
+  const spot = ui.pending?.spot;
+  return spot?.kind === kind && spot.index === index ? PLAYER_COLORS[v.players[v.you].color] : '';
+}
 
 /**
  * What goes under a piece: its own shape again, which the style sheet draws wider. A selected
@@ -253,11 +268,11 @@ function linkSvg(v: GameView, i: number, marks: RecentMarks): string {
   const owned = link.owner !== null;
   marks.add(`link ${i}`, lineShape);
   const linkClasses = classes(v, { kind: 'link', index: i }, owned ? 'link owned' : 'link');
+  const road = (color: string) => `<line class="road-edge" ${line}/><line class="road" ${line} stroke="${color}"/>`;
+  const coming = comingPiece(v, 'link', i);
   const drawn = owned
-    ? underPiece(linkClasses, lineShape) +
-      `<line class="road-edge" ${line}/>` +
-      `<line class="road" ${line} stroke="${PLAYER_COLORS[v.players[link.owner!].color]}"/>`
-    : `<line class="placement-outline" ${line}/><line class="mark" ${line}/>`;
+    ? underPiece(linkClasses, lineShape) + road(PLAYER_COLORS[v.players[link.owner!].color])
+    : `<line class="placement-outline" ${line}/><line class="mark" ${line}/>${coming && road(coming)}`;
   return (
     `<g class="${linkClasses}" data-link="${i}">` +
     `<polygon class="edge-hit" points="${edgeHitPoints(x1, y1, x2, y2)}"/>` +
@@ -346,7 +361,9 @@ function cornerSvg(v: GameView, i: number, tight: boolean, marks: RecentMarks): 
   }
   drawn += `<circle class="hit" cx="${x}" cy="${y}" r="${tight ? 6 : 17}"/>`;
   if (corner.owner === null) {
+    const coming = comingPiece(v, 'corner', i);
     drawn += `<circle class="mark" cx="${x}" cy="${y}" r="5"/>`;
+    if (coming) drawn += `<path class="piece" fill="${coming}" d="${silhouette}"/>`;
   } else {
     const color = PLAYER_COLORS[v.players[corner.owner].color];
     drawn += `${underPiece(cornerClasses, pieceShape)}<path class="piece" fill="${color}" d="${silhouette}"/>`;
@@ -400,7 +417,9 @@ export function boardSvg(v: GameView, label = 'Game board'): string {
   const blur =
     `<defs><filter id="settled-shadow" filterUnits="userSpaceOnUse" ${region}>` +
     '<feGaussianBlur stdDeviation="1.2"/></filter></defs>';
-  const frame = `class="board" viewBox="${left} ${top} ${width} ${height}" role="img" aria-label="${label}"`;
+  // While a move is on its way, a click on the board waits for its answer.
+  const waiting = ui.pending ? ' waiting' : '';
+  const frame = `class="board${waiting}" viewBox="${left} ${top} ${width} ${height}" role="img" aria-label="${label}"`;
   const layers = [
     ...tiles.map(t => t.tile),
     marks.svg(),
