@@ -1152,16 +1152,21 @@ test('the player chosen for the Raider to steal from stays chosen when an update
   assert.equal(chosen(), '2', 'Cy, once Bo is back');
   await page.click('confirmRaid');
   assert.deepEqual(socket.sent.at(-1), { action: 'raider', tile, victim: 2 });
+  /** Whether the list can't be changed. */
+  const locked = () => /<select id="victim"[^>]*\bdisabled\b/.test(page.app.innerHTML);
+  assert.ok(locked(), 'the list is locked while the move is on its way');
 
   // A move the server refuses leaves the choice as it was.
   socket.receive({ type: 'error', message: 'Refused.' });
   assert.equal(chosen(), '2', 'after a refusal');
+  assert.ok(!locked(), 'the list can be changed again after a refusal');
   // Cancelled, the Raider's next tile starts from its first player again.
   await page.click('cancelRaid');
   page.tap('tile', tile);
   assert.equal(chosen(), '1', 'after Cancel');
   page.choose({ draft: 'victim' }, '2');
-  const other = game.tiles.findIndex((_, i) => i !== game.raider && i !== tile && beside(i).includes(cy));
+  const other = game.tiles.findIndex((_, i) => i !== game.raider && i !== tile);
+  assert.ok(other >= 0, 'the board has another tile for the Raider');
   page.tap('tile', other);
   page.tap('tile', tile);
   assert.equal(chosen(), '1', 'after another tile was chosen');

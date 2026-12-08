@@ -257,15 +257,14 @@ async function hold(list: Locator): Promise<string> {
  * might come up again by itself.
  */
 async function checkHeld(list: Locator, value: string, when: string): Promise<void> {
-  assert.deepEqual(
-    await list.evaluate((element: HTMLSelectElement) => ({
-      kept: (element as any).held === true,
-      focused: document.activeElement === element,
-      value: element.value,
-    })),
-    { kept: true, focused: true, value },
-    `the list ${await list.getAttribute('aria-label')} ${when}`,
-  );
+  const { name, ...held } = await list.evaluate((element: HTMLSelectElement) => ({
+    // A list inside its label, as the Raider's is, has no aria-label of its own.
+    name: element.getAttribute('aria-label') ?? `#${element.id}`,
+    kept: (element as any).held === true,
+    focused: document.activeElement === element,
+    value: element.value,
+  }));
+  assert.deepEqual(held, { kept: true, focused: true, value }, `the list ${name} ${when}`);
 }
 
 /** Chooses from a list as a player does, and checks that the page drawn for the choice left the list where it was. */
