@@ -61,7 +61,15 @@ import { lobbyCard } from './lobby.ts';
 import { asksFirst, canTakeBack, clickable, moveFor } from './moves.ts';
 import { playersPanel, rejoinLinks } from './players-panel.ts';
 import { discoveryBundle, discoveryValid, progressPanel } from './progress-cards.ts';
-import { discardLimit, discardProgress, discardPrompt, raiderPrompt, setupPrompt, tradePrompt } from './prompts.ts';
+import {
+  discardLimit,
+  discardProgress,
+  discardPrompt,
+  raidVictim,
+  raiderPrompt,
+  setupPrompt,
+  tradePrompt,
+} from './prompts.ts';
 import { QueueRequestError } from './queue.ts';
 import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
@@ -293,7 +301,10 @@ function receive(next: GameView, answer: boolean): void {
   ui.view = next;
 
   normalizeSupplyDrafts(next);
-  if (!next.mustRaid || next.active !== next.you) ui.raidDestination = null;
+  if (!next.mustRaid || next.active !== next.you) {
+    ui.raidDestination = null;
+    ui.raidVictim = null;
+  }
   if (previousProgress !== null && next.progressCards.length > previousProgress) {
     ui.drawnCardIndex = next.progressCards.length - 1;
   }
@@ -1063,6 +1074,8 @@ app.addEventListener('input', event => {
     render();
   } else if (key === 'seizure') {
     draft.seizure = input.value as Resource;
+  } else if (key === 'victim') {
+    ui.raidVictim = Number(input.value);
   }
 });
 
@@ -1086,6 +1099,8 @@ function clickSpot(spot: Spot): void {
     view.phase === 'play' && view.active === view.you && view.mustRaid && !view.discards.some(Boolean);
   if (movingRaider && kind === 'tile') {
     if (ui.pendingRaid || index === view.raider) return;
+    // Another tile has its own list, which starts from its first player.
+    if (index !== ui.raidDestination) ui.raidVictim = null;
     ui.raidDestination = index;
     ui.selected = null;
     render();
@@ -1248,13 +1263,14 @@ function press(button: HTMLButtonElement): void {
 
     case 'cancelRaid':
       ui.raidDestination = null;
+      ui.raidVictim = null;
       render();
       return;
     case 'confirmRaid': {
-      const victim = app.querySelector<HTMLSelectElement>('#victim');
       if (ui.raidDestination !== null && view && !ui.pendingRaid) {
         ui.pendingRaid = true;
-        say({ action: 'raider', tile: ui.raidDestination, ...(victim ? { victim: Number(victim.value) } : {}) });
+        const victim = raidVictim(view, ui.raidDestination);
+        say({ action: 'raider', tile: ui.raidDestination, ...(victim === null ? {} : { victim }) });
       }
       render();
       return;

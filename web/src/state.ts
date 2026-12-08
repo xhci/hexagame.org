@@ -55,6 +55,12 @@ export const ui = {
   drawnCardIndex: null as number | null,
   /** The tile chosen for the Raider, until the move is confirmed. */
   raidDestination: null as number | null,
+  /**
+   * The player chosen from the list of those the Raider can steal from at that
+   * tile, until the move is confirmed. Null until one is chosen: the list then
+   * shows its first.
+   */
+  raidVictim: null as number | null,
   /** The Raider's move is on its way to the server. */
   pendingRaid: false,
   /** The panels the player has open, and the kinds of Action Card whose description they have closed. */
