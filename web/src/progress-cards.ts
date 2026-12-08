@@ -110,8 +110,11 @@ function playedCards(v: GameView): string {
   );
 }
 
-/** One of Resource Discovery's two choices: the resource chosen, and the list to choose it from. */
-function discoveryPicker(v: GameView, index: number): string {
+/**
+ * One of Resource Discovery's two choices: the resource chosen, and the list
+ * to choose it from, which can't be changed while `sent`.
+ */
+function discoveryPicker(v: GameView, index: number, sent: boolean): string {
   const chosen = ui.discoveryChoices[index];
   const shown = chosen
     ? `<i style="background:${RESOURCE_COLOR[chosen]}" aria-hidden="true"></i>${chosen}`
@@ -119,7 +122,7 @@ function discoveryPicker(v: GameView, index: number): string {
   const options = RESOURCES.map(r => {
     // The other choice may already have taken the supply's last one.
     const available = v.supply[r] - (ui.discoveryChoices[1 - index] === r ? 1 : 0);
-    const gone = available <= 0 ? 'disabled' : '';
+    const gone = available <= 0 || sent ? 'disabled' : '';
     return (
       `<button type="button" data-act="chooseDiscovery" data-slot="${index}" data-resource="${r}" ${gone}>` +
       `<i style="background:${RESOURCE_COLOR[r]}" aria-hidden="true"></i><span>${r}</span>` +
@@ -140,10 +143,15 @@ function cardChoices(v: GameView): string {
   if (ui.selectedCard === null) return '';
   const card = v.progressCards[ui.selectedCard];
   if (card?.kind !== 'seizure' && card?.kind !== 'discovery') return '';
-  const pickers = ui.discoveryChoices.map((_, index) => discoveryPicker(v, index)).join('');
+  // While the card's move is on its way, its choices show what it took and
+  // can't be changed, nor can it be cancelled: the server will play it.
+  const sent = ui.pending?.message.action === 'playCard';
+  const locked = sent ? ' disabled' : '';
+  const pickers = ui.discoveryChoices.map((_, index) => discoveryPicker(v, index, sent)).join('');
   const choices =
     card.kind === 'seizure'
-      ? `<label>Choose one resource type<select data-draft="seizure">${resourceOptions(draft.seizure)}</select></label>`
+      ? `<label>Choose one resource type<select data-draft="seizure"${locked}>` +
+        `${resourceOptions(draft.seizure)}</select></label>`
       : `<p>Choose two resources from the supply.</p><div class="discovery-choices">${pickers}</div>`;
   const validChoice = card.kind !== 'discovery' || discoveryValid(v);
   return (
@@ -151,7 +159,7 @@ function cardChoices(v: GameView): string {
     `<div class="trade-form card-options" tabindex="-1"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
     choices +
     `<div class="row">${moveButton('confirmCard', { label: 'Play', busy: 'Playing…', can: validChoice, classes: 'primary' })}` +
-    '<button data-act="cancelCard">Cancel</button></div></div>'
+    `<button data-act="cancelCard"${locked}>Cancel</button></div></div>`
   );
 }
 

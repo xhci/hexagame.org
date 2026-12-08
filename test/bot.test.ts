@@ -658,6 +658,8 @@ test('a bot spends what it holds rather than save for a Town some rolls off, and
 /** The service with a fake network and clock, as in service.test.ts, and the bots' own seed. */
 function harness(store = new SqliteStore(':memory:')) {
   const views = new Map<string, { seq: number; view: GameView }>();
+  /** What brought each connection's last whole view, as the message said (none when it was asked for). */
+  const stateEvents = new Map<string, unknown>();
   /** When each connection last heard of a change, and from whom. */
   const heard: { connection: string; ms: number; player: number }[] = [];
   const errors: string[] = [];
@@ -667,7 +669,10 @@ function harness(store = new SqliteStore(':memory:')) {
     (connection, payload) => {
       const message = JSON.parse(JSON.stringify(payload));
       if (message.type === 'error') errors.push(`${connection}: ${message.message}`);
-      if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
+      if (message.type === 'state') {
+        views.set(connection, { seq: message.seq, view: message.state });
+        stateEvents.set(connection, message.event);
+      }
       if (message.type === 'update') {
         const held = views.get(connection)!;
         assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
@@ -696,6 +701,7 @@ function harness(store = new SqliteStore(':memory:')) {
     ms: () => ms,
     say: (connection: string, message: object) => service.handleMessage(connection, JSON.stringify(message), now()),
     view: (connection: string) => views.get(connection)!.view,
+    stateEvent: (connection: string) => stateEvents.get(connection),
     truth: (connection: string): GameView => {
       const { id, you } = views.get(connection)!.view;
       return JSON.parse(JSON.stringify(viewFor(store.getGame(id, now())!, you)));
@@ -759,11 +765,27 @@ test('removing a bot moves the seats after it up, and their pages are given thei
     net.view('bo').players.map(p => p.name),
     ['Ada', 'Bo'],
   );
+  // It says whose move brought it: Bo's page may have a move of its own on its way.
+  assert.deepEqual(net.stateEvent('bo'), { player: 0, action: 'removeBot' });
   // Bo's moves are now made from seat 1.
   net.say('bo', { action: 'color', color: 3 });
   assert.deepEqual(net.errors, []);
   assert.deepEqual([net.view('ada').players[1].color, net.view('ada').players[1].colorChosen], [3, true]);
   assert.deepEqual(net.view('ada'), net.truth('ada'));
+  assert.deepEqual(net.view('bo'), net.truth('bo'));
+});
+
+test('the whole view a player’s own Remove brings says it was theirs, from their new seat; one asked for says nothing', () => {
+  const net = harness();
+  net.say('ada', { action: 'create', name: 'Ada' });
+  net.say('ada', { action: 'addBot' });
+  net.say('bo', { action: 'join', gameId: net.view('ada').id, name: 'Bo' });
+  net.say('bo', { action: 'removeBot', player: 1 });
+  assert.deepEqual(net.errors, []);
+  assert.equal(net.view('bo').you, 1);
+  assert.deepEqual(net.stateEvent('bo'), { player: 1, action: 'removeBot' }, 'which answers the move');
+  net.say('bo', { action: 'sync' });
+  assert.equal(net.stateEvent('bo'), undefined);
   assert.deepEqual(net.view('bo'), net.truth('bo'));
 });
 

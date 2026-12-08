@@ -107,6 +107,13 @@ export const ui = {
    */
   seatsPressedAt: 0,
   /**
+   * The button the player's last move was made with, as sending.ts names
+   * one, and when. The answer can come before the second click of a
+   * double-click, and leave the button to be pressed again, as Draw card and
+   * a supply trade are: that click does nothing, so it makes no second move.
+   */
+  lastMove: { button: '', at: 0 },
+  /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a
    * double-click, and does nothing, so it can't undo the first.

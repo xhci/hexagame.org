@@ -174,7 +174,8 @@ const SCROLLERS = ['.trade-prompt', '.sidebars', '.public-sidebar', '.personal-s
 /** What the server sends over the socket (backend/service.ts). Any of it may carry the server's time. */
 type ServerMessage = { now?: number } & (
   | { type: 'joined'; gameId: string; token: string }
-  | { type: 'state'; seq: number; state: GameView }
+  // `event`: the move that brought it, as an update's. None on one asked for.
+  | { type: 'state'; seq: number; state: GameView; event?: { player: number; action: string } }
   | { type: 'update'; seq: number; changes?: Patch; event?: { player: number; action: string } }
   | { type: 'error'; message: string }
 );
@@ -216,6 +217,12 @@ function say(message: object): void {
 }
 
 let answerTimer = 0;
+/**
+ * How many whole views the page has asked for (`sync`) and not had yet.
+ * Another player's move can bring a whole view in between, when it changes
+ * this player's seat, so `ui.seq` alone doesn't say the wait is over.
+ */
+let syncsAsked = 0;
 
 /**
  * Whether the page can send a move now: none is on its way, it has a
@@ -223,7 +230,7 @@ let answerTimer = 0;
  * would come before the move's answer and end its wait too soon.
  */
 function canSend(): boolean {
-  return !ui.pending && !!ui.view && ui.seq !== null && connection.phase === 'connected';
+  return !ui.pending && !!ui.view && ui.seq !== null && syncsAsked === 0 && connection.phase === 'connected';
 }
 
 /**
@@ -246,6 +253,7 @@ function sendMove(
     spot,
     at: Date.now(),
   };
+  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -336,7 +344,7 @@ function normalizeSupplyDrafts(v: GameView): void {
 /**
  * Takes a new view from the server and settles the UI state that depends on it.
  * `answer` says whether it is the server's answer to this player's own move, or
- * may be: a whole view holds every move made so far.
+ * may be: a whole view asked for holds every move made so far.
  */
 function receive(next: GameView, answer: boolean): void {
   const previous = ui.view;
@@ -432,6 +440,9 @@ function attemptFailed(intent: ConnectionIntent, error: Error): void {
 /** The server gave this page a seat: its token is kept where the seat belongs. */
 function joined(gameId: string, token: string): void {
   clearTimeout(ui.statusTimer);
+  // A seat comes with its whole view. A sync asked for on a connection the
+  // page has since let go of will never be answered.
+  syncsAsked = 0;
   // Play again moved this connection to the lobby it opened. A tab with a
   // seat of its own keeps that one to itself too.
   ui.playAgainAsked = false;
@@ -468,17 +479,24 @@ function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolea
     // We missed something: stop applying updates and fetch the whole view.
     // It may have been the answer to a move on its way: the view answers that.
     ui.seq = null;
+    syncsAsked++;
     say({ action: 'sync' });
     return false;
   }
   ui.seq = update.seq;
-  // In play the others' moves arrive all the time; only this player's own
-  // answers their move. The server makes one move at a time, and answers it
-  // before it tells anyone of the next.
-  const { pending } = ui;
-  const answer = !!pending && update.event?.player === view.you && update.event.action === pending.message.action;
-  receive(update.changes ? applyPatch(view, update.changes) : view, answer);
+  receive(update.changes ? applyPatch(view, update.changes) : view, answers(update.event, view.you));
   return true;
+}
+
+/**
+ * Whether the change the server says `event` brought is the answer to the
+ * move on its way: that move, made by this player, in seat `you`. In play
+ * the others' moves arrive all the time. The server makes one move at a
+ * time, and answers it before it tells anyone of the next.
+ */
+function answers(event: { player: number; action: string } | undefined, you: number): boolean {
+  const { pending } = ui;
+  return !!pending && event?.player === you && event.action === pending.message.action;
 }
 
 /** The game has expired: every seat this browser holds in it is forgotten, and the page says so. */
@@ -555,10 +573,15 @@ function serverSaid(message: ServerMessage): void {
   if (message.type === 'joined') {
     joined(message.gameId, message.token);
   } else if (message.type === 'state') {
+    const { event, state } = message;
     ui.seq = message.seq;
-    // A whole view shows whatever came of the move on its way, so it answers that too.
-    receive(message.state, true);
-    rememberName(message.state);
+    // One asked for holds every move made so far, so it answers the move on
+    // its way too, and so does one this player's own move brought. One that
+    // another player's move brought, by changing this player's seat, may have
+    // come before the server read the move on its way: that waits still.
+    if (!event) syncsAsked = Math.max(0, syncsAsked - 1);
+    receive(state, !event || answers(event, state.you));
+    rememberName(state);
   } else if (message.type === 'update') {
     if (!applyUpdate(message)) return;
   } else if (message.type === 'error') {
@@ -575,6 +598,7 @@ const connection = new ConnectionClient({
   changed: render,
   interrupted: () => {
     ui.seq = null; // rejoining brings a fresh full view
+    syncsAsked = 0; // which answers any asked for on the old connection
     // A move on its way may or may not have been made. The view the page gets
     // back with says which, and the player can make it again if it wasn't.
     settle();
@@ -1222,6 +1246,10 @@ function openTabForAnotherPlayer(): void {
 function press(button: HTMLButtonElement): void {
   const act = button.dataset.act!;
   const { view } = ui;
+  // The second click of a double-click on a button that has just made a move.
+  // Its answer may have come between the two clicks, and left the button to be
+  // pressed again: Draw card, or a supply trade, would be made twice.
+  if (Date.now() - ui.lastMove.at < DOUBLE_CLICK_MS && buttonKey(button.dataset) === ui.lastMove.button) return;
   switch (act) {
     // Getting into a game, and back into one.
 

@@ -2764,6 +2764,8 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   let waited = 0;
   for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
   assert.equal(waited, 10_000);
+  // The page's clock moves on with them, so no press from here is a double-click's second.
+  page.later(waited);
   assert.equal(socket.readyState, 3, 'the page lets go of the connection, which may still hold the move');
   assert.match(html(), /class="conn">connecting…</, 'and connects again, as after a drop');
   await press('buyProgress');
@@ -2809,9 +2811,10 @@ test('a move on its way when the connection drops waits no longer, and none is s
 
 /**
  * A lobby page for Ada in the third seat, after Bo and a bot, with a bot after
- * her, and the lobby. `show` sends her whole view as the server's answer to
- * a `sync` or after seating her again; `answer` sends what changed, as the
- * server does after a move.
+ * her, and the lobby. `show` sends her whole view: with no `event` as the
+ * server's answer to a `sync`, and with the move that brought it after a
+ * Remove seats her again. `answer` sends what changed, as the server does
+ * after a move.
  */
 async function lobbyPage() {
   const page = browser('create');
@@ -2833,10 +2836,10 @@ async function lobbyPage() {
     socket,
     lobby,
     ada,
-    show() {
+    show(event?: { player: number; action: string }) {
       seq = 0;
       shown = structuredClone(viewFor(lobby, ada()));
-      socket.receive({ type: 'state', seq, state: shown });
+      socket.receive({ type: 'state', seq, event, state: shown });
     },
     answer(player: number, action: string) {
       const before = shown;
@@ -2857,21 +2860,60 @@ async function lobbyPage() {
 }
 
 test('a Remove that seats the player again is answered by the whole view that comes with it', async () => {
-  const { page, lobby, show, syncs, moves } = await lobbyPage();
+  const { page, lobby, ada, show, syncs, moves } = await lobbyPage();
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
 
   await press('removeBot', { player: '1' });
   assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending>Removing…</);
   assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
-  // The bot was ahead of Ada, so the server seats her again and sends her whole view.
+  // The bot was ahead of Ada, so the server seats her again and sends her
+  // whole view, which says it was her move, from the seat she has now.
   applyAction(lobby, 2, { action: 'removeBot', player: 1 }, () => 0.5);
-  show();
+  show({ player: ada(), action: 'removeBot' });
   assert.doesNotMatch(html(), /data-sending|data-waits/);
   assert.equal(syncs(), 0, 'with no need to ask for another');
   page.later(600);
   await press('removeBot', { player: '2' });
   assert.deepEqual(moves(), ['removeBot', 'removeBot']);
+});
+
+test('a whole view that another player’s Remove brings does not answer the move on its way', async () => {
+  const { page, lobby, ada, show, answer, moves } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+
+  await press('start');
+  // Before the server reads Ada's start, Bo removes the bot ahead of her. That
+  // seats her again, and brings her whole view, which says it was Bo's move.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+  assert.match(html(), /data-act="start" disabled data-sending>Starting…</, 'her start is still on its way');
+  page.later(600);
+  await press('start');
+  assert.deepEqual(moves(), ['start'], 'so a second press sends no second start, which would be refused');
+
+  // The server reads it, and answers it from the seat she has now. (The test
+  // leaves the lobby as it is.)
+  answer(ada(), 'start');
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+});
+
+test('a move waits for the whole view the page asked for, even when another comes first', async () => {
+  const { page, socket, lobby, show, syncs, moves } = await lobbyPage();
+  const press = pressOn(page);
+
+  // An update is missed, so the page asks for Ada's whole view.
+  socket.receive({ type: 'update', seq: 99, event: { player: 0, action: 'color' } });
+  assert.equal(syncs(), 1);
+  // Before it comes, Bo removes the bot ahead of her, which brings her whole view too.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+  await press('addBot');
+  assert.deepEqual(moves(), [], 'the view asked for would come before its answer, and end its wait');
+  show();
+  await press('addBot');
+  assert.deepEqual(moves(), ['addBot']);
 });
 
 test('a double-click on Remove or + Add a bot removes or adds one bot, however soon the answer comes', async () => {
@@ -2924,6 +2966,7 @@ test('an update missed while a move is on its way: the view the page asks for an
   // Another player's update is missed, and then the move is refused. That
   // answers the move, but the view asked for is still to come, and a move
   // sent now would take it as its answer.
+  page.later(600); // not the second click of a double-click
   await press('buyProgress');
   socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
   assert.equal(syncs(), 3);
@@ -2967,4 +3010,84 @@ test('a move the page can’t send leaves what was chosen on the page', async ()
   await page.step();
   assert.match(html(), /class="selection-panel"/, 'the panel stays, and its button can be pressed again once back');
   assert.ok(!socket.sent.some((m: { action: string }) => m.action === 'upgrade'));
+});
+
+test('a double-click on Draw card or a supply trade makes one move, however soon the answer comes', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  const moves = () =>
+    table.socket.sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['buyProgress', 'supply'].includes(a));
+  /** The server makes the move and says so. */
+  const answer = (action: Parameters<typeof applyAction>[2]) => {
+    applyAction(game, 0, action, () => 0.5);
+    table.update(game, { player: 0, action: action.action });
+  };
+  table.show(game);
+
+  // The answer comes between the two clicks, and leaves the button to be pressed again.
+  await press('buyProgress');
+  answer({ action: 'buyProgress' });
+  assert.match(html(), /data-act="buyProgress">Draw card/);
+  await press('buyProgress');
+  assert.deepEqual(moves(), ['buyProgress'], 'the second click draws no second card');
+
+  await press('supply', { rate: '4' });
+  const { give, get } = table.socket.sent.at(-1);
+  answer({ action: 'supply', give, get });
+  assert.match(html(), /data-act="supply" data-rate="4">Trade</);
+  await press('supply', { rate: '4' });
+  assert.deepEqual(moves(), ['buyProgress', 'supply'], 'nor makes a second trade');
+
+  page.later(600);
+  await press('supply', { rate: '4' });
+  assert.deepEqual(moves(), ['buyProgress', 'supply', 'supply'], 'a later click does');
+});
+
+test('once Resource Seizure or Discovery is played, its choices and Cancel wait for the answer', async () => {
+  const game = adasTurn();
+  game.turnNumber = 4;
+  game.players[0].progressCards.push(
+    { kind: 'seizure', revealed: false, bought: 1 },
+    { kind: 'discovery', revealed: false, bought: 1 },
+  );
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  table.show(game);
+
+  await press('playCard', { card: '0' });
+  assert.match(html(), /<select data-draft="seizure">/);
+  assert.match(html(), /<button data-act="cancelCard">Cancel</);
+  await press('confirmCard');
+  assert.match(html(), /data-act="confirmCard" disabled data-sending>Playing…</);
+  assert.match(html(), /<select data-draft="seizure" disabled>/, 'the resource it takes can’t be changed');
+  assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</, 'nor can it be cancelled: it will be played');
+  // A refusal gives them back.
+  table.socket.receive({ type: 'error', message: 'Refused.' });
+  assert.match(html(), /<select data-draft="seizure">/);
+  assert.match(html(), /<button data-act="cancelCard">Cancel</);
+
+  await press('cancelCard');
+  await press('playCard', { card: '1' });
+  await press('chooseDiscovery', { slot: '0', resource: 'timber' });
+  await press('chooseDiscovery', { slot: '1', resource: 'clay' });
+  assert.match(html(), /data-act="chooseDiscovery" data-slot="0" data-resource="grain" >/);
+  page.later(600); // not the second click of the Play above
+  await press('confirmCard');
+  assert.match(html(), /data-act="confirmCard" disabled data-sending>Playing…</);
+  assert.doesNotMatch(html(), /data-act="chooseDiscovery" [^>]*" >/, 'no resource can be chosen instead');
+  assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</);
+  const played = table.socket.sent.filter((m: { action: string }) => m.action === 'playCard');
+  assert.deepEqual(
+    played.map((m: { card: number }) => m.card),
+    [0, 1],
+  );
+  assert.equal(played[1].resources.timber, 1, 'with the resources chosen before it was sent');
+  assert.equal(played[1].resources.clay, 1);
 });

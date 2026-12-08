@@ -61,6 +61,14 @@ const OFFERS_SETTLE_MS = 600;
  */
 const PIECE_SETTLE_MS = 600;
 
+/**
+ * A button that has just made a move does nothing for half a second, so that
+ * the second click of a double-click can't make it again once the answer has
+ * come. A player who means to press it again, for a second trade with the
+ * supply or a second card, is past that; so is this.
+ */
+const BUTTON_SETTLE_MS = 600;
+
 /** How long a move may take to come back from the server and reach every page. */
 const MOVE_TIMEOUT_MS = 10_000;
 
@@ -82,6 +90,8 @@ interface Seat {
   offersMovedAt: number;
   /** When a piece last came or went at each corner and edge, as 'corner 12' or 'link 30'. */
   spotsMovedAt: Map<string, number>;
+  /** When each button that can be pressed again was last pressed, by its name here. */
+  pressedAt: Map<string, number>;
 }
 
 const server = await testServer({ DICE_SEED: String(SEED) });
@@ -125,7 +135,7 @@ async function openSeat({ name, viewport }: (typeof SEATS)[number]): Promise<Sea
   page.on('console', message => {
     if (message.type() === 'error') pageErrors.push(`${name}: ${message.text()}`);
   });
-  const seat: Seat = { name, page, view: null, offersMovedAt: 0, spotsMovedAt: new Map() };
+  const seat: Seat = { name, page, view: null, offersMovedAt: 0, spotsMovedAt: new Map(), pressedAt: new Map() };
   seats.push(seat);
   return seat;
 }
@@ -219,6 +229,14 @@ async function checkRedNotes(): Promise<void> {
 /** Waits out the half second in which a seat's offer buttons take no click. */
 async function offersSettled(player: number): Promise<void> {
   await sleep(Math.max(0, seats[player].offersMovedAt + OFFERS_SETTLE_MS - Date.now()));
+}
+
+/** Presses a button that can be pressed again, once the half second in which the page ignores that is past. */
+async function pressAgain(player: number, name: string, press: () => Promise<void>): Promise<void> {
+  const { pressedAt } = seats[player];
+  await sleep(Math.max(0, (pressedAt.get(name) ?? 0) + BUTTON_SETTLE_MS - Date.now()));
+  await press();
+  pressedAt.set(name, Date.now());
 }
 
 /**
@@ -491,7 +509,7 @@ const table: Table = {
     move(player, 'the supply trade', async page => {
       await choose(page.getByLabel(`Give resource at ${rate}:1`), give);
       await choose(page.getByLabel(`Receive resource at ${rate}:1`), get);
-      await button(page, `Trade ${rate} ${give} for 1 ${get}`).click();
+      await pressAgain(player, `supply ${rate}`, () => button(page, `Trade ${rate} ${give} for 1 ${get}`).click());
     }),
 
   async offer(player, give, want) {
@@ -526,7 +544,10 @@ const table: Table = {
     await move(player, 'the trade', page => button(page, `Trade with ${seats[partner].name}`).click());
   },
 
-  buyCard: player => move(player, 'the Progress Card', page => button(page, /^Draw card · \d+ left$/).click()),
+  buyCard: player =>
+    move(player, 'the Progress Card', page =>
+      pressAgain(player, 'buyProgress', () => button(page, /^Draw card · \d+ left$/).click()),
+    ),
 
   playCard: (player, { kind, resource, resources }) =>
     move(player, `the ${CARD_NAMES[kind]} played`, async page => {

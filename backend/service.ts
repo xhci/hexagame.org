@@ -732,11 +732,17 @@ export class GameService {
     this.broadcast(before, state, { player: seat.player, action: 'leave' });
   }
 
-  /** Sends a connection its whole view and restarts its update numbering. */
-  private sendFull(connectionId: string, state: GameState, player: number): void {
+  /**
+   * Sends a connection its whole view and restarts its update numbering. One
+   * that a change brings says which (`event`), as an update would: the page
+   * tells by it whether this is the answer to its own move, or another
+   * player's move that changed its seat before its own was read. One asked
+   * for (`sync`), or for a game just made (`create`, `playAgain`), has none.
+   */
+  private sendFull(connectionId: string, state: GameState, player: number, event?: UpdateEvent): void {
     this.synced.set(connectionId, 0);
     // `now` lets the client count down offers on the server's clock.
-    this.send(connectionId, { type: 'state', seq: 0, now: this.clock(), state: viewFor(state, player) });
+    this.send(connectionId, { type: 'state', seq: 0, now: this.clock(), event, state: viewFor(state, player) });
   }
 
   /**
@@ -751,7 +757,7 @@ export class GameService {
       if (!player.conn) return;
       const seq = this.synced.get(player.conn);
       if (seq === undefined || !before.players[i]) {
-        this.sendFull(player.conn, state, i);
+        this.sendFull(player.conn, state, i, event);
         return;
       }
       // Sent even when nothing visible changed, so the client that acted
