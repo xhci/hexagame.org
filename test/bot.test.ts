@@ -103,6 +103,43 @@ test('only a bot can be removed, and only in the lobby; bots are added only ther
   assert.throws(() => applyAction(s, 0, { action: 'addBot' }, rng), /before the game starts/);
 });
 
+test('a Remove names its bot, so one sent as another Remove moves the seats takes that bot or none', () => {
+  const rng = seededDice(2);
+  const s = newGame('g');
+  addPlayer(s, 'Bo', 'b');
+  addPlayer(s, 'Ada', 'a');
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  const names = () => s.players.map(p => p.name);
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Ada', 'Bot Bea']);
+  // Bo and Ada both remove Bot Ada, in seat 2. Bo's is read first, and Bot Bea moves up into that seat.
+  applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng);
+  assert.throws(
+    () => applyAction(s, 1, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea'], 'Ada’s takes no other bot in its place');
+
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Ada']);
+  // Ada removes Bot Ada, in seat 3. Before it is read, Bo removes the bot ahead of it.
+  applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Bea' }, rng);
+  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Ada' }, rng);
+  assert.deepEqual(names(), ['Bo', 'Ada']);
+  assert.equal(s.log.at(-1), 'Ada removed Bot Ada.');
+
+  // A person whose name a bot could have is not one.
+  const t = newGame('t');
+  addPlayer(t, 'Bot Ada', 'a');
+  addPlayer(t, 'Bo', 'b');
+  applyAction(t, 0, { action: 'addBot' }, rng);
+  assert.throws(
+    () => applyAction(t, 1, { action: 'removeBot', player: 0, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.equal(t.players.length, 3);
+});
+
 test('a bot takes the first name and color free, gives its color up to a person who chooses it, and shows as a bot', () => {
   const rng = seededDice(3);
   const s = newGame('g');

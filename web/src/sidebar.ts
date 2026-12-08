@@ -197,8 +197,13 @@ export function takeBackHint(v: GameView): string {
 /** An option's colors, its resource's, which the list shows it in. */
 const optionColors = (r: Resource) => `style="background-color:${RESOURCE_COLOR[r]};color:#172925"`;
 
-/** One row of the offer form: for each resource, a list of how many to give or to ask for. */
+/**
+ * One row of the offer form: for each resource, a list of how many to give or
+ * to ask for. While the offer is on its way, they show what it asks and can't
+ * be changed: the form keeps it until its answer, for a refusal to leave it.
+ */
 function bundleInputs(v: GameView, side: 'give' | 'want'): string {
+  const locked = ui.pending?.message.action === 'offer' ? ' disabled' : '';
   return RESOURCES.map(r => {
     const value = draft[side][r];
     const limit = tradeAmountLimit(v, side, r, draft.give, draft.want);
@@ -210,7 +215,7 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
     const stale = value > limit ? `<option value="${value}" selected disabled>${value} (unavailable)</option>` : '';
     return (
       `<label class="qty" style="--c:${RESOURCE_COLOR[r]}">` +
-      `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}" data-draft="${side}" data-resource="${r}">` +
+      `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}" data-draft="${side}" data-resource="${r}"${locked}>` +
       `${options}${stale}</select></label>`
     );
   }).join('');

@@ -295,6 +295,16 @@ function browser(
     later(ms: number) {
       skipped += ms;
     },
+    /** Runs every timer due in the next `ms`, in turn, then moves the page's clock on by `ms`. */
+    async runFor(ms: number): Promise<void> {
+      const until = time + ms;
+      while ([...timers.values()].some(timer => timer.at <= until)) {
+        nextTimerRuns();
+        await flush();
+      }
+      time = until;
+      skipped += ms;
+    },
     /** Runs the next timer and returns how long it waited. */
     async step(): Promise<number> {
       const started = time;
@@ -2809,6 +2819,48 @@ test('a move on its way when the connection drops waits no longer, and none is s
   );
 });
 
+test('a move on its way as its game ends holds nothing in the next game’s lobby, nor drops its connection', async () => {
+  const page = browser('return');
+  await flush();
+  const first = page.sockets[0];
+  first.open();
+  const game = adasTurn();
+  first.receive({ type: 'joined', gameId: 'game', token: 'secret' });
+  first.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  await press('buyProgress');
+  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  // Before its answer comes, the game ends, and Cy opens the next one. Ada joins it.
+  Object.assign(game, { phase: 'over', winner: 2, nextGame: { id: 'next', by: 2 } });
+  first.receive({ type: 'state', seq: 0, event: { player: 2, action: 'playAgain' }, state: viewFor(game, 0) });
+  await page.click('joinNext');
+  const socket = page.sockets[1];
+  socket.open();
+  const lobby = newGame('next');
+  for (const name of ['Cy', 'Ada']) addPlayer(lobby, name, `token${name}`);
+  socket.receive({ type: 'joined', gameId: 'next', token: 'tokenAda' });
+  // As the server sends a newcomer its view: whole, and brought by the join.
+  socket.receive({ type: 'state', seq: 0, event: { player: 1, action: 'join' }, state: viewFor(lobby, 1) });
+  assert.match(html(), /Waiting for players/);
+  assert.doesNotMatch(html(), /data-sending|data-waits/, 'the lobby’s buttons can be pressed');
+  await press('color', { color: '2' });
+  assert.deepEqual(socket.sent.at(-1), { action: 'color', color: 2 });
+  const before = viewFor(lobby, 1);
+  applyAction(lobby, 1, { action: 'color', color: 2 }, () => 0.5);
+  socket.receive({
+    type: 'update',
+    seq: 1,
+    event: { player: 1, action: 'color' },
+    changes: diff(before, viewFor(lobby, 1)) ?? undefined,
+  });
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  // Past the time the draw would have had to wait for its answer.
+  await page.runFor(15_000);
+  assert.notEqual(socket.readyState, 3, 'the lobby’s connection stays');
+  assert.equal(page.sockets.length, 2, 'and the page opens no other');
+});
+
 /**
  * A lobby page for Ada in the third seat, after Bo and a bot, with a bot after
  * her, and the lobby. `show` sends her whole view: with no `event` as the
@@ -2935,6 +2987,24 @@ test('a double-click on Remove or + Add a bot removes or adds one bot, however s
   page.later(600);
   await press('removeBot', { player: '3' });
   assert.deepEqual(moves(), ['removeBot', 'addBot', 'removeBot'], 'a later click does');
+});
+
+test('a Remove names the bot on its button, which another player’s Remove may move up a seat before it is read', async () => {
+  const { page, socket, lobby, ada } = await lobbyPage();
+  assert.deepEqual(
+    lobby.players.map(p => p.name),
+    ['Bo', 'Bot Ada', 'Ada', 'Bot Bea'],
+  );
+  await pressOn(page)('removeBot', { player: '3' });
+  const sent = socket.sent.at(-1);
+  assert.deepEqual(sent, { action: 'removeBot', player: 3, name: 'Bot Bea' });
+  // Bo removes the bot ahead of it before the server reads Ada's: Bot Bea moves up to seat 2.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1, name: 'Bot Ada' }, () => 0.5);
+  applyAction(lobby, ada(), sent as Parameters<typeof applyAction>[2], () => 0.5);
+  assert.deepEqual(
+    lobby.players.map(p => p.name),
+    ['Bo', 'Ada'],
+  );
 });
 
 test('an update missed while a move is on its way: the view the page asks for answers it, and no move goes before', async () => {
@@ -3090,4 +3160,42 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   );
   assert.equal(played[1].resources.timber, 1, 'with the resources chosen before it was sent');
   assert.equal(played[1].resources.clay, 1);
+});
+
+test('an offer on its way keeps the form as sent, locked, until its answer: a refusal leaves it, a posting clears it', async () => {
+  const game = adasTurn();
+  // Someone has something to trade with Ada.
+  game.players[1].hand.clay = 3;
+  const table = await tablePage();
+  const { page, socket } = table;
+  const press = pressOn(page);
+  /** One of the form's lists: whether it is locked, and the number chosen in it. */
+  const list = (label: string) => {
+    const [, attributes, options] = new RegExp(`<select aria-label="${label}"([^>]*)>(.*?)</select>`).exec(
+      page.app.innerHTML,
+    )!;
+    return { locked: attributes.includes(' disabled'), chosen: /value="(\d+)" selected/.exec(options)![1] };
+  };
+  table.show(game);
+  page.choose({ draft: 'give', resource: 'timber' }, '2');
+  page.choose({ draft: 'want', resource: 'clay' }, '1');
+
+  await press('offer');
+  assert.match(page.app.innerHTML, /data-act="offer" disabled data-sending>Posting…</);
+  const { give, want } = socket.sent.at(-1);
+  assert.deepEqual([give.timber, want.clay], [2, 1]);
+  assert.deepEqual(list('Give timber'), { locked: true, chosen: '2' }, 'the form shows what is on its way');
+  assert.deepEqual(list('Request clay'), { locked: true, chosen: '1' });
+
+  socket.receive({ type: 'error', message: 'Refused.' });
+  assert.deepEqual(list('Give timber'), { locked: false, chosen: '2' }, 'a refusal leaves the offer to be put right');
+  assert.deepEqual(list('Request clay'), { locked: false, chosen: '1' });
+
+  page.later(600);
+  await press('offer');
+  assert.equal(socket.sent.filter((m: { action: string }) => m.action === 'offer').length, 2);
+  applyAction(game, 0, { action: 'offer', give, want }, () => 0.5);
+  table.update(game, { player: 0, action: 'offer' });
+  assert.deepEqual(list('Give timber'), { locked: false, chosen: '0' }, 'a posted offer clears the form');
+  assert.deepEqual(list('Request clay'), { locked: false, chosen: '0' });
 });
