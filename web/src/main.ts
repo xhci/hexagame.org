@@ -156,9 +156,6 @@ const PLACEMENTS = ['place', 'link', 'build', 'upgrade', 'pickup', 'end'];
  * second on a good connection, and seconds on a poor one.
  */
 const ANSWER_WAIT_MS = 10_000;
-/** What the page says while it connects again after a move had no answer, and once it has. */
-const NO_ANSWER = 'The server hasn’t answered your move, so the page is connecting to it again.';
-const NO_ANSWER_BACK = 'The server didn’t answer your last move in time. The board shows whether it was made.';
 /** Long enough to cover the second click of a double-click. */
 const DOUBLE_CLICK_MS = 500;
 /** How long a gain or a loss stays beside its resource. */
@@ -218,12 +215,6 @@ function say(message: object): void {
   connection.send(message);
 }
 
-/** Asks the server for this player's whole view. A move on its way is answered once it comes. */
-function askForView(): void {
-  if (ui.pending) ui.pending.viewAsked = true;
-  say({ action: 'sync' });
-}
-
 let answerTimer = 0;
 
 /**
@@ -254,13 +245,7 @@ function sendMove(
     button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
     spot,
     at: Date.now(),
-    viewAsked: false,
   };
-  // A move made since the last one went unanswered says what it can for itself.
-  if (ui.unanswered) {
-    ui.unanswered = false;
-    ui.notice = '';
-  }
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -278,18 +263,15 @@ function settle(): void {
  * The server hasn't answered the move in time. The connection may have
  * stalled with the move still on it, to be made when it moves again, so
  * letting the player make it again could make it twice. Instead the page
- * connects again (ConnectionClient.restart): the server takes nothing more
- * from the old connection once the new one has the seat, and the view that
- * comes with that shows whether the move was made.
+ * connects again (ConnectionClient.restart), as after a drop: the server
+ * takes nothing more from the old connection once the new one has the seat,
+ * and the view that comes with that shows whether the move was made.
  */
 function noAnswer(): void {
   if (!ui.pending) return;
   settle();
-  if (connection.phase !== 'connected') return render();
-  ui.unanswered = true;
-  ui.notice = NO_ANSWER;
-  ui.news = '.notice';
-  connection.restart();
+  if (connection.phase === 'connected') connection.restart();
+  else render();
 }
 
 /** Notes what each resource in the hand has just gained or lost, to show beside it for a few seconds. */
@@ -404,9 +386,7 @@ function receive(next: GameView, answer: boolean): void {
       !next.progressCards[ui.selectedCard]?.revealed;
     if (!playable) ui.selectedCard = null;
   }
-  // A move with no answer is still to be looked for on the board, unless this is another game's.
-  if (!previous || previous.id !== next.id) ui.unanswered = false;
-  ui.notice = ui.unanswered ? NO_ANSWER_BACK : '';
+  ui.notice = '';
 }
 
 /**
@@ -488,7 +468,7 @@ function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolea
     // We missed something: stop applying updates and fetch the whole view.
     // It may have been the answer to a move on its way: the view answers that.
     ui.seq = null;
-    askForView();
+    say({ action: 'sync' });
     return false;
   }
   ui.seq = update.seq;
@@ -496,33 +476,9 @@ function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolea
   // answers their move. The server makes one move at a time, and answers it
   // before it tells anyone of the next.
   const { pending } = ui;
-  const answer =
-    !!pending &&
-    !pending.viewAsked &&
-    update.event?.player === view.you &&
-    update.event.action === pending.message.action;
+  const answer = !!pending && update.event?.player === view.you && update.event.action === pending.message.action;
   receive(update.changes ? applyPatch(view, update.changes) : view, answer);
   return true;
-}
-
-/**
- * Whether a whole view answers the move on its way. On a connection that has
- * its seat, the server sends one only when the page asks for it, or when it
- * seats the players of a lobby again after a bot ahead of this player's seat
- * is taken out. This player's own Remove may have done that, or another
- * player's, before or after the move: the page asks for a view of its own,
- * which comes after the move's answer.
- */
-function viewAnswers(next: GameView): boolean {
-  const { pending, view } = ui;
-  if (!pending) return false;
-  // Another game, or none before: the move is no longer to be answered.
-  if (!view || next.id !== view.id) return true;
-  if (next.you !== view.you) {
-    if (!pending.viewAsked) askForView();
-    return false;
-  }
-  return pending.viewAsked;
 }
 
 /** The game has expired: every seat this browser holds in it is forgotten, and the page says so. */
@@ -557,9 +513,9 @@ function gameGone(): void {
  * again was refused.
  */
 function refused(reason: string): boolean {
-  // A refusal answers the move on its way, unless the page has asked for a
-  // whole view since: then the view does, since it comes after the refusal.
-  if (!ui.pending?.viewAsked || reason === GAME_GONE || reason === SEAT_MOVED) settle();
+  // A refusal answers the move on its way. If the page is waiting for a whole
+  // view, no other move goes out until it comes (canSend).
+  settle();
   if (reason === GAME_GONE) {
     gameGone();
     return true;
@@ -599,9 +555,9 @@ function serverSaid(message: ServerMessage): void {
   if (message.type === 'joined') {
     joined(message.gameId, message.token);
   } else if (message.type === 'state') {
-    const answer = viewAnswers(message.state);
     ui.seq = message.seq;
-    receive(message.state, answer);
+    // A whole view shows whatever came of the move on its way, so it answers that too.
+    receive(message.state, true);
     rememberName(message.state);
   } else if (message.type === 'update') {
     if (!applyUpdate(message)) return;

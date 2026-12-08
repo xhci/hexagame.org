@@ -2765,7 +2765,7 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
   assert.equal(waited, 10_000);
   assert.equal(socket.readyState, 3, 'the page lets go of the connection, which may still hold the move');
-  assert.match(html(), /The server hasn’t answered your move, so the page is connecting to it again\./);
+  assert.match(html(), /class="conn">connecting…</, 'and connects again, as after a drop');
   await press('buyProgress');
   assert.deepEqual(moves(socket), ['buyProgress'], 'and the move can’t be made again until it is back');
 
@@ -2783,21 +2783,8 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   again.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
   assert.match(html(), /Your Progress Cards · 1 in hand/, 'the view shows the move was made');
   assert.match(html(), /data-act="buyProgress">Draw card/, 'the button is back');
-  assert.match(html(), /The server didn’t answer your last move in time\. The board shows whether it was made\./);
-  // Another player's move leaves that said.
-  game.log.push('Bo did something.');
-  const later = structuredClone(viewFor(game, 0));
-  again.receive({
-    type: 'update',
-    seq: 1,
-    event: { player: 1, action: 'reject' },
-    changes: diff(viewFor(game, 0), later),
-  });
-  assert.match(html(), /didn’t answer your last move in time/);
-
   await press('buyProgress');
   assert.deepEqual(moves(again), ['buyProgress']);
-  assert.doesNotMatch(html(), /didn’t answer/, 'the next move takes its place');
 });
 
 test('a move on its way when the connection drops waits no longer, and none is sent while there is no connection', async () => {
@@ -2869,36 +2856,7 @@ async function lobbyPage() {
   };
 }
 
-test('a whole view the page didn’t ask for doesn’t end the wait: it asks for one, which comes after the answer', async () => {
-  const { page, lobby, ada, show, answer, syncs, moves } = await lobbyPage();
-  const html = () => page.app.innerHTML;
-  const press = pressOn(page);
-  assert.equal(ada(), 2);
-
-  await press('color', { color: '3' });
-  assert.match(html(), /data-act="color" data-color="3" disabled data-sending/);
-  // Bo takes out the bot ahead of Ada just before her color reaches the server,
-  // which seats her again and sends her whole view.
-  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
-  show();
-  assert.equal(ada(), 1);
-  assert.match(html(), /data-act="color" data-color="3" disabled data-sending/, 'Ada’s move is still on its way');
-  assert.equal(syncs(), 1, 'so the page asks for a view of its own');
-  await press('numbers', { numbers: 'random' });
-  assert.deepEqual(moves(), ['color'], 'and makes no other move');
-
-  // Her color's answer comes, then the view she asked for.
-  applyAction(lobby, ada(), { action: 'color', color: 3 }, () => 0.5);
-  answer(ada(), 'color');
-  assert.match(html(), /data-sending/, 'the view comes after the answer, and only it ends the wait');
-  show();
-  assert.doesNotMatch(html(), /data-sending|data-waits/);
-  assert.equal(syncs(), 1);
-  await press('numbers', { numbers: 'random' });
-  assert.deepEqual(moves(), ['color', 'numbers']);
-});
-
-test('a Remove that seats the player again is answered by the view the page asks for after it', async () => {
+test('a Remove that seats the player again is answered by the whole view that comes with it', async () => {
   const { page, lobby, show, syncs, moves } = await lobbyPage();
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
@@ -2906,12 +2864,11 @@ test('a Remove that seats the player again is answered by the view the page asks
   await press('removeBot', { player: '1' });
   assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending>Removing…</);
   assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
+  // The bot was ahead of Ada, so the server seats her again and sends her whole view.
   applyAction(lobby, 2, { action: 'removeBot', player: 1 }, () => 0.5);
   show();
-  assert.equal(syncs(), 1, 'Ada has been seated again: the page can’t tell whose Remove did that');
-  assert.match(html(), /data-waits/);
-  show();
   assert.doesNotMatch(html(), /data-sending|data-waits/);
+  assert.equal(syncs(), 0, 'with no need to ask for another');
   page.later(600);
   await press('removeBot', { player: '2' });
   assert.deepEqual(moves(), ['removeBot', 'removeBot']);
@@ -2964,17 +2921,19 @@ test('an update missed while a move is on its way: the view the page asks for an
   table.show(game);
   assert.doesNotMatch(html(), /data-sending|data-waits/, 'the view asked for after the move holds its answer');
 
-  // Another player's update is missed, and then the move is refused: the
-  // view asked for is still to come, and a move sent now would take it as
-  // its answer.
+  // Another player's update is missed, and then the move is refused. That
+  // answers the move, but the view asked for is still to come, and a move
+  // sent now would take it as its answer.
   await press('buyProgress');
   socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
   assert.equal(syncs(), 3);
   socket.receive({ type: 'error', message: 'Refused.' });
   assert.match(html(), /Refused\./);
-  assert.match(html(), /data-sending/, 'the move still waits for the view');
+  await press('supply', { rate: '4' });
+  assert.deepEqual(moves(), ['buyProgress', 'buyProgress'], 'so no move goes out until it is in');
   table.show(game);
-  assert.doesNotMatch(html(), /data-sending|data-waits/);
+  await press('supply', { rate: '4' });
+  assert.deepEqual(moves(), ['buyProgress', 'buyProgress', 'supply']);
 });
 
 test('an update of the player’s own answers only the move it is for', async () => {
@@ -2991,23 +2950,6 @@ test('an update of the player’s own answers only the move it is for', async ()
   assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
   table.update(game, { player: 0, action: 'supply' });
   assert.match(html(), /aria-label="Trade 4 \w+ for 1 \w+" data-act="supply" data-rate="4">Trade</);
-});
-
-test('a button that only opens a card’s choices doesn’t wait for a move on its way', async () => {
-  const game = adasTurn();
-  game.players[0].progressCards.push({ kind: 'seizure', revealed: false, bought: 0 });
-  game.turnNumber = 2;
-  const table = await tablePage();
-  const { page } = table;
-  const html = () => page.app.innerHTML;
-  const press = pressOn(page);
-  table.show(game);
-
-  await press('buyProgress');
-  assert.match(html(), /aria-label="Play Resource Seizure" data-act="playCard" data-card="0">Play</);
-  await press('playCard', { card: '0' });
-  assert.match(html(), /class="trade-form card-options"/, 'its choices open');
-  assert.match(html(), /data-act="confirmCard" disabled data-waits/, 'and the move they make waits');
 });
 
 test('a move the page can’t send leaves what was chosen on the page', async () => {

@@ -27,12 +27,6 @@ export interface PendingMove {
   spot: Spot | null;
   /** When the player made it. */
   at: number;
-  /**
-   * The page has asked for a whole view since it sent the move. The server
-   * answers a connection's messages in the order they came, so that view comes
-   * after whatever answered the move, and only it ends the wait.
-   */
-  viewAsked: boolean;
 }
 
 /**
@@ -92,12 +86,6 @@ export const ui = {
 
   /** What last went wrong, in the server's words or the connection's. The next view from the server clears it. */
   notice: '',
-  /**
-   * The server didn't answer the player's last move in time, so the page
-   * connected to it again. The notice says so until the player makes another
-   * move: the view that comes back shows whether that one was made.
-   */
-  unanswered: false,
   /** Cards just taken from you, or that you took, by a raid or Resource Seizure; kept until the turn moves on. */
   theftMessage: '',
   news: '' as News,
