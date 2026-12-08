@@ -173,11 +173,13 @@ export function raiderPrompt(v: GameView): string {
         `${esc(v.players[p].name)} (${cards(v.players[p].cards)})</option>`,
     )
     .join('');
+  // While the move is on its way, nothing in the confirmation can be changed:
+  // the move already sent names the player chosen.
+  const busy = ui.pendingRaid ? 'disabled' : '';
   // Marked as a form's list, so the page is drawn again around it while it has the focus.
   const theft = victims.length
-    ? `<label>Steal a random card from<select id="victim" data-draft="victim">${options}</select></label>`
+    ? `<label>Steal a random card from<select id="victim" data-draft="victim" ${busy}>${options}</select></label>`
     : '<p>No other player has an Outpost or Town beside this tile, so no card is stolen.</p>';
-  const busy = ui.pendingRaid ? 'disabled' : '';
   const confirm = ui.pendingRaid ? 'Moving…' : victims.length ? 'Move and steal' : 'Move the Raider';
   const buttons =
     `<button class="primary" data-act="confirmRaid" ${busy}>${confirm}</button>` +
