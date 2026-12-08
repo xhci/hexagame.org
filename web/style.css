@@ -549,7 +549,8 @@ button:disabled {
    that turns beside its words. The other buttons can't be pressed until the
    answer comes, but look as they did for the first moments, then dim: each
    is drawn with the delay it has left, so drawing the page again doesn't
-   start the wait over. */
+   start the wait over. The pointer over one shows the wait from the start,
+   so a click it doesn't take isn't lost without a sign. */
 button[data-sending]:disabled {
   cursor: progress;
   opacity: 1;
@@ -570,6 +571,7 @@ button[data-sending]::after {
 }
 
 button[data-waits]:disabled {
+  cursor: progress;
   opacity: 1;
   animation: waits-dim 1ms linear both;
 }

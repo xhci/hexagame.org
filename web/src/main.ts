@@ -218,13 +218,24 @@ function say(message: object): void {
   connection.send(message);
 }
 
-/** Asks the server for this player's whole view. A move on its way is answered once it comes. */
+/**
+ * Asks the server for this player's whole view. A move on its way is answered
+ * once it comes. No move can be made until it does (canSend), so it is waited
+ * for as a move's answer is.
+ */
 function askForView(): void {
   if (ui.pending) ui.pending.viewAsked = true;
+  else waitForAnswer();
   say({ action: 'sync' });
 }
 
 let answerTimer = 0;
+
+/** Connects again if the server hasn't answered in ANSWER_WAIT_MS (noAnswer). */
+function waitForAnswer(): void {
+  clearTimeout(answerTimer);
+  answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
+}
 
 /**
  * Whether the page can send a move now: none is on its way, it has a
@@ -239,8 +250,9 @@ function canSend(): boolean {
  * Makes one of the player's moves: sends it, and draws the page again, which
  * shows on the button or the spot it was made with that it is on its way
  * (sending.ts). No other move can be made until the server answers it. False,
- * with nothing done, when no move can be sent now (canSend): a handler that
- * changes the page for its move asks canSend first.
+ * with nothing done, when no move can be sent now (canSend), or when this is
+ * the second click of a double-click: a handler that changes the page for its
+ * move asks canSend first.
  */
 function sendMove(
   message: { action: string; [part: string]: unknown },
@@ -248,6 +260,12 @@ function sendMove(
 ): boolean {
   if (!canSend()) return false;
   const { button, spot = null } = from;
+  // The answer can come before the second click of a double-click, and the
+  // button be drawn again under the pointer, as it was or for the next of its
+  // kind: another Draw card, or setup's Pick up for the other piece.
+  const act = button?.dataset.act;
+  if (act && act === ui.pressed.act && Date.now() - ui.pressed.at < DOUBLE_CLICK_MS) return false;
+  if (act) ui.pressed = { act, at: Date.now() };
   ui.pending = {
     message,
     // A click on the board is named as the button that makes the same move would be.
@@ -262,8 +280,7 @@ function sendMove(
     ui.notice = '';
   }
   say(message);
-  clearTimeout(answerTimer);
-  answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
+  waitForAnswer();
   render();
   return true;
 }
@@ -275,20 +292,23 @@ function settle(): void {
 }
 
 /**
- * The server hasn't answered the move in time. The connection may have
- * stalled with the move still on it, to be made when it moves again, so
- * letting the player make it again could make it twice. Instead the page
- * connects again (ConnectionClient.restart): the server takes nothing more
- * from the old connection once the new one has the seat, and the view that
- * comes with that shows whether the move was made.
+ * The server hasn't answered the move, or sent the whole view asked for, in
+ * time. The connection may have stalled with the move still on it, to be made
+ * when it moves again, so letting the player make it again could make it
+ * twice. Instead the page connects again (ConnectionClient.restart): the
+ * server takes nothing more from the old connection once the new one has the
+ * seat, and the view that comes with that shows whether the move was made.
  */
 function noAnswer(): void {
-  if (!ui.pending) return;
+  const move = ui.pending;
+  if (!move && ui.seq !== null) return;
   settle();
   if (connection.phase !== 'connected') return render();
-  ui.unanswered = true;
-  ui.notice = NO_ANSWER;
-  ui.news = '.notice';
+  if (move) {
+    ui.unanswered = true;
+    ui.notice = NO_ANSWER;
+    ui.news = '.notice';
+  }
   connection.restart();
 }
 
@@ -358,6 +378,8 @@ function normalizeSupplyDrafts(v: GameView): void {
  */
 function receive(next: GameView, answer: boolean): void {
   const previous = ui.view;
+  // The move was refused before the view asked for came, which answers it: the notice keeps why.
+  const refusal = (answer && ui.pending?.refusal) || '';
   if (ui.pending && answer) {
     if (PLACEMENTS.includes(ui.pending.message.action)) {
       ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
@@ -406,7 +428,7 @@ function receive(next: GameView, answer: boolean): void {
   }
   // A move with no answer is still to be looked for on the board, unless this is another game's.
   if (!previous || previous.id !== next.id) ui.unanswered = false;
-  ui.notice = ui.unanswered ? NO_ANSWER_BACK : '';
+  ui.notice = refusal || (ui.unanswered ? NO_ANSWER_BACK : '');
 }
 
 /**
@@ -519,6 +541,8 @@ function viewAnswers(next: GameView): boolean {
   // Another game, or none before: the move is no longer to be answered.
   if (!view || next.id !== view.id) return true;
   if (next.you !== view.you) {
+    // The seats are numbered again, so the button a seat's number named now stands for another player.
+    if ('player' in pending.message) pending.button = '';
     if (!pending.viewAsked) askForView();
     return false;
   }
@@ -560,6 +584,8 @@ function refused(reason: string): boolean {
   // A refusal answers the move on its way, unless the page has asked for a
   // whole view since: then the view does, since it comes after the refusal.
   if (!ui.pending?.viewAsked || reason === GAME_GONE || reason === SEAT_MOVED) settle();
+  // That view would clear the notice that says why (receive).
+  else ui.pending.refusal = reason;
   if (reason === GAME_GONE) {
     gameGone();
     return true;
@@ -601,6 +627,8 @@ function serverSaid(message: ServerMessage): void {
   } else if (message.type === 'state') {
     const answer = viewAnswers(message.state);
     ui.seq = message.seq;
+    // With no move on its way, this is the view asked for (askForView): nothing waits for it now.
+    if (!ui.pending) clearTimeout(answerTimer);
     receive(message.state, answer);
     rememberName(message.state);
   } else if (message.type === 'update') {

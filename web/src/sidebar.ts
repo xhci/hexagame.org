@@ -259,6 +259,8 @@ function supplyOption(v: GameView, rate: number): string {
         `${r}${v.supply[r] ? '' : ' (empty)'}</option>`,
     )
     .join('');
+  // While a trade is on its way its button names the trade that was sent, whatever is chosen since.
+  const sent = ui.pending?.message.action === 'supply' ? ui.pending.message : { give, get };
   const select = (said: string, chosen: Resource, key: 'supplyGive' | 'supplyGet', options: string) =>
     `<select class="resource-select" style="--c:${RESOURCE_COLOR[chosen]}" aria-label="${said} resource at ${rate}:1"` +
     ` data-draft="${key}" data-resource="${rate}">${options}</select>`;
@@ -275,7 +277,7 @@ function supplyOption(v: GameView, rate: number): string {
       can: available,
       data: { rate },
       ariaLabel: `Trade ${rate} ${give} for 1 ${get}`,
-      busyAriaLabel: `Trading ${rate} ${give} for 1 ${get}…`,
+      busyAriaLabel: `Trading ${rate} ${sent.give} for 1 ${sent.get}…`,
     }) +
     '</div></div>'
   );

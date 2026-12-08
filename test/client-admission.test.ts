@@ -2764,6 +2764,7 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   let waited = 0;
   for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
   assert.equal(waited, 10_000);
+  page.later(waited);
   assert.equal(socket.readyState, 3, 'the page lets go of the connection, which may still hold the move');
   assert.match(html(), /The server hasn’t answered your move, so the page is connecting to it again\./);
   await press('buyProgress');
@@ -2967,6 +2968,7 @@ test('an update missed while a move is on its way: the view the page asks for an
   // Another player's update is missed, and then the move is refused: the
   // view asked for is still to come, and a move sent now would take it as
   // its answer.
+  page.later(600);
   await press('buyProgress');
   socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
   assert.equal(syncs(), 3);

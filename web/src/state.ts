@@ -21,7 +21,10 @@ export interface Spot {
 export interface PendingMove {
   /** The move as it was sent. */
   message: { action: string; [part: string]: unknown };
-  /** The button it was made with, as sending.ts names one, so that the button can say so. */
+  /**
+   * The button it was made with, as sending.ts names one, so that the button
+   * can say so. '' once no button stands for it.
+   */
   button: string;
   /** The corner, edge or tile it was made on, if it was made on one, which the board marks. */
   spot: Spot | null;
@@ -33,6 +36,8 @@ export interface PendingMove {
    * after whatever answered the move, and only it ends the wait.
    */
   viewAsked: boolean;
+  /** The server refused the move, in these words, before that view came. */
+  refusal?: string;
 }
 
 /**
@@ -118,6 +123,8 @@ export const ui = {
    * a second bot, or remove the bot that has moved up into the seat.
    */
   seatsPressedAt: 0,
+  /** The button that last made a move, by its `data-act`, and when: a second click on it may be a double-click's. */
+  pressed: { act: '', at: 0 },
   /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a
