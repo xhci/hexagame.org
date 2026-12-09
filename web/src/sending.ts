@@ -13,30 +13,22 @@
 // "Roll dice", so a button that showed that grew or shrank, and moved what
 // was beside it. A screen reader is told the words instead.
 //
-// The words and the ring take SWAP_MS to change places. The words hold for
-// its first quarter, so that an answer that comes in a few hundredths of a
-// second changes nothing, then fade out, and the ring fades in after them.
-// When the wait ends, the same runs backwards from as far as it had come. The
-// page is drawn whole again whenever anything changes, so each drawing of the
-// button says how far along its fade is, and how far its ring has turned, and
-// neither starts over.
+// The words and the ring take 250 ms to change places (`sending-swap` in the
+// stylesheet). The words hold for the first 60 ms, so that an answer that
+// comes in a few hundredths of a second changes nothing, then fade out, and
+// the ring fades in after them. When the answer comes, the words are back at
+// once. The page is drawn whole again whenever anything changes, so each
+// drawing of the button says how long its move has been on its way, and
+// neither the fade nor the ring's turn starts over.
 
-import { type AnsweredMove, ui } from './state.ts';
+import { esc } from './html.ts';
+import { ui } from './state.ts';
 
 /** How long the buttons that must wait for an answer look as they did before. */
 export const WAIT_SHOWN_MS = 300;
 
-/** How long a button's words and its ring take to change places: `sending-swap` in the stylesheet. */
-export const SWAP_MS = 250;
-
 /** A button's `data-` attributes other than `data-act`, which say which of several it is. */
 type ButtonData = Record<string, string | number | null | undefined>;
-
-/**
- * The `data-` attributes moveButton marks a button's state with. They say how
- * it is drawn, not which button it is, so they are no part of its name.
- */
-const STATE_DATA = ['sending', 'waits', 'sent'];
 
 /**
  * Names a button by its `data-` attributes, `act` among them. The page gives
@@ -44,7 +36,6 @@ const STATE_DATA = ['sending', 'waits', 'sent'];
  */
 export function buttonKey(data: ButtonData): string {
   return Object.keys(data)
-    .filter(name => !STATE_DATA.includes(name))
     .sort()
     .map(name => `${name}=${data[name]}`)
     .join('&');
@@ -75,59 +66,32 @@ export interface MoveButton {
 }
 
 /**
- * How long the button a move was made with takes, once its wait has ended, to
- * fade its ring back into its words: as long as the ring had taken to fade in.
- * The fade back is the same fade, run backwards from there. 0 when the answer
- * came before the ring began to show, or the clock was set back meanwhile.
- */
-export function fadeBack(answered: AnsweredMove): number {
-  return Math.min(Math.max(0, answered.ended - answered.at), SWAP_MS);
-}
-
-/**
  * A button that sends the move `act` when it is pressed. While a move is on
  * its way it can't be pressed: `data-sending` marks the one the move was
  * made with, and `data-waits` the others that could be pressed if not for
  * that, with how long each has still to look as it did. The one the move was
  * made with keeps `label` in `.sending-label`, faded out, so that it stays
- * the size it was. `data-sent` marks it again for a moment after the wait
- * ends, as its ring fades back into its words.
- *
- * `--swap` is how far along the fade is and `--turn` how far the ring has
- * turned, each as a negative delay for the stylesheet's animations.
+ * the size it was. `--sent` is how long ago its move was made, as a negative
+ * delay for the stylesheet's fade and turn.
  */
 export function moveButton(act: string, button: MoveButton): string {
   const { label, busy, can = true, data = {}, classes, ariaLabel, busyAriaLabel, attributes } = button;
-  const { pending, answered } = ui;
-  const now = Date.now();
-  // How long ago `time` was. The clock can be set back, but no time before
-  // now is in the future: what was under way is as it was at its start.
-  const since = (time: number) => Math.max(0, now - time);
-  const key = buttonKey({ act, ...data });
-  const sending = pending?.button === key;
-  const sent =
-    !sending && answered?.button === key && now >= answered.ended && now - answered.ended < fadeBack(answered);
+  const { pending } = ui;
+  const sending = pending?.button === buttonKey({ act, ...data });
   const spoken = sending && busy ? (busyAriaLabel ?? busy) : ariaLabel;
   let state = can ? '' : ' disabled';
-  const style: string[] = [];
-  if (sending) {
-    state = ' disabled data-sending';
-    style.push(`--swap:${-since(pending.at)}ms`, `--turn:${-since(pending.at)}ms`);
-  } else if (pending && can) {
-    state = ' disabled data-waits';
-    style.push(`animation-delay:${WAIT_SHOWN_MS - since(pending.at)}ms`);
-  }
-  if (sent) {
-    state += ' data-sent';
-    style.push(`--swap:${fadeBack(answered) - SWAP_MS - since(answered.ended)}ms`, `--turn:${-since(answered.at)}ms`);
+  if (pending) {
+    // How long ago the move was made. A clock set back since makes that now, not later.
+    const since = Math.max(0, Date.now() - pending.at);
+    if (sending) state = ` disabled data-sending style="--sent:${-since}ms"`;
+    else if (can) state = ` disabled data-waits style="animation-delay:${WAIT_SHOWN_MS - since}ms"`;
   }
   const named = Object.entries(data)
-    .map(([name, value]) => ` data-${name}="${value}"`)
+    .map(([name, value]) => ` data-${name}="${esc(String(value))}"`)
     .join('');
-  const shownLabel = (sending || sent) && busy ? `<span class="sending-label">${label}</span>` : label;
   return (
     `<button${classes ? ` class="${classes}"` : ''}${spoken ? ` aria-label="${spoken}"` : ''}` +
     `${attributes ? ` ${attributes}` : ''} data-act="${act}"${named}` +
-    `${state}${style.length ? ` style="${style.join(';')}"` : ''}>${shownLabel}</button>`
+    `${state}>${sending && busy ? `<span class="sending-label">${label}</span>` : label}</button>`
   );
 }

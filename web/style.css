@@ -463,12 +463,9 @@ p {
   animation: none;
 }
 /* A swatch and a choice keep their words in view while their move is on its
-   way: the color or the layout chosen. The ring turns in the corner, and
-   fades out there when the wait is over. */
+   way: the color or the layout chosen. The ring turns in the corner. */
 .lobby .swatch[data-sending]::after,
-.lobby .swatch[data-sent]::after,
-.lobby .choice[data-sending]::after,
-.lobby .choice[data-sent]::after {
+.lobby .choice[data-sending]::after {
   inset: 6px 6px auto auto;
   width: 0.8em;
   height: 0.8em;
@@ -547,29 +544,24 @@ button:disabled {
    that turns in the middle, where its words were. The words stay, faded
    out, so the button keeps its size and nothing beside it moves. They hold
    for the first 60 ms, so a quick answer changes nothing, then fade out,
-   and the ring fades in after them, growing a little. When the wait ends
-   the same runs backwards from where it had got to (data-sent). The other
-   buttons can't be pressed until the answer comes, but look as they did for
-   the first moments, then dim. Each button is drawn with how far along it
-   is (--swap, --turn and its delay), so drawing the page again doesn't
+   and the ring fades in after them, growing a little. The other buttons
+   can't be pressed until the answer comes, but look as they did for the
+   first moments, then dim. Each button is drawn with how long the move has
+   been on its way (--sent, or its delay), so drawing the page again doesn't
    start a fade, a turn or a wait over. */
-button[data-sending],
-button[data-sent] {
-  position: relative;
-}
-
 button[data-sending]:disabled {
+  position: relative;
   cursor: progress;
   opacity: 1;
 }
 
-button[data-sending] > .sending-label,
-button[data-sent] > .sending-label {
-  animation: sending-swap-words 250ms linear var(--swap, 0ms) both;
+/* Faded out, even where animations are off, so the words never show under the ring. */
+button[data-sending] > .sending-label {
+  opacity: 0;
+  animation: sending-swap-words 250ms linear var(--sent, 0ms) both;
 }
 
-button[data-sending]::after,
-button[data-sent]::after {
+button[data-sending]::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -582,16 +574,8 @@ button[data-sent]::after {
   border-radius: 50%;
   pointer-events: none;
   animation:
-    sending-swap 250ms linear var(--swap, 0ms) both,
-    sending-turn 0.8s linear var(--turn, 0ms) infinite;
-}
-
-/* The wait is over: the same fade, backwards. */
-button[data-sent] > .sending-label {
-  animation-direction: reverse;
-}
-button[data-sent]::after {
-  animation-direction: reverse, normal;
+    sending-swap 250ms linear var(--sent, 0ms) both,
+    sending-turn 0.8s linear var(--sent, 0ms) infinite;
 }
 
 button[data-waits]:disabled {
@@ -599,8 +583,8 @@ button[data-waits]:disabled {
   animation: waits-dim 1ms linear both;
 }
 
-/* As long as SWAP_MS in web/src/sending.ts. The words are gone at 48%, as
-   the ring starts to come, so the two never sit one over the other. */
+/* The words are gone at 48%, as the ring starts to come, so the two never
+   sit one over the other. */
 @keyframes sending-swap-words {
   0%,
   24% {
@@ -651,8 +635,7 @@ button[data-waits]:disabled {
 
 /* A ring that neither turns nor grows, but still fades. */
 @media (prefers-reduced-motion: reduce) {
-  button[data-sending]::after,
-  button[data-sent]::after {
+  button[data-sending]::after {
     animation-name: sending-swap-still, none;
   }
 }
