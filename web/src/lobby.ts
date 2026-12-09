@@ -28,11 +28,14 @@ function seat(v: GameView, i: number): string {
   }
   const you = i === v.you ? ' <em>you</em>' : '';
   const presence = p.bot ? ' <em>bot</em>' : p.connected ? '' : ' <em>away</em>';
+  // A Remove is for its bot, not its seat: another player's Remove can move
+  // the bot up a seat while this one is on its way, and the button that says
+  // so moves with it.
   const button = p.bot
     ? moveButton('removeBot', {
         label: 'Remove',
         busy: 'Removing…',
-        data: { player: i },
+        data: { name: p.name },
         classes: 'remove-bot',
         ariaLabel: `Remove ${esc(p.name)}`,
         busyAriaLabel: `Removing ${esc(p.name)}…`,

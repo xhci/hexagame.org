@@ -254,7 +254,7 @@ function sendMove(
     spot,
     at: Date.now(),
   };
-  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: ui.pending.at };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -422,6 +422,8 @@ function receive(next: GameView, answer: boolean): void {
   ui.recent = recentPieces(ui.recent, previous, next, performance.now());
   checkLostMoves(next);
   if (offersMoved(previous, next)) ui.offersMovedAt = Date.now();
+  // The game has started: the board is drawn where the lobby was (clickSpot).
+  if (previous?.id === next.id && previous.phase === 'lobby' && next.phase !== 'lobby') ui.boardShownAt = Date.now();
   ui.view = next;
 
   normalizeSupplyDrafts(next);
@@ -1237,6 +1239,10 @@ function clickSpot(spot: Spot): void {
   const { view } = ui;
   const { kind, index } = spot;
   if (!view) return;
+  // The second click of a double-click on Start, or on the cover's button,
+  // when the board has just been drawn in its place: in setup it would place
+  // an Outpost the player never chose.
+  if (Date.now() - ui.boardShownAt < DOUBLE_CLICK_MS) return;
   // A click on a spot that does nothing only lets go of the one selected.
   if (!clickable(view, spot)) {
     if (ui.selected) {
@@ -1302,8 +1308,13 @@ function press(button: HTMLButtonElement): void {
   const { view } = ui;
   // The second click of a double-click on a button that has just made a move.
   // Its answer may have come between the two clicks, and left the button to be
-  // pressed again: Draw card, or a supply trade, would be made twice.
-  if (Date.now() - ui.lastMove.at < DOUBLE_CLICK_MS && buttonKey(button.dataset) === ui.lastMove.button) return;
+  // pressed again: Draw card, or a supply trade, would be made twice. In setup
+  // it turns "Pick up Path" into "Pick up Outpost", which would take that too.
+  const { lastMove } = ui;
+  const again =
+    buttonKey(button.dataset) === lastMove.button ||
+    (act === 'pickup' && lastMove.act === 'pickup' && view?.phase === 'setup');
+  if (Date.now() - lastMove.at < DOUBLE_CLICK_MS && again) return;
   switch (act) {
     // Getting into a game, and back into one.
 
@@ -1330,6 +1341,7 @@ function press(button: HTMLButtonElement): void {
     }
     case 'uncover':
       ui.covered = false;
+      ui.boardShownAt = Date.now();
       render();
       return;
 
@@ -1360,11 +1372,16 @@ function press(button: HTMLButtonElement): void {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
       if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
-      const player = Number(button.dataset.player);
-      // A Remove names the bot drawn on its button: another player's Remove may
-      // move it up a seat before the server reads this one.
-      const move =
-        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player, name: view?.players[player]?.name };
+      let move: { action: string; [part: string]: unknown } = { action: 'addBot' };
+      if (act === 'removeBot') {
+        // A Remove names the bot on its button: another player's Remove may move
+        // it up a seat before the server reads this one. The seat it is in now
+        // goes too, for a server that takes a bot by its seat.
+        const { name } = button.dataset;
+        const player = view?.players.findIndex(p => p.bot && p.name === name) ?? -1;
+        if (player < 0) return;
+        move = { action: 'removeBot', player, name };
+      }
       if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
       return;
     }

@@ -69,6 +69,14 @@ const PIECE_SETTLE_MS = 600;
  */
 const BUTTON_SETTLE_MS = 600;
 
+/**
+ * A click on the board does nothing for half a second after the board takes
+ * the lobby's place, so that the second click of a double-click on Start
+ * can't place an Outpost. A player who means to place one is past that; so is
+ * this.
+ */
+const BOARD_SETTLE_MS = 600;
+
 /** How long a move may take to come back from the server and reach every page. */
 const MOVE_TIMEOUT_MS = 10_000;
 
@@ -608,6 +616,7 @@ async function sitDown(): Promise<void> {
 
   // Any player can start the game: Cy does, on the phone.
   await move(2, 'the game started', page => button(page, 'Start game').click());
+  await sleep(BOARD_SETTLE_MS);
   await checkPages();
 }
 
