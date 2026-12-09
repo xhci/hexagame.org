@@ -1486,7 +1486,8 @@ test('the turn panel says whose turn it is, then the step', async () => {
     const [, title, step] = /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(
       table.page.app.innerHTML,
     )!;
-    return [title.replace(/<[^>]+>/g, ''), step];
+    // The words a player reads: the spans that set a name apart are taken out.
+    return [title.replace(/<\/?span[^>]*>/g, ''), step];
   };
   assert.deepEqual(lines({}), ['Your turn', 'Roll dice']);
   assert.deepEqual(lines({ rolled: [2, 3] }), ['Your turn', 'Action phase']);
