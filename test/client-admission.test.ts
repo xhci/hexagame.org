@@ -2657,6 +2657,28 @@ const pressOn =
   (act: string, data: Record<string, string> = {}) =>
     page.click(act, { dataset: { act, ...data }, disabled: false, textContent: '' });
 
+/**
+ * Presses the button the page draws for `act` whose `data-` attributes say
+ * `data`, with every `data-` attribute it is drawn with in its `dataset`, as
+ * a browser's click would give it: those that say how it is drawn too.
+ */
+const pressDrawnOn =
+  (page: ReturnType<typeof browser>) =>
+  (act: string, data: Record<string, string> = {}) => {
+    const unescape = (value: string) =>
+      value.replace(/&(amp|lt|gt|quot|#39);/g, (_, name: string) => {
+        return { amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[name]!;
+      });
+    for (const [tag] of page.app.innerHTML.matchAll(/<button\b[^>]*>/g)) {
+      const dataset: Record<string, string> = Object.fromEntries(
+        Array.from(tag.matchAll(/ data-([\w-]+)(?:="([^"]*)")?/g), ([, name, value = '']) => [name, unescape(value)]),
+      );
+      if (dataset.act !== act || Object.entries(data).some(([name, value]) => dataset[name] !== value)) continue;
+      return page.click(act, { dataset, disabled: / disabled\b/.test(tag), textContent: '' });
+    }
+    assert.fail(`no ${act} button drawn with ${JSON.stringify(data)}`);
+  };
+
 test('each button that makes a move says so while the move is on its way, and the rest wait', async () => {
   const game = adasTurn();
   game.rolled = null;
@@ -2954,14 +2976,17 @@ async function lobbyPage() {
 test('a Remove that seats the player again is answered by the whole view that comes with it', async () => {
   const { page, lobby, ada, show, syncs, moves } = await lobbyPage();
   const html = () => page.app.innerHTML;
-  const press = pressOn(page);
+  const press = pressDrawnOn(page);
 
   await press('removeBot', { player: '1' });
   assert.match(
     html(),
-    /data-act="removeBot" data-player="1" disabled data-sending style="[^"]*"><span class="sending-label">/,
+    /data-act="removeBot" data-player="1" data-bot="Bot Ada" disabled data-sending style="[^"]*"><span class="sending-label">/,
   );
-  assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
+  assert.match(
+    html(),
+    /aria-label="Removing Bot Ada…" data-act="removeBot" data-player="1" [^>]*disabled data-sending/,
+  );
   // The bot was ahead of Ada, so the server seats her again and sends her
   // whole view, which says it was her move, from the seat she has now.
   applyAction(lobby, 2, { action: 'removeBot', player: 1 }, () => 0.5);
@@ -3017,7 +3042,7 @@ test('a move waits for the whole view the page asked for, even when another come
 
 test('a double-click on Remove or + Add a bot removes or adds one bot, however soon the answer comes', async () => {
   const { page, lobby, ada, answer, moves } = await lobbyPage();
-  const press = pressOn(page);
+  const press = pressDrawnOn(page);
 
   await press('removeBot', { player: '3' });
   applyAction(lobby, ada(), { action: 'removeBot', player: 3 }, () => 0.5);
@@ -3036,13 +3061,33 @@ test('a double-click on Remove or + Add a bot removes or adds one bot, however s
   assert.deepEqual(moves(), ['removeBot', 'addBot', 'removeBot'], 'a later click does');
 });
 
+test('the bot that moves up into a removed bot’s seat does not seem to come back from the Remove', async () => {
+  const { page, lobby, ada, show, answer } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  // Bo removes the bot ahead of Ada and adds another: two bots sit one after the other, after her.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+  applyAction(lobby, 0, { action: 'addBot' }, () => 0.5);
+  answer(0, 'addBot');
+  assert.deepEqual(
+    lobby.players.map(p => p.name),
+    ['Bo', 'Ada', 'Bot Bea', 'Bot Cy'],
+  );
+
+  await pressDrawnOn(page)('removeBot', { player: '2' });
+  page.later(150);
+  applyAction(lobby, ada(), { action: 'removeBot', player: 2, name: 'Bot Bea' }, () => 0.5);
+  answer(ada(), 'removeBot');
+  assert.match(html(), /aria-label="Remove Bot Cy" data-act="removeBot" data-player="2" data-bot="Bot Cy">Remove</);
+});
+
 test('a Remove names the bot on its button, which another player’s Remove may move up a seat before it is read', async () => {
   const { page, socket, lobby, ada } = await lobbyPage();
   assert.deepEqual(
     lobby.players.map(p => p.name),
     ['Bo', 'Bot Ada', 'Ada', 'Bot Bea'],
   );
-  await pressOn(page)('removeBot', { player: '3' });
+  await pressDrawnOn(page)('removeBot', { player: '3' });
   const sent = socket.sent.at(-1);
   assert.deepEqual(sent, { action: 'removeBot', player: 3, name: 'Bot Bea' });
   // Bo removes the bot ahead of it before the server reads Ada's: Bot Bea moves up to seat 2.
@@ -3166,6 +3211,59 @@ test('a double-click on Draw card or a supply trade makes one move, however soon
   page.later(600);
   await press('supply', { rate: '4' });
   assert.deepEqual(moves(), ['buyProgress', 'supply', 'supply'], 'a later click does');
+
+  const trade = table.socket.sent.at(-1);
+  answer({ action: 'supply', give: trade.give, get: trade.get });
+
+  // An answer that comes once the ring has begun to come in leaves the button
+  // fading back, and the second click is on the button as it is drawn then.
+  page.later(600);
+  await press('buyProgress');
+  page.later(150);
+  answer({ action: 'buyProgress' });
+  assert.match(html(), /data-act="buyProgress" data-sent style=/);
+  await pressDrawnOn(page)('buyProgress');
+  assert.deepEqual(moves(), ['buyProgress', 'supply', 'supply', 'buyProgress'], 'that click draws no second card');
+});
+
+test('a button pressed again as its ring fades back takes up from there, and is drawn as it was once it is done', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressDrawnOn(page);
+  /** The server makes the move and says so. */
+  const answer = (action: Parameters<typeof applyAction>[2]) => {
+    applyAction(game, 0, action, () => 0.5);
+    table.update(game, { player: 0, action: action.action });
+  };
+  table.show(game);
+
+  await press('buyProgress');
+  page.later(400);
+  answer({ action: 'buyProgress' });
+  // The ring had come all the way in, so it takes the whole 250 ms to fade back.
+  assert.match(html(), /data-act="buyProgress" data-sent style="--swap:0ms;--turn:-400ms">/);
+  page.later(150);
+  await press('buyProgress');
+  assert.match(
+    html(),
+    /aria-label="Drawing…" data-act="buyProgress" disabled data-sending style="--swap:-100ms;--turn:-550ms">/,
+    'pressed again with 100 ms of its fade back left, it fades in from there, its ring turning on as it was',
+  );
+  page.later(50);
+  answer({ action: 'buyProgress' });
+  assert.match(
+    html(),
+    /data-act="buyProgress" data-sent style="--swap:-100ms;--turn:-600ms">/,
+    'and once answered, fades back from as far as it got',
+  );
+
+  // Nothing else draws the page again, but the button comes back all the same.
+  await page.runFor(149);
+  assert.match(html(), /data-act="buyProgress" data-sent /);
+  await page.runFor(1);
+  assert.match(html(), /data-act="buyProgress">Draw card/);
 });
 
 test('once Resource Seizure or Discovery is played, its choices and Cancel wait for the answer', async () => {

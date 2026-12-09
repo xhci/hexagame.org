@@ -27,14 +27,25 @@ export interface PendingMove {
   spot: Spot | null;
   /** When the player made it. */
   at: number;
+  /**
+   * When its button's words would have begun to fade into its ring, had they
+   * started from nothing, and when its ring began to turn (sending.ts,
+   * ringFrom). Both are `at`, unless the button was pressed again while its
+   * ring was still fading back from its last move: then they take up from
+   * where that had got to.
+   */
+  swap: number;
+  turn: number;
 }
 
 /** A move whose wait has ended: answered, refused, or let go of. */
 export interface AnsweredMove {
   /** The button it was made with, as sending.ts names one. */
   button: string;
-  /** When the player made it. */
-  at: number;
+  /** How far, in ms of the fade, its button's ring had come in when the wait ended. */
+  shown: number;
+  /** When its ring began to turn. */
+  turn: number;
   /** When its wait ended. */
   ended: number;
 }
@@ -75,7 +86,8 @@ export const ui = {
   pending: null as PendingMove | null,
   /**
    * The last move that was on its way, and when its wait ended, so that its
-   * button can bring its words back gently (sending.ts).
+   * button can bring its words back gently (sending.ts). Null once they are
+   * back.
    */
   answered: null as AnsweredMove | null,
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */

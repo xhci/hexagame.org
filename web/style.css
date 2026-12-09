@@ -463,9 +463,12 @@ p {
   animation: none;
 }
 /* A swatch and a choice keep their words in view while their move is on its
-   way: the color or the layout chosen. The ring turns in the corner. */
+   way: the color or the layout chosen. The ring turns in the corner, and
+   fades back there. */
 .lobby .swatch[data-sending]::after,
-.lobby .choice[data-sending]::after {
+.lobby .choice[data-sending]::after,
+.lobby .swatch[data-sent]::after,
+.lobby .choice[data-sent]::after {
   inset: 6px 6px auto auto;
   width: 0.8em;
   height: 0.8em;
@@ -596,8 +599,8 @@ button[data-waits]:disabled {
   animation: waits-dim 1ms linear both;
 }
 
-/* As long as SWAP_MS in web/src/sending.ts. The words are gone before the
-   ring comes, so the two never sit one over the other. */
+/* As long as SWAP_MS in web/src/sending.ts. The words are gone by 52%, when
+   the ring begins to come, so the two never sit one over the other. */
 @keyframes sending-swap-words {
   0%,
   24% {
@@ -612,7 +615,7 @@ button[data-waits]:disabled {
 
 @keyframes sending-swap {
   0%,
-  48% {
+  52% {
     opacity: 0;
     scale: 0.75;
     animation-timing-function: ease-out;
@@ -625,7 +628,7 @@ button[data-waits]:disabled {
 
 @keyframes sending-swap-still {
   0%,
-  48% {
+  52% {
     opacity: 0;
     animation-timing-function: ease-out;
   }

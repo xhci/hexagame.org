@@ -32,7 +32,9 @@ function seat(v: GameView, i: number): string {
     ? moveButton('removeBot', {
         label: 'Remove',
         busy: 'Removing…',
-        data: { player: i },
+        // The seat alone would name another bot's button once this one has
+        // gone, and that button would seem to come back from the move.
+        data: { player: i, bot: p.name },
         classes: 'remove-bot',
         ariaLabel: `Remove ${esc(p.name)}`,
         busyAriaLabel: `Removing ${esc(p.name)}…`,

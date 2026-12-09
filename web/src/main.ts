@@ -76,7 +76,7 @@ import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
-import { buttonKey } from './sending.ts';
+import { answeredMove, buttonKey, ringFrom } from './sending.ts';
 import {
   gameLog,
   piecesLeftRow,
@@ -218,6 +218,8 @@ function say(message: object): void {
 }
 
 let answerTimer = 0;
+/** Draws the button the last move was made with as it was, once its ring has faded back (settle). */
+let fadedTimer = 0;
 /**
  * How many whole views the page has asked for (`sync`) and not had yet.
  * Another player's move can bring a whole view in between, when it changes
@@ -247,14 +249,11 @@ function sendMove(
 ): boolean {
   if (!canSend()) return false;
   const { button, spot = null } = from;
-  ui.pending = {
-    message,
-    // A click on the board is named as the button that makes the same move would be.
-    button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
-    spot,
-    at: Date.now(),
-  };
-  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  // A click on the board is named as the button that makes the same move would be.
+  const key = buttonKey(button ? button.dataset : { act: message.action, ...spot });
+  const at = Date.now();
+  ui.pending = { message, button: key, spot, at, ...ringFrom(key, at) };
+  ui.lastMove = { button: key, at };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -265,7 +264,16 @@ function sendMove(
 /** The move on its way has been answered, or won't be: the player can make another. */
 function settle(): void {
   const { pending } = ui;
-  if (pending) ui.answered = { button: pending.button, at: pending.at, ended: Date.now() };
+  if (pending) {
+    const answered = (ui.answered = answeredMove(pending, Date.now()));
+    // The button it was made with is drawn as it was once its ring has faded
+    // back, though nothing else may draw the page again by then.
+    clearTimeout(fadedTimer);
+    fadedTimer = window.setTimeout(() => {
+      ui.answered = null;
+      render();
+    }, answered.shown);
+  }
   ui.pending = null;
   clearTimeout(answerTimer);
 }
