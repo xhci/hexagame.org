@@ -7,6 +7,11 @@
 // Those others look as they did for the first WAIT_SHOWN_MS and only then
 // dim, so that an answer that comes quickly, as nearly all do, makes nothing
 // on the page flicker.
+//
+// The button pressed says so with a turning ring in place of its words, and
+// keeps its size. "Rolling…" with a ring beside it is seldom the width of
+// "Roll dice", so a button that showed that grew or shrank, and moved what
+// was beside it. A screen reader is told the words instead.
 
 import { ui } from './state.ts';
 
@@ -30,7 +35,11 @@ export function buttonKey(data: ButtonData): string {
 export interface MoveButton {
   /** What is inside it, as markup. */
   label: string;
-  /** What it says in place of `label` while its own move is on its way. One without keeps its label. */
+  /**
+   * What a screen reader says it is doing while its own move is on its way,
+   * when a ring is in the place of `label`. A button without keeps `label` in
+   * view, and the stylesheet must give its ring a place that covers none of it.
+   */
   busy?: string;
   /** Whether the rules would let the move be made now. */
   can?: boolean;
@@ -51,7 +60,9 @@ export interface MoveButton {
  * A button that sends the move `act` when it is pressed. While a move is on
  * its way it can't be pressed: `data-sending` marks the one the move was
  * made with, and `data-waits` the others that could be pressed if not for
- * that, with how long each has still to look as it did.
+ * that, with how long each has still to look as it did. The one the move was
+ * made with keeps `label`, unseen in `.sending-label`, so that it stays the
+ * size it was.
  */
 export function moveButton(act: string, button: MoveButton): string {
   const { label, busy, can = true, data = {}, classes, ariaLabel, busyAriaLabel, attributes } = button;
@@ -69,6 +80,6 @@ export function moveButton(act: string, button: MoveButton): string {
   return (
     `<button${classes ? ` class="${classes}"` : ''}${spoken ? ` aria-label="${spoken}"` : ''}` +
     `${attributes ? ` ${attributes}` : ''} data-act="${act}"${named}` +
-    `${state}>${sending && busy ? busy : label}</button>`
+    `${state}>${sending && busy ? `<span class="sending-label">${label}</span>` : label}</button>`
   );
 }

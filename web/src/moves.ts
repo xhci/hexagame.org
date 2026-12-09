@@ -21,6 +21,8 @@ import type { Spot } from './state.ts';
 export interface Move {
   action: string;
   label: string;
+  /** What its button in the side panel says to a screen reader while the move is on its way. */
+  busy?: string;
   cost?: Partial<Hand>;
   affordable: boolean;
 }
@@ -54,6 +56,7 @@ export function moveFor(v: GameView, spot: Spot): Move | null {
     return {
       action: 'link',
       label: v.freePaths ? 'Build free Path' : 'Build Path',
+      busy: v.freePaths ? 'Building free Path…' : 'Building Path…',
       cost: v.freePaths ? undefined : PATH_COST,
       affordable: !!v.freePaths || can(PATH_COST),
     };
@@ -62,10 +65,22 @@ export function moveFor(v: GameView, spot: Spot): Move | null {
   if (kind === 'corner') {
     const corner = v.corners[index];
     if (canBuildOutpost(v, index, v.you) && hasPiece(v, v.you, 'outpost')) {
-      return { action: 'build', label: 'Build Outpost', cost: OUTPOST_COST, affordable: can(OUTPOST_COST) };
+      return {
+        action: 'build',
+        label: 'Build Outpost',
+        busy: 'Building Outpost…',
+        cost: OUTPOST_COST,
+        affordable: can(OUTPOST_COST),
+      };
     }
     if (corner.owner === v.you && !corner.town && hasPiece(v, v.you, 'town')) {
-      return { action: 'upgrade', label: 'Upgrade to Town', cost: TOWN_COST, affordable: can(TOWN_COST) };
+      return {
+        action: 'upgrade',
+        label: 'Upgrade to Town',
+        busy: 'Upgrading to Town…',
+        cost: TOWN_COST,
+        affordable: can(TOWN_COST),
+      };
     }
   }
   return null;
@@ -103,4 +118,10 @@ export function asksFirst(v: GameView, spot: Spot): boolean {
 export function pickUpLabel(v: GameView, { kind, index }: Spot): string {
   if (kind === 'link') return 'Pick up Path';
   return v.corners[index].town ? 'Turn back into an Outpost' : 'Pick up Outpost';
+}
+
+/** What the button of `pickUpLabel` says to a screen reader while its move is on its way. */
+export function pickingUpLabel(v: GameView, { kind, index }: Spot): string {
+  if (kind === 'link') return 'Picking up Path…';
+  return v.corners[index].town ? 'Turning back into an Outpost…' : 'Picking up Outpost…';
 }
