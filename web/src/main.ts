@@ -76,7 +76,7 @@ import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
-import { buttonKey } from './sending.ts';
+import { buttonKey, fadeFrom, fadeLeft } from './sending.ts';
 import {
   gameLog,
   piecesLeftRow,
@@ -247,14 +247,12 @@ function sendMove(
 ): boolean {
   if (!canSend()) return false;
   const { button, spot = null } = from;
-  ui.pending = {
-    message,
-    // A click on the board is named as the button that makes the same move would be.
-    button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
-    spot,
-    at: Date.now(),
-  };
-  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  // A click on the board is named as the button that makes the same move would be.
+  const key = buttonKey(button ? button.dataset : { act: message.action, ...spot });
+  const label = esc(button?.getAttribute('aria-label') ?? '');
+  const at = Date.now();
+  ui.pending = { message, button: key, label, spot, at, ...fadeFrom(key, label, at) };
+  ui.lastMove = { button: key, at };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -265,9 +263,35 @@ function sendMove(
 /** The move on its way has been answered, or won't be: the player can make another. */
 function settle(): void {
   const { pending } = ui;
-  if (pending) ui.answered = { button: pending.button, at: pending.at, ended: Date.now() };
   ui.pending = null;
   clearTimeout(answerTimer);
+  if (!pending) return;
+  // Its button fades back into its words (sending.ts).
+  const { button, label, swapAt, turnAt } = pending;
+  ui.answered = ui.answered.filter(move => move.button !== button || move.label !== label);
+  ui.answered.push({ button, label, swapAt, turnAt, ended: Date.now() });
+  endFadesBack();
+}
+
+let fadeBackTimer = 0;
+/**
+ * Lets go of each move whose button has faded back into its words, and takes
+ * `data-sent` off that button: without it the button is as it was, and its
+ * ring stops turning out of sight. The page isn't drawn again for this, as
+ * that could lose a click begun on another button. Then waits for the next
+ * fade back to end.
+ */
+function endFadesBack(): void {
+  const now = Date.now();
+  ui.answered = ui.answered.filter(move => fadeLeft(move, now) > 0);
+  app.querySelectorAll<HTMLButtonElement>('button[data-sent]').forEach(button => {
+    const key = buttonKey(button.dataset);
+    const label = esc(button.getAttribute('aria-label') ?? '');
+    if (!ui.answered.some(move => move.button === key && move.label === label)) button.removeAttribute('data-sent');
+  });
+  clearTimeout(fadeBackTimer);
+  if (!ui.answered.length) return;
+  fadeBackTimer = window.setTimeout(endFadesBack, Math.min(...ui.answered.map(move => fadeLeft(move, now))));
 }
 
 /**

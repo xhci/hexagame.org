@@ -463,9 +463,12 @@ p {
   animation: none;
 }
 /* A swatch and a choice keep their words in view while their move is on its
-   way: the color or the layout chosen. The ring turns in the corner. */
+   way: the color or the layout chosen. The ring turns in the corner, and
+   fades back there once the move is answered. */
 .lobby .swatch[data-sending]::after,
-.lobby .choice[data-sending]::after {
+.lobby .choice[data-sending]::after,
+.lobby .swatch[data-sent]::after,
+.lobby .choice[data-sent]::after {
   inset: 6px 6px auto auto;
   width: 0.8em;
   height: 0.8em;
@@ -549,7 +552,8 @@ button:disabled {
    buttons can't be pressed until the answer comes, but look as they did for
    the first moments, then dim. Each button is drawn with how far along it
    is (--swap, --turn and its delay), so drawing the page again doesn't
-   start a fade, a turn or a wait over. */
+   start a fade, a turn or a wait over, and with how long the fade takes
+   (--swap-length, SWAP_MS in sending.ts, which reckons --swap with it). */
 button[data-sending],
 button[data-sent] {
   position: relative;
@@ -562,7 +566,7 @@ button[data-sending]:disabled {
 
 button[data-sending] > .sending-label,
 button[data-sent] > .sending-label {
-  animation: sending-swap-words 250ms linear var(--swap, 0ms) both;
+  animation: sending-swap-words var(--swap-length) linear var(--swap, 0ms) both;
 }
 
 button[data-sending]::after,
@@ -579,7 +583,7 @@ button[data-sent]::after {
   border-radius: 50%;
   pointer-events: none;
   animation:
-    sending-swap 250ms linear var(--swap, 0ms) both,
+    sending-swap var(--swap-length) linear var(--swap, 0ms) both,
     sending-turn 0.8s linear var(--turn, 0ms) infinite;
 }
 
@@ -591,13 +595,21 @@ button[data-sent]::after {
   animation-direction: reverse, normal;
 }
 
+/* Where each fade ends, for a browser that runs no animations: while the
+   move is on its way the ring alone, and after it the words alone. Running,
+   the fades hold these at their ends. */
+button[data-sending] > .sending-label,
+button[data-sent]::after {
+  opacity: 0;
+}
+
 button[data-waits]:disabled {
   opacity: 1;
   animation: waits-dim 1ms linear both;
 }
 
-/* As long as SWAP_MS in web/src/sending.ts. The words are gone before the
-   ring comes, so the two never sit one over the other. */
+/* The words are gone before the ring comes, so the two never sit one over
+   the other. */
 @keyframes sending-swap-words {
   0%,
   24% {
@@ -612,7 +624,7 @@ button[data-waits]:disabled {
 
 @keyframes sending-swap {
   0%,
-  48% {
+  52% {
     opacity: 0;
     scale: 0.75;
     animation-timing-function: ease-out;
@@ -625,7 +637,7 @@ button[data-waits]:disabled {
 
 @keyframes sending-swap-still {
   0%,
-  48% {
+  52% {
     opacity: 0;
     animation-timing-function: ease-out;
   }

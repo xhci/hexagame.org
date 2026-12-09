@@ -23,18 +23,27 @@ export interface PendingMove {
   message: { action: string; [part: string]: unknown };
   /** The button it was made with, as sending.ts names one, so that the button can say so. */
   button: string;
+  /**
+   * That button's `aria-label`, as markup, or '' for none. A button whose
+   * key names a seat or a card can, once the page changes, name another:
+   * this says which it was.
+   */
+  label: string;
   /** The corner, edge or tile it was made on, if it was made on one, which the board marks. */
   spot: Spot | null;
   /** When the player made it. */
   at: number;
+  /**
+   * When the button's words would have begun to fade into its ring, and its
+   * ring to turn, for each to be where it is (sending.ts, fadeFrom). Each is
+   * `at`, unless the button was still fading back from its last move.
+   */
+  swapAt: number;
+  turnAt: number;
 }
 
-/** A move whose wait has ended: answered, refused, or let go of. */
-export interface AnsweredMove {
-  /** The button it was made with, as sending.ts names one. */
-  button: string;
-  /** When the player made it. */
-  at: number;
+/** A move whose wait has ended, answered, refused, or let go of, while its button fades back. */
+export interface AnsweredMove extends Pick<PendingMove, 'button' | 'label' | 'swapAt' | 'turnAt'> {
   /** When its wait ended. */
   ended: number;
 }
@@ -74,10 +83,11 @@ export const ui = {
   /** The move that is on its way to the server. Another waits for its answer. */
   pending: null as PendingMove | null,
   /**
-   * The last move that was on its way, and when its wait ended, so that its
-   * button can bring its words back gently (sending.ts).
+   * The moves whose wait has ended, and when, while their buttons bring their
+   * words back gently (sending.ts). One button can still be fading back as
+   * the next move's ends.
    */
-  answered: null as AnsweredMove | null,
+  answered: [] as AnsweredMove[],
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */
   selectedCard: null as number | null,
   discoveryChoices: ['', ''] as [Resource | '', Resource | ''],
