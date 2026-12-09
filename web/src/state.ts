@@ -75,7 +75,8 @@ export const ui = {
   pending: null as PendingMove | null,
   /**
    * The last move that was on its way, and when its wait ended, so that its
-   * button can bring its words back gently (sending.ts).
+   * button can bring its words back gently (sending.ts). Null once that is
+   * over, or when another player takes a seat it could name.
    */
   answered: null as AnsweredMove | null,
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */

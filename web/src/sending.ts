@@ -16,11 +16,12 @@
 // The words and the ring take SWAP_MS to change places. The words hold for
 // its first quarter, so that an answer that comes in a few hundredths of a
 // second changes nothing, then fade out, and the ring fades in after them.
-// When the wait ends, the same runs backwards from as far as it had come. The page is drawn whole again whenever anything changes, so
-// each drawing of the button says how far along its fade is, and how far its
-// ring has turned, and neither starts over.
+// When the wait ends, the same runs backwards from as far as it had come. The
+// page is drawn whole again whenever anything changes, so each drawing of the
+// button says how far along its fade is, and how far its ring has turned, and
+// neither starts over.
 
-import { ui } from './state.ts';
+import { type AnsweredMove, ui } from './state.ts';
 
 /** How long the buttons that must wait for an answer look as they did before. */
 export const WAIT_SHOWN_MS = 300;
@@ -32,11 +33,18 @@ export const SWAP_MS = 250;
 type ButtonData = Record<string, string | number | null | undefined>;
 
 /**
+ * The `data-` attributes moveButton marks a button's state with. They say how
+ * it is drawn, not which button it is, so they are no part of its name.
+ */
+const STATE_DATA = ['sending', 'waits', 'sent'];
+
+/**
  * Names a button by its `data-` attributes, `act` among them. The page gives
  * it a pressed button's `dataset`, and the button's drawing the same values.
  */
 export function buttonKey(data: ButtonData): string {
   return Object.keys(data)
+    .filter(name => !STATE_DATA.includes(name))
     .sort()
     .map(name => `${name}=${data[name]}`)
     .join('&');
@@ -67,6 +75,16 @@ export interface MoveButton {
 }
 
 /**
+ * How long the button a move was made with takes, once its wait has ended, to
+ * fade its ring back into its words: as long as the ring had taken to fade in.
+ * The fade back is the same fade, run backwards from there. 0 when the answer
+ * came before the ring began to show, or the clock was set back meanwhile.
+ */
+export function fadeBack(answered: AnsweredMove): number {
+  return Math.min(Math.max(0, answered.ended - answered.at), SWAP_MS);
+}
+
+/**
  * A button that sends the move `act` when it is pressed. While a move is on
  * its way it can't be pressed: `data-sending` marks the one the move was
  * made with, and `data-waits` the others that could be pressed if not for
@@ -82,25 +100,26 @@ export function moveButton(act: string, button: MoveButton): string {
   const { label, busy, can = true, data = {}, classes, ariaLabel, busyAriaLabel, attributes } = button;
   const { pending, answered } = ui;
   const now = Date.now();
+  // How long ago `time` was. The clock can be set back, but no time before
+  // now is in the future: what was under way is as it was at its start.
+  const since = (time: number) => Math.max(0, now - time);
   const key = buttonKey({ act, ...data });
   const sending = pending?.button === key;
-  // How far the ring had faded in when the wait ended. The fade back runs as
-  // the same fade backwards, from there.
-  const shown = answered ? Math.min(answered.ended - answered.at, SWAP_MS) : 0;
-  const sent = !sending && answered?.button === key && now - answered.ended < shown;
+  const sent =
+    !sending && answered?.button === key && now >= answered.ended && now - answered.ended < fadeBack(answered);
   const spoken = sending && busy ? (busyAriaLabel ?? busy) : ariaLabel;
   let state = can ? '' : ' disabled';
   const style: string[] = [];
   if (sending) {
     state = ' disabled data-sending';
-    style.push(`--swap:${pending.at - now}ms`, `--turn:${pending.at - now}ms`);
+    style.push(`--swap:${-since(pending.at)}ms`, `--turn:${-since(pending.at)}ms`);
   } else if (pending && can) {
     state = ' disabled data-waits';
-    style.push(`animation-delay:${WAIT_SHOWN_MS - (now - pending.at)}ms`);
+    style.push(`animation-delay:${WAIT_SHOWN_MS - since(pending.at)}ms`);
   }
   if (sent) {
     state += ' data-sent';
-    style.push(`--swap:${shown - SWAP_MS - (now - answered.ended)}ms`, `--turn:${answered.at - now}ms`);
+    style.push(`--swap:${fadeBack(answered) - SWAP_MS - since(answered.ended)}ms`, `--turn:${-since(answered.at)}ms`);
   }
   const named = Object.entries(data)
     .map(([name, value]) => ` data-${name}="${value}"`)

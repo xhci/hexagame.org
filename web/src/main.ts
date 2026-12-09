@@ -76,7 +76,7 @@ import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
-import { buttonKey } from './sending.ts';
+import { buttonKey, fadeBack } from './sending.ts';
 import {
   gameLog,
   piecesLeftRow,
@@ -262,12 +262,40 @@ function sendMove(
   return true;
 }
 
-/** The move on its way has been answered, or won't be: the player can make another. */
+let fadeBackTimer = 0;
+
+/**
+ * The move on its way has been answered, or won't be: the player can make
+ * another. The button it was made with fades its ring back into its words
+ * (sending.ts), and is drawn once more as that ends, as nothing else may
+ * draw the page for a while.
+ */
 function settle(): void {
   const { pending } = ui;
-  if (pending) ui.answered = { button: pending.button, at: pending.at, ended: Date.now() };
   ui.pending = null;
   clearTimeout(answerTimer);
+  if (!pending) return;
+  const answered = { button: pending.button, at: pending.at, ended: Date.now() };
+  const fade = fadeBack(answered);
+  clearTimeout(fadeBackTimer);
+  // An answer that came at once leaves nothing to fade back.
+  ui.answered = fade ? answered : null;
+  if (!fade) return;
+  fadeBackTimer = window.setTimeout(() => {
+    if (ui.answered !== answered) return;
+    ui.answered = null;
+    render();
+  }, fade);
+}
+
+/**
+ * Whether a seat taken in both views has another player in the second, or the
+ * views are of different games. A button that names a seat, such as a bot's
+ * Remove, is then for someone else.
+ */
+function seatsChanged(previous: GameView | null, next: GameView): boolean {
+  if (!previous || previous.id !== next.id) return true;
+  return next.players.some((p, i) => i < previous.players.length && previous.players[i].name !== p.name);
 }
 
 /**
@@ -405,6 +433,10 @@ function receive(next: GameView, answer: boolean): void {
     }
     settle();
   }
+  // Buttons are named by what they do (sending.ts), and a bot's Remove by its
+  // seat. When another player moves into a seat, the button drawn there with
+  // the name of the one pressed is not it, and doesn't fade back as if it were.
+  if (ui.answered && seatsChanged(previous, next)) ui.answered = null;
   const hadDiscard = !!previous?.discards[previous.you];
   const previousProgress = previous && previous.id === next.id ? previous.progressCards.length : null;
   const warning = resourceWarning(previous, next);

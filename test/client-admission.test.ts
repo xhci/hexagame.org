@@ -2754,6 +2754,81 @@ test('each button that makes a move says so while the move is on its way, and th
   );
 });
 
+test('a button fading back into its words is the same button: a double-click on it makes one move', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  const moves = () =>
+    table.socket.sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['buyProgress', 'supply'].includes(a));
+  table.show(game);
+
+  // The answer comes 100 ms after the first click, and the button is drawn
+  // fading back, with `data-sent`, when the second comes.
+  await press('buyProgress');
+  page.later(100);
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  assert.match(html(), /data-act="buyProgress" data-sent /);
+  await press('buyProgress', { sent: '' });
+  assert.deepEqual(moves(), ['buyProgress'], 'the second click draws no second card');
+
+  // A click on a button still marked so is named as the button is, and shows its move on its way.
+  page.later(600);
+  await press('supply', { rate: '4', sent: '' });
+  assert.deepEqual(moves(), ['buyProgress', 'supply']);
+  assert.match(html(), /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending /);
+});
+
+test('once its ring has faded back into its words, the button is drawn as it was, with nothing else to draw the page', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  table.show(game);
+
+  await pressOn(page)('buyProgress');
+  page.later(100);
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  assert.match(
+    html(),
+    /data-act="buyProgress" data-sent style="--swap:-150ms;--turn:-100ms"><span class="sending-label">/,
+  );
+  await page.runFor(100);
+  assert.match(html(), /data-act="buyProgress">Draw card/, 'its ring no longer turns, unseen');
+});
+
+test('a clock set back neither holds a button in its fade nor starts one over', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  table.show(game);
+
+  await press('buyProgress');
+  page.later(100);
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  page.later(-5000);
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(html(), /data-act="buyProgress">Draw card/, 'the fade back is over, not still to come');
+
+  await press('supply', { rate: '4' });
+  page.later(-1000);
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(
+    html(),
+    /data-act="supply" data-rate="4" disabled data-sending style="--swap:0ms;--turn:0ms">/,
+    'the move is as far on its way as when it was made',
+  );
+  assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:300ms">/);
+});
+
 test('a click that builds draws the piece on its spot at once, and the board takes no other until it is there', async () => {
   const game = adasTurn();
   const corner = roomForOutpost(game);
@@ -3013,6 +3088,33 @@ test('a move waits for the whole view the page asked for, even when another come
   show();
   await press('addBot');
   assert.deepEqual(moves(), ['addBot']);
+});
+
+test('a bot that moves up into the seat of the one removed does not fade back as if its Remove was pressed', async () => {
+  const { page, socket, lobby, ada, show, answer } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  const press = pressOn(page);
+  // Bo removes the bot ahead of Ada and adds another: two bots sit after her.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
+  applyAction(lobby, 0, { action: 'addBot' }, () => 0.5);
+  show({ player: 0, action: 'addBot' });
+  const [, , removed, movesUp] = lobby.players.map(p => p.name);
+
+  await press('removeBot', { player: '2' });
+  page.later(100);
+  applyAction(lobby, ada(), socket.sent.at(-1), () => 0.5);
+  answer(ada(), 'removeBot');
+  assert.equal(lobby.players[2].name, movesUp, `${removed} is gone, and ${movesUp} sits in its seat`);
+  assert.doesNotMatch(html(), /data-sent/);
+  assert.match(html(), /data-act="removeBot" data-player="2">Remove</);
+
+  // A swatch keeps its seat's player, and fades its ring out in its corner.
+  page.later(600);
+  await press('color', { color: '2' });
+  page.later(100);
+  applyAction(lobby, ada(), { action: 'color', color: 2 }, () => 0.5);
+  answer(ada(), 'color');
+  assert.match(html(), /data-act="color" data-color="2" disabled data-sent /);
 });
 
 test('a double-click on Remove or + Add a bot removes or adds one bot, however soon the answer comes', async () => {
