@@ -1897,7 +1897,11 @@ test('a double-click on the start button sends one start, and a refusal brings t
   const starts = () => socket.sent.filter((message: { action: string }) => message.action === 'start').length;
 
   await page.click('start');
-  assert.match(page.app.innerHTML, /data-act="start" disabled data-sending>Starting…</, 'the button says so at once');
+  assert.match(
+    page.app.innerHTML,
+    /aria-label="Starting…" data-act="start" disabled data-sending><span class="sending-label">Start game</,
+    'the button says so at once',
+  );
   assert.match(
     page.app.innerHTML,
     /data-act="numbers" data-numbers="random" disabled data-waits/,
@@ -2669,13 +2673,18 @@ test('each button that makes a move says so while the move is on its way, and th
   table.show(game);
 
   await press('roll');
-  assert.match(html(), /data-act="roll" disabled data-sending>Rolling…</);
+  assert.match(
+    html(),
+    /aria-label="Rolling…" data-act="roll" disabled data-sending><span class="sending-label">Roll dice<\/span><\/button>/,
+    'its words stay, unseen, so that it keeps its size, and a screen reader is told what it is doing',
+  );
   assert.match(html(), /data-act="end" disabled>End turn</, 'a button that could not be pressed anyway is as it was');
   answer({ action: 'roll' });
   assert.match(html(), /data-act="roll" disabled>Roll dice</);
 
   await press('supply', { rate: '4' });
-  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  const trading = /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending>/;
+  assert.match(html(), trading);
   assert.match(html(), /data-act="buyProgress" disabled data-waits [^>]*>Draw card/);
   assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:300ms">End turn</);
   await press('end');
@@ -2685,7 +2694,7 @@ test('each button that makes a move says so while the move is on its way, and th
   // Another player's move is no answer to Ada's.
   game.offers = [];
   table.update(game, { player: 1, action: 'reject' });
-  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  assert.match(html(), trading);
   page.later(200);
   table.update(game, { player: 1, action: 'reject' });
   assert.match(
@@ -2699,13 +2708,19 @@ test('each button that makes a move says so while the move is on its way, and th
   assert.match(html(), /data-act="supply" data-rate="4">Trade</);
 
   await press('buyProgress');
-  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  assert.match(
+    html(),
+    /aria-label="Drawing…" data-act="buyProgress" disabled data-sending><span class="sending-label">Draw card/,
+  );
   assert.match(html(), /data-act="supply" data-rate="4" disabled data-waits [^>]*>Trade</);
   answer({ action: 'buyProgress' });
   assert.match(html(), /data-act="buyProgress">Draw card/);
 
   await press('end');
-  assert.match(html(), /data-act="end" disabled data-sending>Ending…</);
+  assert.match(
+    html(),
+    /aria-label="Ending…" data-act="end" disabled data-sending><span class="sending-label">End turn</,
+  );
   answer({ action: 'end' });
   assert.doesNotMatch(html(), /data-sending|data-waits/);
   assert.deepEqual(
@@ -2769,7 +2784,7 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   table.show(game);
 
   await press('buyProgress');
-  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  assert.match(html(), /data-act="buyProgress" disabled data-sending>/);
   // The page's other timers (here, one for each resource the hand gained) run in turn until the wait ends.
   let waited = 0;
   for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
@@ -2830,7 +2845,7 @@ test('a move on its way as its game ends holds nothing in the next game’s lobb
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
   await press('buyProgress');
-  assert.match(html(), /data-act="buyProgress" disabled data-sending>Drawing…</);
+  assert.match(html(), /data-act="buyProgress" disabled data-sending><span class="sending-label">/);
   // Before its answer comes, the game ends, and Cy opens the next one. Ada joins it.
   Object.assign(game, { phase: 'over', winner: 2, nextGame: { id: 'next', by: 2 } });
   first.receive({ type: 'state', seq: 0, event: { player: 2, action: 'playAgain' }, state: viewFor(game, 0) });
@@ -2917,7 +2932,7 @@ test('a Remove that seats the player again is answered by the whole view that co
   const press = pressOn(page);
 
   await press('removeBot', { player: '1' });
-  assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending>Removing…</);
+  assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending><span class="sending-label">/);
   assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
   // The bot was ahead of Ada, so the server seats her again and sends her
   // whole view, which says it was her move, from the seat she has now.
@@ -2940,7 +2955,11 @@ test('a whole view that another player’s Remove brings does not answer the mov
   // seats her again, and brings her whole view, which says it was Bo's move.
   applyAction(lobby, 0, { action: 'removeBot', player: 1 }, () => 0.5);
   show({ player: 0, action: 'removeBot' });
-  assert.match(html(), /data-act="start" disabled data-sending>Starting…</, 'her start is still on its way');
+  assert.match(
+    html(),
+    /data-act="start" disabled data-sending><span class="sending-label">/,
+    'her start is still on its way',
+  );
   page.later(600);
   await press('start');
   assert.deepEqual(moves(), ['start'], 'so a second press sends no second start, which would be refused');
@@ -3060,7 +3079,7 @@ test('an update of the player’s own answers only the move it is for', async ()
   await press('supply', { rate: '4' });
   assert.match(html(), /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending/);
   table.update(game, { player: 0, action: 'buyProgress' });
-  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending>Trading…</);
+  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending><span class="sending-label">/);
   table.update(game, { player: 0, action: 'supply' });
   assert.match(html(), /aria-label="Trade 4 \w+ for 1 \w+" data-act="supply" data-rate="4">Trade</);
 });
@@ -3135,7 +3154,7 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   assert.match(html(), /<select data-draft="seizure">/);
   assert.match(html(), /<button data-act="cancelCard">Cancel</);
   await press('confirmCard');
-  assert.match(html(), /data-act="confirmCard" disabled data-sending>Playing…</);
+  assert.match(html(), /data-act="confirmCard" disabled data-sending><span class="sending-label">/);
   assert.match(html(), /<select data-draft="seizure" disabled>/, 'the resource it takes can’t be changed');
   assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</, 'nor can it be cancelled: it will be played');
   // A refusal gives them back.
@@ -3150,7 +3169,7 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   assert.match(html(), /data-act="chooseDiscovery" data-slot="0" data-resource="grain" >/);
   page.later(600); // not the second click of the Play above
   await press('confirmCard');
-  assert.match(html(), /data-act="confirmCard" disabled data-sending>Playing…</);
+  assert.match(html(), /data-act="confirmCard" disabled data-sending><span class="sending-label">/);
   assert.doesNotMatch(html(), /data-act="chooseDiscovery" [^>]*" >/, 'no resource can be chosen instead');
   assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</);
   const played = table.socket.sent.filter((m: { action: string }) => m.action === 'playCard');
@@ -3181,7 +3200,7 @@ test('an offer on its way keeps the form as sent, locked, until its answer: a re
   page.choose({ draft: 'want', resource: 'clay' }, '1');
 
   await press('offer');
-  assert.match(page.app.innerHTML, /data-act="offer" disabled data-sending>Posting…</);
+  assert.match(page.app.innerHTML, /data-act="offer" disabled data-sending><span class="sending-label">/);
   const { give, want } = socket.sent.at(-1);
   assert.deepEqual([give.timber, want.clay], [2, 1]);
   assert.deepEqual(list('Give timber'), { locked: true, chosen: '2' }, 'the form shows what is on its way');
