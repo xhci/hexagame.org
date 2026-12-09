@@ -16,7 +16,7 @@ import {
   supplyRate,
 } from '../../shared/game.ts';
 import { esc, resourceMarks } from './html.ts';
-import { canTakeBack, moveFor, pickUpLabel } from './moves.ts';
+import { canTakeBack, moveFor, pickUpLabel, pickingUpLabel } from './moves.ts';
 import { RESOURCE_COLOR, TERRAIN } from './palette.ts';
 import { promptNeedsYou } from './prompts.ts';
 import { referenceCards } from './reference-cards.ts';
@@ -162,14 +162,18 @@ export function selectionPanel(v: GameView): string {
   let build = '';
   if (building) {
     const cost = building.cost ? `<div class="build-cost">${resourceMarks(building.cost)}</div>` : '';
-    build = moveButton(building.action, { label: building.label, classes: 'primary' }) + cost;
+    build = moveButton(building.action, { label: building.label, busy: building.busy, classes: 'primary' }) + cost;
   }
   let pickUp = '';
   if (built) {
     const free = canTakeBack(v, spot);
     pickUp =
-      moveButton('pickup', { label: pickUpLabel(v, spot), can: free, data: { kind: spot.kind, index: spot.index } }) +
-      (free ? '' : '<p>Pick up the piece that depends on it first.</p>');
+      moveButton('pickup', {
+        label: pickUpLabel(v, spot),
+        busy: pickingUpLabel(v, spot),
+        can: free,
+        data: { kind: spot.kind, index: spot.index },
+      }) + (free ? '' : '<p>Pick up the piece that depends on it first.</p>');
   }
   return (
     `<section class="selection-panel"><h2>${title}</h2>${production}` +
