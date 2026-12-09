@@ -3272,3 +3272,20 @@ test('an offer whose answer is lost with its connection stays in the form until 
   await back();
   assert.deepEqual(form(), ['3', '2'], 'what the player has changed since is kept');
 });
+
+test('a clock set back after a bot is added holds up no later Remove', async () => {
+  const { page, lobby, ada, show, answer, moves } = await lobbyPage();
+  const press = pressOn(page);
+  // Bo removes the bot behind Ada, which leaves a seat for one more.
+  applyAction(lobby, 0, { action: 'removeBot', player: 3 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+
+  await press('addBot');
+  applyAction(lobby, ada(), { action: 'addBot' }, () => 0.5);
+  answer(ada(), 'addBot');
+  page.later(60_000);
+  page.later(-120_000); // a minute later, the clock is set back two minutes
+  const added = lobby.players[3].name;
+  await press('removeBot', { player: '3', name: added });
+  assert.deepEqual(moves(), ['addBot', 'removeBot']);
+});

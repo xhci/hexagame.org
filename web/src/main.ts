@@ -159,6 +159,17 @@ const PLACEMENTS = ['place', 'link', 'build', 'upgrade', 'pickup', 'end'];
 const ANSWER_WAIT_MS = 10_000;
 /** Long enough to cover the second click of a double-click. */
 const DOUBLE_CLICK_MS = 500;
+
+/**
+ * Whether `at` was less than DOUBLE_CLICK_MS ago. A clock set back since
+ * makes it long ago, not still to come, so nothing is held up until the
+ * clock catches up.
+ */
+function justNow(at: number): boolean {
+  const since = Date.now() - at;
+  return since >= 0 && since < DOUBLE_CLICK_MS;
+}
+
 /** How long a gain or a loss stays beside its resource. */
 const GAIN_SHOWN_MS = 10_000;
 const STATUS_POLL_MS = 30_000;
@@ -1259,7 +1270,7 @@ function clickSpot(spot: Spot): void {
   }
   // The second click of a double-click, where the first put down or took up a
   // piece, would undo it, or open the panel of the Outpost it built.
-  if (Date.now() - ui.moved.at < DOUBLE_CLICK_MS && ui.moved.spots.includes(`${kind} ${index}`)) return;
+  if (justNow(ui.moved.at) && ui.moved.spots.includes(`${kind} ${index}`)) return;
   // In setup and in play alike, a click places or builds a piece, and a click on
   // one placed this turn picks it up.
   if (!asksFirst(view, spot)) {
@@ -1359,7 +1370,7 @@ function press(button: HTMLButtonElement): void {
     case 'removeBot': {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
-      if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
+      if (justNow(ui.seatsPressedAt)) return;
       const player = Number(button.dataset.player);
       // A Remove names the bot drawn on its button: another player's Remove may
       // move it up a seat before the server reads this one.
@@ -1480,7 +1491,7 @@ function press(button: HTMLButtonElement): void {
       // A rejection and a trade are final. The second click of a double-click must not be
       // sent again, or land on a button that has moved under it, nor may a tap meant for
       // what a new offer has just covered.
-      if (Date.now() - ui.offersMovedAt < DOUBLE_CLICK_MS) return;
+      if (justNow(ui.offersMovedAt)) return;
       sendMove(
         {
           action: act,
