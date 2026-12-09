@@ -120,13 +120,21 @@ test('a Remove names its bot, so one sent as another Remove moves the seats take
   );
   assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea'], 'Ada’s takes no other bot in its place');
 
+  // Bo adds a bot again before Ada's Remove is read. It doesn't get the name
+  // Bot Ada had, so the Remove still takes none.
   applyAction(s, 0, { action: 'addBot' }, rng);
-  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Ada']);
-  // Ada removes Bot Ada, in seat 3. Before it is read, Bo removes the bot ahead of it.
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Cy']);
+  assert.throws(
+    () => applyAction(s, 1, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Cy']);
+
+  // Ada removes Bot Cy, in seat 3. Before it is read, Bo removes the bot ahead of it.
   applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Bea' }, rng);
-  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Ada' }, rng);
+  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Cy' }, rng);
   assert.deepEqual(names(), ['Bo', 'Ada']);
-  assert.equal(s.log.at(-1), 'Ada removed Bot Ada.');
+  assert.equal(s.log.at(-1), 'Ada removed Bot Cy.');
 
   // A person whose name a bot could have is not one.
   const t = newGame('t');
@@ -138,6 +146,26 @@ test('a Remove names its bot, so one sent as another Remove moves the seats take
     /That bot has already left the game/,
   );
   assert.equal(t.players.length, 3);
+});
+
+test('a bot takes a name no bot in the game has had, numbered once the names run out', () => {
+  const rng = seededDice(2);
+  const s = newGame('g');
+  addPlayer(s, 'Ada', 'a');
+  addPlayer(s, 'Bot Cy', 'c');
+  const seen = new Set<string>();
+  for (let i = 0; i < 8; i++) {
+    applyAction(s, 0, { action: 'addBot' }, rng);
+    const { name } = s.players[2];
+    assert.ok(!seen.has(name), name);
+    seen.add(name);
+    applyAction(s, 0, { action: 'removeBot', player: 2, name }, rng);
+  }
+  assert.deepEqual(
+    [...seen],
+    ['Bot Ada', 'Bot Bea', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Ada 2', 'Bot Bea 2'],
+    'none is a person’s name',
+  );
 });
 
 test('a bot takes the first name and color free, gives its color up to a person who chooses it, and shows as a bot', () => {

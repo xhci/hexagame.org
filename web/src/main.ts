@@ -30,6 +30,7 @@
 
 import {
   type GameView,
+  type Hand,
   type NumberLayout,
   type Resource,
   GAME_GONE,
@@ -268,6 +269,34 @@ function settle(): void {
 }
 
 /**
+ * An offer that went out on a connection lost before its answer came, and the
+ * next offer number the page had seen by then: an offer of this player's from
+ * that number on, in the view the page gets back, is this one (receive).
+ */
+let lostOffer: { game: string; since: number; give: Hand; want: Hand } | null = null;
+
+/**
+ * The move on its way won't be answered: its connection was lost, or is let
+ * go for taking too long. It may have been made all the same. Most moves show
+ * that in the view the page gets back. An offer also leaves the form filled
+ * in, and posting it again would replace the one already up, with any answers
+ * it had, so the form is kept for that view to settle (receive).
+ */
+function unanswered(): void {
+  const { pending, view } = ui;
+  if (pending?.message.action === 'offer' && view) {
+    const { give, want } = pending.message;
+    lostOffer = { game: view.id, since: view.nextOfferId, give: give as Hand, want: want as Hand };
+  }
+  settle();
+}
+
+/** Whether two bundles of resources hold the same amounts. */
+function sameBundle(a: Partial<Hand>, b: Partial<Hand>): boolean {
+  return RESOURCES.every(r => (a[r] ?? 0) === (b[r] ?? 0));
+}
+
+/**
  * The server hasn't answered the move in time. The connection may have
  * stalled with the move still on it, to be made when it moves again, so
  * letting the player make it again could make it twice. Instead the page
@@ -277,7 +306,7 @@ function settle(): void {
  */
 function noAnswer(): void {
   if (!ui.pending) return;
-  settle();
+  unanswered();
   if (connection.phase === 'connected') connection.restart();
   else render();
 }
@@ -348,6 +377,21 @@ function normalizeSupplyDrafts(v: GameView): void {
  */
 function receive(next: GameView, answer: boolean): void {
   const previous = ui.view;
+  const lost = lostOffer;
+  if (lost) {
+    // The first view after the connection was lost holds every move made on
+    // it. If the offer is among them (open, or already taken or ended), the
+    // form starts again, as when its answer comes, unless the player has
+    // changed it since. If not, it is there to post again.
+    lostOffer = null;
+    const posted =
+      lost.game === next.id &&
+      [...next.offers, ...(next.recentOffers ?? [])].some(o => o.from === next.you && o.id >= lost.since);
+    if (posted && sameBundle(draft.give, lost.give) && sameBundle(draft.want, lost.want)) {
+      draft.give = emptyHand();
+      draft.want = emptyHand();
+    }
+  }
   if (ui.pending && answer) {
     if (PLACEMENTS.includes(ui.pending.message.action)) {
       ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
@@ -606,7 +650,7 @@ const connection = new ConnectionClient({
     syncsAsked = 0; // which answers any asked for on the old connection
     // A move on its way may or may not have been made. The view the page gets
     // back with says which, and the player can make it again if it wasn't.
-    settle();
+    unanswered();
     ui.playAgainAsked = false;
     ui.playAgainRefused = ''; // it may not hold by the time we're back
   },

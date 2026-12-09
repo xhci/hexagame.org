@@ -3199,3 +3199,57 @@ test('an offer on its way keeps the form as sent, locked, until its answer: a re
   assert.deepEqual(list('Give timber'), { locked: false, chosen: '0' }, 'a posted offer clears the form');
   assert.deepEqual(list('Request clay'), { locked: false, chosen: '0' });
 });
+
+test('an offer whose answer is lost with its connection stays in the form until the view back says it was posted', async () => {
+  const game = adasTurn();
+  game.players[1].hand.clay = 3;
+  const table = await tablePage();
+  const { page } = table;
+  const press = pressOn(page);
+  /** What the form holds: timber given, clay asked for. */
+  const form = () =>
+    ['Give timber', 'Request clay'].map(label => {
+      const [, options] = new RegExp(`<select aria-label="${label}"[^>]*>(.*?)</select>`).exec(page.app.innerHTML)!;
+      return /value="(\d+)" selected/.exec(options)![1];
+    });
+  const socket = () => page.sockets.at(-1)!;
+  /** The page takes its seat again, and gets the game as it stands. */
+  const back = async () => {
+    await page.retry();
+    socket().open();
+    socket().receive({ type: 'joined', gameId: 'game', token: 'secret' });
+    socket().receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+    page.later(600);
+  };
+  const offer = (give: string, want: string) => {
+    page.choose({ draft: 'give', resource: 'timber' }, give);
+    page.choose({ draft: 'want', resource: 'clay' }, want);
+    return press('offer');
+  };
+  table.show(game);
+
+  // The connection drops before the server reads the offer.
+  await offer('2', '1');
+  socket().close(1006);
+  await back();
+  assert.deepEqual(form(), ['2', '1'], 'an offer that was never posted is there to post again');
+
+  // The server posts it, and the connection stalls before the answer comes.
+  await press('offer');
+  const sent = socket().sent.at(-1);
+  applyAction(game, 0, { action: 'offer', give: sent.give, want: sent.want }, () => 0.5);
+  for (let i = 0; i < 10 && socket().readyState !== 3; i++) page.later(await page.step());
+  assert.equal(socket().readyState, 3, 'the page lets go of the stalled connection');
+  assert.deepEqual(form(), ['2', '1'], 'until the view comes back, the form keeps the offer');
+  await back();
+  assert.deepEqual(form(), ['0', '0'], 'a posted offer clears the form, as its answer would have');
+
+  // Posted again, but the player changes the form while the page is away.
+  await offer('1', '2');
+  const again = socket().sent.at(-1);
+  applyAction(game, 0, { action: 'offer', give: again.give, want: again.want }, () => 0.5);
+  socket().close(1006);
+  page.choose({ draft: 'give', resource: 'timber' }, '3');
+  await back();
+  assert.deepEqual(form(), ['3', '2'], 'what the player has changed since is kept');
+});
