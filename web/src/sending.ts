@@ -8,6 +8,7 @@
 // dim, so that an answer that comes quickly, as nearly all do, makes nothing
 // on the page flicker.
 
+import { esc } from './html.ts';
 import { ui } from './state.ts';
 
 /** How long the buttons that must wait for an answer look as they did before. */
@@ -64,7 +65,7 @@ export function moveButton(act: string, button: MoveButton): string {
     state = ` disabled data-waits style="animation-delay:${WAIT_SHOWN_MS - (Date.now() - pending.at)}ms"`;
   }
   const named = Object.entries(data)
-    .map(([name, value]) => ` data-${name}="${value}"`)
+    .map(([name, value]) => ` data-${name}="${esc(String(value))}"`)
     .join('');
   return (
     `<button${classes ? ` class="${classes}"` : ''}${spoken ? ` aria-label="${spoken}"` : ''}` +

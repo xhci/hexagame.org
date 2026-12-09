@@ -13,6 +13,7 @@ import {
   type GameState,
   type GameView,
   type NumberLayout,
+  BOT_NAMES,
   GameError,
   MAX_PLAYERS,
   OFFER_TTL_MS,
@@ -121,12 +122,12 @@ test('a Remove names its bot, so one sent as another Remove moves the seats take
   assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea'], 'Ada’s takes no other bot in its place');
 
   applyAction(s, 0, { action: 'addBot' }, rng);
-  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Ada']);
-  // Ada removes Bot Ada, in seat 3. Before it is read, Bo removes the bot ahead of it.
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Cy']);
+  // Ada removes Bot Cy, in seat 3. Before it is read, Bo removes the bot ahead of it.
   applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Bea' }, rng);
-  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Ada' }, rng);
+  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Cy' }, rng);
   assert.deepEqual(names(), ['Bo', 'Ada']);
-  assert.equal(s.log.at(-1), 'Ada removed Bot Ada.');
+  assert.equal(s.log.at(-1), 'Ada removed Bot Cy.');
 
   // A person whose name a bot could have is not one.
   const t = newGame('t');
@@ -138,6 +139,35 @@ test('a Remove names its bot, so one sent as another Remove moves the seats take
     /That bot has already left the game/,
   );
   assert.equal(t.players.length, 3);
+});
+
+test('no name is given to two bots in a game, so a Remove for a bot that has left takes none that came after it', () => {
+  const rng = seededDice(4);
+  const s = newGame('g');
+  addPlayer(s, 'Ada', 'a');
+  addPlayer(s, 'Bo', 'b');
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  // Ada's Remove for Bot Ada is held up on its way. Meanwhile Bo removes that bot, and adds another.
+  applyAction(s, 1, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng);
+  applyAction(s, 1, { action: 'addBot' }, rng);
+  assert.equal(s.players[2].name, 'Bot Bea', 'the new bot has a name of its own');
+  assert.throws(
+    () => applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.equal(s.players.length, 3, 'so Ada’s Remove takes no bot');
+
+  // Once each name has been given, they are given again with a number, but not one a person has.
+  const t = newGame('t');
+  addPlayer(t, 'Ada', 'a');
+  addPlayer(t, 'Bot Bea 2', 'b');
+  const given: string[] = [];
+  for (let i = 0; i < BOT_NAMES.length + 2; i++) {
+    applyAction(t, 0, { action: 'addBot' }, rng);
+    given.push(t.players[2].name);
+    applyAction(t, 0, { action: 'removeBot', player: 2, name: t.players[2].name }, rng);
+  }
+  assert.deepEqual(given, [...BOT_NAMES, 'Bot Ada 2', 'Bot Cy 2']);
 });
 
 test('a bot takes the first name and color free, gives its color up to a person who chooses it, and shows as a bot', () => {

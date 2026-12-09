@@ -71,7 +71,10 @@ export const MAX_PLAYERS = 4;
  * two. Bots then fill the seats up to MAX_PLAYERS.
  */
 export const BOT_PEOPLE_LIMIT = MIN_PLAYERS;
-/** Names for bots, the first one nobody in the game has. More than a lobby's other seats can take. */
+/**
+ * Names for bots, given in turn: no two bots in a game have the same name,
+ * even one after the other (addBot). More than a lobby's other seats can take.
+ */
 export const BOT_NAMES = ['Bot Ada', 'Bot Bea', 'Bot Cy', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus'];
 /** One color per seat. All of them are offered in the lobby, however many players have joined. */
 export const COLOR_COUNT = MAX_PLAYERS;
@@ -662,6 +665,8 @@ export interface GameState extends Board {
   recentOffers?: OfferRecord[];
   /** `moves` when this turn began, so that the moves of a turn can be counted. Absent in older saved games. */
   turnStartMoves?: number;
+  /** How many names addBot has given out, so that it gives none twice. Absent until the first bot. */
+  botsNamed?: number;
   /** For each line of the log that only one player may read, by its index: that player. */
   logRecipients?: Record<number, number>;
   /**
@@ -976,9 +981,21 @@ export function botProblem(state: Pick<GameState, 'phase'> & { players: readonly
   return null;
 }
 
-/** Seats a bot under the first free name and the lowest free color. Returns its seat. */
+/**
+ * Seats a bot under the next name in BOT_NAMES that no player has, and the
+ * lowest free color. Returns its seat. No name is given twice in a game, so
+ * a bot that comes after one was removed has a name of its own, and a Remove
+ * sent for the one that left can't take it. After the last of BOT_NAMES the
+ * names start again with a number: "Bot Ada 2".
+ */
 function addBot(state: GameState): number {
-  const name = BOT_NAMES.find(n => !nameTaken(state, n)) ?? fail('No name is left for a bot.');
+  let name: string;
+  do {
+    const given = state.botsNamed ?? 0;
+    state.botsNamed = given + 1;
+    const round = Math.floor(given / BOT_NAMES.length);
+    name = `${BOT_NAMES[given % BOT_NAMES.length]}${round ? ` ${round + 1}` : ''}`;
+  } while (nameTaken(state, name));
   state.players.push({ ...newPlayer(name, '', freeColor(state)), bot: true });
   return state.players.length - 1;
 }
@@ -1401,7 +1418,8 @@ function seatBot(state: GameState, player: number): void {
 function removeBot(state: GameState, player: number, action: ActionOf<'removeBot'>): void {
   const me = state.players[player];
   if (state.phase !== 'lobby') fail('Bots can only be removed before the game starts.');
-  // A bot's name is its own in the game (nameTaken), and stays with it when it moves up a seat.
+  // A bot's name is its own in the game, and no other bot is given it after
+  // (addBot). It stays with the bot when it moves up a seat.
   const named = typeof action.name === 'string';
   const seat = named
     ? state.players.findIndex(p => p.bot && p.name === action.name)

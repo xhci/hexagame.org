@@ -30,6 +30,7 @@
 
 import {
   type GameView,
+  type Hand,
   type NumberLayout,
   type Resource,
   GAME_GONE,
@@ -253,7 +254,7 @@ function sendMove(
     spot,
     at: Date.now(),
   };
-  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: ui.pending.at };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -268,6 +269,48 @@ function settle(): void {
 }
 
 /**
+ * An offer that went out on a connection that dropped or stalled before its
+ * answer came, as it was sent. The view the page gets back says whether it
+ * was posted (checkUnansweredOffer).
+ */
+let offerUnanswered: { give: Partial<Hand>; want: Partial<Hand> } | null = null;
+
+/**
+ * The move on its way won't be answered: the connection it went out on has
+ * dropped, or stalled and was let go. It may or may not have been made, and
+ * the view the page gets back says which.
+ */
+function unanswered(): void {
+  const { pending } = ui;
+  if (pending?.message.action === 'offer') {
+    const { give, want } = pending.message;
+    offerUnanswered = { give: give as Partial<Hand>, want: want as Partial<Hand> };
+  }
+  settle();
+}
+
+/** Whether two bundles of resources hold the same cards. */
+const sameBundle = (a: Partial<Hand>, b: Partial<Hand>) => RESOURCES.every(r => (a[r] ?? 0) === (b[r] ?? 0));
+
+/**
+ * The first whole view after an offer went unanswered (`offerUnanswered`).
+ * If it shows the offer posted, the form starts again, as at its answer
+ * (receive): left as it was, it would look unsent, and Post would replace the
+ * offer with one that nobody has answered yet. A form changed since is left.
+ */
+function checkUnansweredOffer(next: GameView): void {
+  const sent = offerUnanswered;
+  offerUnanswered = null;
+  if (!sent || !sameBundle(draft.give, sent.give) || !sameBundle(draft.want, sent.want)) return;
+  const posted = next.offers.some(
+    o => o.from === next.you && sameBundle(o.give, sent.give) && sameBundle(o.want, sent.want),
+  );
+  if (!posted) return;
+  draft.give = emptyHand();
+  draft.want = emptyHand();
+}
+
+/**
  * The server hasn't answered the move in time. The connection may have
  * stalled with the move still on it, to be made when it moves again, so
  * letting the player make it again could make it twice. Instead the page
@@ -277,7 +320,7 @@ function settle(): void {
  */
 function noAnswer(): void {
   if (!ui.pending) return;
-  settle();
+  unanswered();
   if (connection.phase === 'connected') connection.restart();
   else render();
 }
@@ -378,6 +421,8 @@ function receive(next: GameView, answer: boolean): void {
   ui.recent = recentPieces(ui.recent, previous, next, performance.now());
   checkLostMoves(next);
   if (offersMoved(previous, next)) ui.offersMovedAt = Date.now();
+  // The game has started: the board is drawn where the lobby was (clickSpot).
+  if (previous?.id === next.id && previous.phase === 'lobby' && next.phase !== 'lobby') ui.boardShownAt = Date.now();
   ui.view = next;
 
   normalizeSupplyDrafts(next);
@@ -586,6 +631,7 @@ function serverSaid(message: ServerMessage): void {
     // come before the server read the move on its way: that waits still.
     if (!event) syncsAsked = Math.max(0, syncsAsked - 1);
     receive(state, !event || answers(event, state.you));
+    checkUnansweredOffer(state);
     rememberName(state);
   } else if (message.type === 'update') {
     if (!applyUpdate(message)) return;
@@ -606,7 +652,7 @@ const connection = new ConnectionClient({
     syncsAsked = 0; // which answers any asked for on the old connection
     // A move on its way may or may not have been made. The view the page gets
     // back with says which, and the player can make it again if it wasn't.
-    settle();
+    unanswered();
     ui.playAgainAsked = false;
     ui.playAgainRefused = ''; // it may not hold by the time we're back
   },
@@ -1193,6 +1239,10 @@ function clickSpot(spot: Spot): void {
   const { view } = ui;
   const { kind, index } = spot;
   if (!view) return;
+  // The second click of a double-click on Start, or on the cover's button,
+  // when the board has just been drawn in its place: in setup it would place
+  // an Outpost the player never chose.
+  if (Date.now() - ui.boardShownAt < DOUBLE_CLICK_MS) return;
   // A click on a spot that does nothing only lets go of the one selected.
   if (!clickable(view, spot)) {
     if (ui.selected) {
@@ -1258,8 +1308,13 @@ function press(button: HTMLButtonElement): void {
   const { view } = ui;
   // The second click of a double-click on a button that has just made a move.
   // Its answer may have come between the two clicks, and left the button to be
-  // pressed again: Draw card, or a supply trade, would be made twice.
-  if (Date.now() - ui.lastMove.at < DOUBLE_CLICK_MS && buttonKey(button.dataset) === ui.lastMove.button) return;
+  // pressed again: Draw card, or a supply trade, would be made twice. In setup
+  // it turns "Pick up Path" into "Pick up Outpost", which would take that too.
+  const { lastMove } = ui;
+  const again =
+    buttonKey(button.dataset) === lastMove.button ||
+    (act === 'pickup' && lastMove.act === 'pickup' && view?.phase === 'setup');
+  if (Date.now() - lastMove.at < DOUBLE_CLICK_MS && again) return;
   switch (act) {
     // Getting into a game, and back into one.
 
@@ -1286,6 +1341,7 @@ function press(button: HTMLButtonElement): void {
     }
     case 'uncover':
       ui.covered = false;
+      ui.boardShownAt = Date.now();
       render();
       return;
 
@@ -1316,11 +1372,16 @@ function press(button: HTMLButtonElement): void {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
       if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
-      const player = Number(button.dataset.player);
-      // A Remove names the bot drawn on its button: another player's Remove may
-      // move it up a seat before the server reads this one.
-      const move =
-        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player, name: view?.players[player]?.name };
+      let move: { action: string; [part: string]: unknown } = { action: 'addBot' };
+      if (act === 'removeBot') {
+        // A Remove names the bot on its button: another player's Remove may move
+        // it up a seat before the server reads this one. The seat it is in now
+        // goes too, for a server that takes a bot by its seat.
+        const { name } = button.dataset;
+        const player = view?.players.findIndex(p => p.bot && p.name === name) ?? -1;
+        if (player < 0) return;
+        move = { action: 'removeBot', player, name };
+      }
       if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
       return;
     }

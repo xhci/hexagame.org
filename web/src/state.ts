@@ -108,11 +108,20 @@ export const ui = {
   seatsPressedAt: 0,
   /**
    * The button the player's last move was made with, as sending.ts names
-   * one, and when. The answer can come before the second click of a
-   * double-click, and leave the button to be pressed again, as Draw card and
-   * a supply trade are: that click does nothing, so it makes no second move.
+   * one, its `data-act` ('' for a click on the board), and when. The answer
+   * can come before the second click of a double-click, and leave a button
+   * under the pointer to be pressed again: the same one, as Draw card and a
+   * supply trade are, or in setup the one "Pick up Path" becomes, "Pick up
+   * Outpost". That click does nothing, so it makes no second move.
    */
-  lastMove: { button: '', at: 0 },
+  lastMove: { button: '', act: '', at: 0 },
+  /**
+   * When the board last took the place of what was under the pointer: the
+   * lobby, as the game started, or the cover on a shared device. For half a
+   * second a click on the board is the second click of a double-click on
+   * Start or on the cover's button, and does nothing, so it places no piece.
+   */
+  boardShownAt: 0,
   /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a
