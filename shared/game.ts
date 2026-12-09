@@ -676,6 +676,12 @@ export interface GameState extends Board {
    * Absent until someone does, and in games saved before Play again existed.
    */
   nextGame?: { id: string; by: number };
+  /**
+   * How far through the bots' names the lobby has got (botName): each new
+   * bot takes the next name, so none has a name an earlier one had.
+   * Absent until the first bot, and in games saved before it was kept.
+   */
+  botsSeated?: number;
 }
 
 /** What a player can send. Each is refused unless the rules allow it of that player now. */
@@ -683,9 +689,14 @@ export type Action =
   // In the lobby.
   | { action: 'color'; color: number }
   | { action: 'numbers'; numbers: NumberLayout }
-  /** Seat a bot, or take one away by its seat. */
+  /**
+   * Seat a bot, or take one away. `name` says which: the seats after a bot
+   * move up when it goes, so another player's Remove can move this one's bot
+   * to another seat before the server reads it. Without `name`, as from a
+   * page before it, the bot in seat `player`.
+   */
   | { action: 'addBot' }
-  | { action: 'removeBot'; player: number }
+  | { action: 'removeBot'; player: number; name?: string }
   | { action: 'start' }
   // In setup: a starting Outpost, then `link` for the Path beside it, then `end`.
   | { action: 'place'; corner: number }
@@ -971,10 +982,26 @@ export function botProblem(state: Pick<GameState, 'phase'> & { players: readonly
   return null;
 }
 
-/** Seats a bot under the first free name and the lowest free color. Returns its seat. */
+/**
+ * The name of the `n`th bot seated in a game, from 0: the names in turn, then
+ * again with a number ("Bot Ada 2").
+ */
+function botName(n: number): string {
+  const round = Math.floor(n / BOT_NAMES.length);
+  return BOT_NAMES[n % BOT_NAMES.length] + (round ? ` ${round + 1}` : '');
+}
+
+/**
+ * Seats a bot under the next name no bot in this game has had, and no person
+ * has, and the lowest free color. Returns its seat. A removed bot's name isn't
+ * given to the next, so a Remove of it read late is refused (removeBot) and
+ * doesn't take the newcomer.
+ */
 function addBot(state: GameState): number {
-  const name = BOT_NAMES.find(n => !nameTaken(state, n)) ?? fail('No name is left for a bot.');
-  state.players.push({ ...newPlayer(name, '', freeColor(state)), bot: true });
+  let n = state.botsSeated ?? 0;
+  while (nameTaken(state, botName(n))) n++;
+  state.botsSeated = n + 1;
+  state.players.push({ ...newPlayer(botName(n), '', freeColor(state)), bot: true });
   return state.players.length - 1;
 }
 
@@ -1396,9 +1423,18 @@ function seatBot(state: GameState, player: number): void {
 function removeBot(state: GameState, player: number, action: ActionOf<'removeBot'>): void {
   const me = state.players[player];
   if (state.phase !== 'lobby') fail('Bots can only be removed before the game starts.');
-  const bot = Number.isInteger(action.player) ? state.players[action.player] : undefined;
-  if (!bot?.bot) fail('Choose a bot to remove.');
-  state.players.splice(action.player, 1);
+  // A bot's name is its own in the game (nameTaken), stays with it when it
+  // moves up a seat, and goes to no bot seated after it (addBot).
+  const named = typeof action.name === 'string';
+  const seat = named
+    ? state.players.findIndex(p => p.bot && p.name === action.name)
+    : Number.isInteger(action.player)
+      ? action.player
+      : -1;
+  const bot = state.players[seat];
+  // By name, the bot may have gone already: another player removed it, or a person took its seat.
+  if (!bot?.bot) fail(named ? 'That bot has already left the game.' : 'Choose a bot to remove.');
+  state.players.splice(seat, 1);
   log(state, `${me.name} removed ${bot.name}.`);
 }
 

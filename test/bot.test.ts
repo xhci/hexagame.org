@@ -103,6 +103,71 @@ test('only a bot can be removed, and only in the lobby; bots are added only ther
   assert.throws(() => applyAction(s, 0, { action: 'addBot' }, rng), /before the game starts/);
 });
 
+test('a Remove names its bot, so one sent as another Remove moves the seats takes that bot or none', () => {
+  const rng = seededDice(2);
+  const s = newGame('g');
+  addPlayer(s, 'Bo', 'b');
+  addPlayer(s, 'Ada', 'a');
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  const names = () => s.players.map(p => p.name);
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Ada', 'Bot Bea']);
+  // Bo and Ada both remove Bot Ada, in seat 2. Bo's is read first, and Bot Bea moves up into that seat.
+  applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng);
+  assert.throws(
+    () => applyAction(s, 1, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea'], 'Ada’s takes no other bot in its place');
+
+  // Bo adds a bot again before Ada's Remove is read. It doesn't get the name
+  // Bot Ada had, so the Remove still takes none.
+  applyAction(s, 0, { action: 'addBot' }, rng);
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Cy']);
+  assert.throws(
+    () => applyAction(s, 1, { action: 'removeBot', player: 2, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.deepEqual(names(), ['Bo', 'Ada', 'Bot Bea', 'Bot Cy']);
+
+  // Ada removes Bot Cy, in seat 3. Before it is read, Bo removes the bot ahead of it.
+  applyAction(s, 0, { action: 'removeBot', player: 2, name: 'Bot Bea' }, rng);
+  applyAction(s, 1, { action: 'removeBot', player: 3, name: 'Bot Cy' }, rng);
+  assert.deepEqual(names(), ['Bo', 'Ada']);
+  assert.equal(s.log.at(-1), 'Ada removed Bot Cy.');
+
+  // A person whose name a bot could have is not one.
+  const t = newGame('t');
+  addPlayer(t, 'Bot Ada', 'a');
+  addPlayer(t, 'Bo', 'b');
+  applyAction(t, 0, { action: 'addBot' }, rng);
+  assert.throws(
+    () => applyAction(t, 1, { action: 'removeBot', player: 0, name: 'Bot Ada' }, rng),
+    /That bot has already left the game/,
+  );
+  assert.equal(t.players.length, 3);
+});
+
+test('a bot takes a name no bot in the game has had, numbered once the names run out', () => {
+  const rng = seededDice(2);
+  const s = newGame('g');
+  addPlayer(s, 'Ada', 'a');
+  addPlayer(s, 'Bot Cy', 'c');
+  const seen = new Set<string>();
+  for (let i = 0; i < 8; i++) {
+    applyAction(s, 0, { action: 'addBot' }, rng);
+    const { name } = s.players[2];
+    assert.ok(!seen.has(name), name);
+    seen.add(name);
+    applyAction(s, 0, { action: 'removeBot', player: 2, name }, rng);
+  }
+  assert.deepEqual(
+    [...seen],
+    ['Bot Ada', 'Bot Bea', 'Bot Dot', 'Bot Eli', 'Bot Fay', 'Bot Gus', 'Bot Ada 2', 'Bot Bea 2'],
+    'none is a person’s name',
+  );
+});
+
 test('a bot takes the first name and color free, gives its color up to a person who chooses it, and shows as a bot', () => {
   const rng = seededDice(3);
   const s = newGame('g');
@@ -658,6 +723,8 @@ test('a bot spends what it holds rather than save for a Town some rolls off, and
 /** The service with a fake network and clock, as in service.test.ts, and the bots' own seed. */
 function harness(store = new SqliteStore(':memory:')) {
   const views = new Map<string, { seq: number; view: GameView }>();
+  /** What brought each connection's last whole view, as the message said (none when it was asked for). */
+  const stateEvents = new Map<string, unknown>();
   /** When each connection last heard of a change, and from whom. */
   const heard: { connection: string; ms: number; player: number }[] = [];
   const errors: string[] = [];
@@ -667,7 +734,10 @@ function harness(store = new SqliteStore(':memory:')) {
     (connection, payload) => {
       const message = JSON.parse(JSON.stringify(payload));
       if (message.type === 'error') errors.push(`${connection}: ${message.message}`);
-      if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
+      if (message.type === 'state') {
+        views.set(connection, { seq: message.seq, view: message.state });
+        stateEvents.set(connection, message.event);
+      }
       if (message.type === 'update') {
         const held = views.get(connection)!;
         assert.equal(message.seq, held.seq + 1, 'updates arrive in order with no gaps');
@@ -696,6 +766,7 @@ function harness(store = new SqliteStore(':memory:')) {
     ms: () => ms,
     say: (connection: string, message: object) => service.handleMessage(connection, JSON.stringify(message), now()),
     view: (connection: string) => views.get(connection)!.view,
+    stateEvent: (connection: string) => stateEvents.get(connection),
     truth: (connection: string): GameView => {
       const { id, you } = views.get(connection)!.view;
       return JSON.parse(JSON.stringify(viewFor(store.getGame(id, now())!, you)));
@@ -759,11 +830,27 @@ test('removing a bot moves the seats after it up, and their pages are given thei
     net.view('bo').players.map(p => p.name),
     ['Ada', 'Bo'],
   );
+  // It says whose move brought it: Bo's page may have a move of its own on its way.
+  assert.deepEqual(net.stateEvent('bo'), { player: 0, action: 'removeBot' });
   // Bo's moves are now made from seat 1.
   net.say('bo', { action: 'color', color: 3 });
   assert.deepEqual(net.errors, []);
   assert.deepEqual([net.view('ada').players[1].color, net.view('ada').players[1].colorChosen], [3, true]);
   assert.deepEqual(net.view('ada'), net.truth('ada'));
+  assert.deepEqual(net.view('bo'), net.truth('bo'));
+});
+
+test('the whole view a player’s own Remove brings says it was theirs, from their new seat; one asked for says nothing', () => {
+  const net = harness();
+  net.say('ada', { action: 'create', name: 'Ada' });
+  net.say('ada', { action: 'addBot' });
+  net.say('bo', { action: 'join', gameId: net.view('ada').id, name: 'Bo' });
+  net.say('bo', { action: 'removeBot', player: 1 });
+  assert.deepEqual(net.errors, []);
+  assert.equal(net.view('bo').you, 1);
+  assert.deepEqual(net.stateEvent('bo'), { player: 1, action: 'removeBot' }, 'which answers the move');
+  net.say('bo', { action: 'sync' });
+  assert.equal(net.stateEvent('bo'), undefined);
   assert.deepEqual(net.view('bo'), net.truth('bo'));
 });
 

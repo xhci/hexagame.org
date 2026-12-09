@@ -30,6 +30,7 @@
 
 import {
   type GameView,
+  type Hand,
   type NumberLayout,
   type Resource,
   GAME_GONE,
@@ -75,6 +76,7 @@ import { movedSpots, recentPieces } from './recent-pieces.ts';
 import { redrawAround } from './redraw.ts';
 import { referenceCards } from './reference-cards.ts';
 import { resourceWarning } from './resource-events.ts';
+import { buttonKey } from './sending.ts';
 import {
   gameLog,
   piecesLeftRow,
@@ -145,11 +147,16 @@ const wsUrl = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.hos
 const ownRelease = document.querySelector<HTMLMetaElement>('meta[name="hexagame-release"]')?.content ?? '';
 
 /**
- * The moves that answer a click that places or picks up a piece
- * (`ui.placementPending`). Another player's move, or an offer of this
- * player's, doesn't.
+ * The moves that put down or take up a piece. For a moment after the answer
+ * to one, a click where it did so does nothing (`ui.moved`).
  */
 const PLACEMENTS = ['place', 'link', 'build', 'upgrade', 'pickup', 'end'];
+/**
+ * How long a move waits for the server's answer before the page gives up on
+ * the connection and makes a new one. An answer takes a few hundredths of a
+ * second on a good connection, and seconds on a poor one.
+ */
+const ANSWER_WAIT_MS = 10_000;
 /** Long enough to cover the second click of a double-click. */
 const DOUBLE_CLICK_MS = 500;
 /** How long a gain or a loss stays beside its resource. */
@@ -168,7 +175,8 @@ const SCROLLERS = ['.trade-prompt', '.sidebars', '.public-sidebar', '.personal-s
 /** What the server sends over the socket (backend/service.ts). Any of it may carry the server's time. */
 type ServerMessage = { now?: number } & (
   | { type: 'joined'; gameId: string; token: string }
-  | { type: 'state'; seq: number; state: GameView }
+  // `event`: the move that brought it, as an update's. None on one asked for.
+  | { type: 'state'; seq: number; state: GameView; event?: { player: number; action: string } }
   | { type: 'update'; seq: number; changes?: Patch; event?: { player: number; action: string } }
   | { type: 'error'; message: string }
 );
@@ -207,6 +215,100 @@ if (sharesDevice()) ui.covered = true;
 
 function say(message: object): void {
   connection.send(message);
+}
+
+let answerTimer = 0;
+/**
+ * How many whole views the page has asked for (`sync`) and not had yet.
+ * Another player's move can bring a whole view in between, when it changes
+ * this player's seat, so `ui.seq` alone doesn't say the wait is over.
+ */
+let syncsAsked = 0;
+
+/**
+ * Whether the page can send a move now: none is on its way, it has a
+ * connection to send one on, and it isn't waiting for a whole view, which
+ * would come before the move's answer and end its wait too soon.
+ */
+function canSend(): boolean {
+  return !ui.pending && !!ui.view && ui.seq !== null && syncsAsked === 0 && connection.phase === 'connected';
+}
+
+/**
+ * Makes one of the player's moves: sends it, and draws the page again, which
+ * shows on the button or the spot it was made with that it is on its way
+ * (sending.ts). No other move can be made until the server answers it. False,
+ * with nothing done, when no move can be sent now (canSend): a handler that
+ * changes the page for its move asks canSend first.
+ */
+function sendMove(
+  message: { action: string; [part: string]: unknown },
+  from: { button?: HTMLButtonElement; spot?: Spot } = {},
+): boolean {
+  if (!canSend()) return false;
+  const { button, spot = null } = from;
+  ui.pending = {
+    message,
+    // A click on the board is named as the button that makes the same move would be.
+    button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
+    spot,
+    at: Date.now(),
+  };
+  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  say(message);
+  clearTimeout(answerTimer);
+  answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
+  render();
+  return true;
+}
+
+/** The move on its way has been answered, or won't be: the player can make another. */
+function settle(): void {
+  ui.pending = null;
+  clearTimeout(answerTimer);
+}
+
+/**
+ * An offer that went out on a connection lost before its answer came, and the
+ * next offer number the page had seen by then: an offer of this player's from
+ * that number on, in the view the page gets back, is this one (receive).
+ */
+let lostOffer: { game: string; since: number; give: Hand; want: Hand } | null = null;
+
+/**
+ * The move on its way won't be answered: its connection was lost, or is let
+ * go for taking too long. It may have been made all the same. Most moves show
+ * that in the view the page gets back. An offer also leaves the form filled
+ * in, and posting it again would replace the one already up, with any answers
+ * it had, so the form is kept for that view to settle (receive).
+ */
+function unanswered(): void {
+  const { pending, view } = ui;
+  if (pending?.message.action === 'offer' && view) {
+    const { give, want } = pending.message;
+    lostOffer = { game: view.id, since: view.nextOfferId, give: give as Hand, want: want as Hand };
+  }
+  settle();
+}
+
+/** Whether two bundles of resources hold the same amounts. */
+function sameBundle(a: Partial<Hand>, b: Partial<Hand>): boolean {
+  return RESOURCES.every(r => (a[r] ?? 0) === (b[r] ?? 0));
+}
+
+/**
+ * The server hasn't answered the move in time. The connection may have
+ * stalled with the move still on it, to be made when it moves again, so
+ * letting the player make it again could make it twice. Instead the page
+ * connects again (ConnectionClient.restart), as after a drop: the server
+ * takes nothing more from the old connection once the new one has the seat,
+ * and the view that comes with that shows whether the move was made.
+ */
+function noAnswer(): void {
+  if (!ui.pending) return;
+  unanswered();
+  if (connection.phase === 'connected') connection.restart();
+  else render();
 }
 
 /** Notes what each resource in the hand has just gained or lost, to show beside it for a few seconds. */
@@ -271,13 +373,35 @@ function normalizeSupplyDrafts(v: GameView): void {
 /**
  * Takes a new view from the server and settles the UI state that depends on it.
  * `answer` says whether it is the server's answer to this player's own move, or
- * may be: a whole view holds every move made so far.
+ * may be: a whole view asked for holds every move made so far.
  */
 function receive(next: GameView, answer: boolean): void {
   const previous = ui.view;
-  if (ui.placementPending && answer) {
-    ui.placementPending = false;
-    ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
+  const lost = lostOffer;
+  if (lost) {
+    // The first view after the connection was lost holds every move made on
+    // it. If the offer is among them (open, or already taken or ended), the
+    // form starts again, as when its answer comes, unless the player has
+    // changed it since. If not, it is there to post again.
+    lostOffer = null;
+    const posted =
+      lost.game === next.id &&
+      [...next.offers, ...(next.recentOffers ?? [])].some(o => o.from === next.you && o.id >= lost.since);
+    if (posted && sameBundle(draft.give, lost.give) && sameBundle(draft.want, lost.want)) {
+      draft.give = emptyHand();
+      draft.want = emptyHand();
+    }
+  }
+  if (ui.pending && answer) {
+    if (PLACEMENTS.includes(ui.pending.message.action)) {
+      ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
+    }
+    // The offer is posted: the form starts again for the next.
+    if (ui.pending.message.action === 'offer') {
+      draft.give = emptyHand();
+      draft.want = emptyHand();
+    }
+    settle();
   }
   const hadDiscard = !!previous?.discards[previous.you];
   const previousProgress = previous && previous.id === next.id ? previous.progressCards.length : null;
@@ -320,7 +444,6 @@ function receive(next: GameView, answer: boolean): void {
     if (!playable) ui.selectedCard = null;
   }
   ui.notice = '';
-  if (!next.mustRaid) ui.pendingRaid = false;
 }
 
 /**
@@ -366,6 +489,9 @@ function attemptFailed(intent: ConnectionIntent, error: Error): void {
 /** The server gave this page a seat: its token is kept where the seat belongs. */
 function joined(gameId: string, token: string): void {
   clearTimeout(ui.statusTimer);
+  // A seat comes with its whole view. A sync asked for on a connection the
+  // page has since let go of will never be answered.
+  syncsAsked = 0;
   // Play again moved this connection to the lobby it opened. A tab with a
   // seat of its own keeps that one to itself too.
   ui.playAgainAsked = false;
@@ -400,16 +526,26 @@ function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolea
   if (seq === null) return false;
   if (!view || update.seq !== seq + 1) {
     // We missed something: stop applying updates and fetch the whole view.
+    // It may have been the answer to a move on its way: the view answers that.
     ui.seq = null;
+    syncsAsked++;
     say({ action: 'sync' });
     return false;
   }
   ui.seq = update.seq;
-  // In play the others' moves arrive all the time; only this player's own
-  // placing move answers their click.
-  const own = update.event?.player === view.you && PLACEMENTS.includes(update.event.action);
-  receive(update.changes ? applyPatch(view, update.changes) : view, own);
+  receive(update.changes ? applyPatch(view, update.changes) : view, answers(update.event, view.you));
   return true;
+}
+
+/**
+ * Whether the change the server says `event` brought is the answer to the
+ * move on its way: that move, made by this player, in seat `you`. In play
+ * the others' moves arrive all the time. The server makes one move at a
+ * time, and answers it before it tells anyone of the next.
+ */
+function answers(event: { player: number; action: string } | undefined, you: number): boolean {
+  const { pending } = ui;
+  return !!pending && event?.player === you && event.action === pending.message.action;
 }
 
 /** The game has expired: every seat this browser holds in it is forgotten, and the page says so. */
@@ -444,8 +580,9 @@ function gameGone(): void {
  * again was refused.
  */
 function refused(reason: string): boolean {
-  ui.pendingRaid = false;
-  ui.placementPending = false;
+  // A refusal answers the move on its way. If the page is waiting for a whole
+  // view, no other move goes out until it comes (canSend).
+  settle();
   if (reason === GAME_GONE) {
     gameGone();
     return true;
@@ -485,9 +622,15 @@ function serverSaid(message: ServerMessage): void {
   if (message.type === 'joined') {
     joined(message.gameId, message.token);
   } else if (message.type === 'state') {
+    const { event, state } = message;
     ui.seq = message.seq;
-    receive(message.state, true);
-    rememberName(message.state);
+    // One asked for holds every move made so far, so it answers the move on
+    // its way too, and so does one this player's own move brought. One that
+    // another player's move brought, by changing this player's seat, may have
+    // come before the server read the move on its way: that waits still.
+    if (!event) syncsAsked = Math.max(0, syncsAsked - 1);
+    receive(state, !event || answers(event, state.you));
+    rememberName(state);
   } else if (message.type === 'update') {
     if (!applyUpdate(message)) return;
   } else if (message.type === 'error') {
@@ -504,7 +647,10 @@ const connection = new ConnectionClient({
   changed: render,
   interrupted: () => {
     ui.seq = null; // rejoining brings a fresh full view
-    ui.placementPending = false;
+    syncsAsked = 0; // which answers any asked for on the old connection
+    // A move on its way may or may not have been made. The view the page gets
+    // back with says which, and the player can make it again if it wasn't.
+    unanswered();
     ui.playAgainAsked = false;
     ui.playAgainRefused = ''; // it may not hold by the time we're back
   },
@@ -590,6 +736,11 @@ function joinNextGame(): void {
   if (!view || !next) return;
   const name = view.players[view.you].name;
   const { nextToken } = view;
+  // A move still on its way in the finished game gets no answer the page will
+  // hear: the connection it went out on is let go here, with no `interrupted`.
+  // Its wait ends now, or it would hold every button in the lobby until its
+  // time ran out, and then drop the lobby's connection (noAnswer).
+  settle();
   connection.stop();
   ui.playAgainAsked = false;
   ui.playAgainRefused = '';
@@ -992,11 +1143,10 @@ function render(): void {
 
 // ------------------------------------------------------------------ events ---
 
-function pickUp(kind: 'corner' | 'link', index: number): void {
-  ui.placementPending = true;
+function pickUp(kind: 'corner' | 'link', index: number, button?: HTMLButtonElement): void {
+  if (!canSend()) return;
   ui.selected = null;
-  say({ action: 'pickup', [kind]: index });
-  render();
+  sendMove({ action: 'pickup', [kind]: index }, { button, spot: { kind, index } });
 }
 
 /** Copies a link and says so on the button. Where the browser won't, `refused` shows it to copy by hand. */
@@ -1098,7 +1248,7 @@ function clickSpot(spot: Spot): void {
   const movingRaider =
     view.phase === 'play' && view.active === view.you && view.mustRaid && !view.discards.some(Boolean);
   if (movingRaider && kind === 'tile') {
-    if (ui.pendingRaid || index === view.raider) return;
+    if (ui.pending || index === view.raider) return;
     // Another tile has its own list, which starts from its first player.
     if (index !== ui.raidDestination) ui.raidVictim = null;
     ui.raidDestination = index;
@@ -1113,17 +1263,15 @@ function clickSpot(spot: Spot): void {
   // In setup and in play alike, a click places or builds a piece, and a click on
   // one placed this turn picks it up.
   if (!asksFirst(view, spot)) {
-    if (ui.placementPending || connection.busy) return;
+    if (!canSend()) return;
     if (kind !== 'tile' && canTakeBack(view, spot)) {
       pickUp(kind, index);
       return;
     }
     const move = moveFor(view, spot);
     if (move?.affordable) {
-      ui.placementPending = true;
       ui.selected = null;
-      say({ action: move.action, [kind]: index });
-      render();
+      sendMove({ action: move.action, [kind]: index }, { spot });
       return;
     }
   }
@@ -1152,6 +1300,10 @@ function openTabForAnotherPlayer(): void {
 function press(button: HTMLButtonElement): void {
   const act = button.dataset.act!;
   const { view } = ui;
+  // The second click of a double-click on a button that has just made a move.
+  // Its answer may have come between the two clicks, and left the button to be
+  // pressed again: Draw card, or a supply trade, would be made twice.
+  if (Date.now() - ui.lastMove.at < DOUBLE_CLICK_MS && buttonKey(button.dataset) === ui.lastMove.button) return;
   switch (act) {
     // Getting into a game, and back into one.
 
@@ -1200,32 +1352,30 @@ function press(button: HTMLButtonElement): void {
     case 'newTab':
       openTabForAnotherPlayer();
       return;
+    // Until the server answers, no other move can be made (sendMove). So the
+    // second click of a double-click sends no second start, and the numbers
+    // can't change once the start is sent.
     case 'addBot':
-    case 'removeBot':
-      // A double-click must not add a second bot, or remove the bot that moves
-      // up into this seat. The next render brings the buttons back.
-      app.querySelectorAll<HTMLButtonElement>('[data-act="addBot"], [data-act="removeBot"]').forEach(b => {
-        b.disabled = true;
-      });
-      say(act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player: Number(button.dataset.player) });
+    case 'removeBot': {
+      // An answer can come before the second click of a double-click, which
+      // would add a second bot, or remove the bot that moves up into the seat.
+      if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
+      const player = Number(button.dataset.player);
+      // A Remove names the bot drawn on its button: another player's Remove may
+      // move it up a seat before the server reads this one.
+      const move =
+        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player, name: view?.players[player]?.name };
+      if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
       return;
+    }
     case 'color':
-      say({ action: 'color', color: Number(button.dataset.color) });
+      sendMove({ action: 'color', color: Number(button.dataset.color) }, { button });
       return;
     case 'numbers':
-      say({ action: 'numbers', numbers: button.dataset.numbers as NumberLayout });
+      sendMove({ action: 'numbers', numbers: button.dataset.numbers as NumberLayout }, { button });
       return;
     case 'start':
-      // A double-click must not send a second start, which would be refused.
-      // The next render brings the button back if it is still needed.
-      button.disabled = true;
-      button.textContent = 'Starting…';
-      say({ action: act });
-      // Nor may the numbers change once the start is sent: the server would
-      // refuse it after the start.
-      app.querySelectorAll<HTMLButtonElement>('[data-act="numbers"]').forEach(choice => {
-        choice.disabled = true;
-      });
+      sendMove({ action: act }, { button });
       return;
 
     // Pieces.
@@ -1237,26 +1387,21 @@ function press(button: HTMLButtonElement): void {
       const spot = ui.selected;
       if (!view || view.active !== view.you || !spot) return;
       const placement = moveFor(view, spot);
-      if (!placement?.affordable || placement.action !== act || ui.placementPending) return;
-      ui.placementPending = true;
-      say({ action: act, [spot.kind]: spot.index });
+      if (!placement?.affordable || placement.action !== act || !canSend()) return;
+      // The panel closes, and the board marks the spot until the piece is on it.
       ui.selected = null;
+      sendMove({ action: act, [spot.kind]: spot.index }, { spot });
       return;
     }
     case 'pickup': {
       const { kind, index } = button.dataset;
-      if (ui.placementPending || connection.busy) return;
-      if (kind === 'corner' || kind === 'link') pickUp(kind, Number(index));
+      if (kind === 'corner' || kind === 'link') pickUp(kind, Number(index), button);
       return;
     }
     case 'end':
-      if (view?.phase === 'setup') {
-        if (ui.placementPending || connection.busy) return;
-        ui.placementPending = true;
-        ui.selected = null;
-      }
-      say({ action: 'end' });
-      if (view?.phase === 'setup') render();
+      if (!canSend()) return;
+      if (view?.phase === 'setup') ui.selected = null;
+      sendMove({ action: 'end' }, { button });
       return;
 
     // The Raider and discards.
@@ -1267,19 +1412,14 @@ function press(button: HTMLButtonElement): void {
       render();
       return;
     case 'confirmRaid': {
-      if (ui.raidDestination !== null && view && !ui.pendingRaid) {
-        ui.pendingRaid = true;
-        const victim = raidVictim(view, ui.raidDestination);
-        say({ action: 'raider', tile: ui.raidDestination, ...(victim === null ? {} : { victim }) });
-      }
-      render();
+      if (ui.raidDestination === null || !view) return;
+      const victim = raidVictim(view, ui.raidDestination);
+      sendMove({ action: 'raider', tile: ui.raidDestination, ...(victim === null ? {} : { victim }) }, { button });
       return;
     }
     case 'discard':
       if (!view || !discardProgress(view).valid) return;
-      button.disabled = true;
-      button.textContent = 'Discarding…';
-      say({ action: act, resources: draft.discard });
+      sendMove({ action: act, resources: { ...draft.discard } }, { button });
       return;
 
     // Progress Cards.
@@ -1297,8 +1437,9 @@ function press(button: HTMLButtonElement): void {
         // window or under a phone's bar. Out of view, the button seems to do nothing.
         bringUp(app.querySelector<HTMLElement>('.card-options'), 'nearest');
       } else {
+        if (!canSend()) return;
         ui.selectedCard = null;
-        say({ action: 'playCard', card });
+        sendMove({ action: 'playCard', card }, { button });
       }
       return;
     }
@@ -1317,7 +1458,7 @@ function press(button: HTMLButtonElement): void {
       const card = ui.selectedCard;
       if (card === null) return;
       if (view && view.progressCards[card]?.kind === 'discovery' && !discoveryValid(view)) return;
-      say({ action: 'playCard', card, resource: draft.seizure, resources: discoveryBundle() });
+      sendMove({ action: 'playCard', card, resource: draft.seizure, resources: discoveryBundle() }, { button });
       return;
     }
     case 'cancelCard':
@@ -1329,9 +1470,8 @@ function press(button: HTMLButtonElement): void {
 
     case 'offer':
       if (!view || tradeProblem(view, draft.give, draft.want)) return;
-      say({ action: 'offer', give: draft.give, want: draft.want });
-      draft.give = emptyHand();
-      draft.want = emptyHand();
+      // The form keeps the offer until its answer (receive): a refusal leaves it to be put right.
+      sendMove({ action: 'offer', give: { ...draft.give }, want: { ...draft.want } }, { button });
       return;
     case 'accept':
     case 'reject':
@@ -1341,16 +1481,18 @@ function press(button: HTMLButtonElement): void {
       // sent again, or land on a button that has moved under it, nor may a tap meant for
       // what a new offer has just covered.
       if (Date.now() - ui.offersMovedAt < DOUBLE_CLICK_MS) return;
-      button.disabled = true;
-      say({
-        action: act,
-        ...(act === 'cancelOffer' ? {} : { offer: Number(button.dataset.offer) }),
-        ...(act === 'trade' ? { player: Number(button.dataset.player) } : {}),
-      });
+      sendMove(
+        {
+          action: act,
+          ...(act === 'cancelOffer' ? {} : { offer: Number(button.dataset.offer) }),
+          ...(act === 'trade' ? { player: Number(button.dataset.player) } : {}),
+        },
+        { button },
+      );
       return;
     case 'supply': {
       const { give, get } = draft.supplyTrades[Number(button.dataset.rate)];
-      say({ action: 'supply', give, get });
+      sendMove({ action: 'supply', give, get }, { button });
       return;
     }
 
@@ -1370,7 +1512,7 @@ function press(button: HTMLButtonElement): void {
       return;
 
     default:
-      say({ action: act }); // roll
+      sendMove({ action: act }, { button }); // roll, buyProgress
   }
 }
 

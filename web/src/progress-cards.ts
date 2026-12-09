@@ -14,6 +14,7 @@ import {
   pendingActionProblem,
 } from '../../shared/game.ts';
 import { RESOURCE_COLOR } from './palette.ts';
+import { moveButton } from './sending.ts';
 import { draft, ui } from './state.ts';
 import { tradingOpen } from './trade.ts';
 
@@ -64,11 +65,20 @@ function unplayedCard(v: GameView, kind: CardKind, blocked: string): string {
   }
   const waits = v.phase === 'play' && c.bought === v.turnNumber;
   const reason = waits ? 'Drawn this turn · playable on your next turn' : blocked;
-  const unplayable = reason ? `disabled title="${reason}"` : '';
+  // Resource Seizure's and Resource Discovery's only open their choices, but
+  // wait for a move on its way all the same: what they then send would have to.
   const play =
     v.phase === 'play'
-      ? `<button class="primary" data-act="playCard" aria-label="Play ${CARD_NAMES[kind]}" data-card="${i}" ` +
-        `${unplayable}>Play</button>`
+      ? moveButton('playCard', {
+          label: 'Play',
+          busy: 'Playing…',
+          can: !reason,
+          data: { card: i },
+          classes: 'primary',
+          ariaLabel: `Play ${CARD_NAMES[kind]}`,
+          busyAriaLabel: `Playing ${CARD_NAMES[kind]}…`,
+          attributes: reason ? `title="${reason}"` : '',
+        })
       : '';
   return (
     `<article id="progress-card-${displayId}" data-card-kind="${kind}" class="progress-card" tabindex="-1">` +
@@ -100,8 +110,11 @@ function playedCards(v: GameView): string {
   );
 }
 
-/** One of Resource Discovery's two choices: the resource chosen, and the list to choose it from. */
-function discoveryPicker(v: GameView, index: number): string {
+/**
+ * One of Resource Discovery's two choices: the resource chosen, and the list
+ * to choose it from, which can't be changed while `sent`.
+ */
+function discoveryPicker(v: GameView, index: number, sent: boolean): string {
   const chosen = ui.discoveryChoices[index];
   const shown = chosen
     ? `<i style="background:${RESOURCE_COLOR[chosen]}" aria-hidden="true"></i>${chosen}`
@@ -109,7 +122,7 @@ function discoveryPicker(v: GameView, index: number): string {
   const options = RESOURCES.map(r => {
     // The other choice may already have taken the supply's last one.
     const available = v.supply[r] - (ui.discoveryChoices[1 - index] === r ? 1 : 0);
-    const gone = available <= 0 ? 'disabled' : '';
+    const gone = available <= 0 || sent ? 'disabled' : '';
     return (
       `<button type="button" data-act="chooseDiscovery" data-slot="${index}" data-resource="${r}" ${gone}>` +
       `<i style="background:${RESOURCE_COLOR[r]}" aria-hidden="true"></i><span>${r}</span>` +
@@ -130,18 +143,23 @@ function cardChoices(v: GameView): string {
   if (ui.selectedCard === null) return '';
   const card = v.progressCards[ui.selectedCard];
   if (card?.kind !== 'seizure' && card?.kind !== 'discovery') return '';
-  const pickers = ui.discoveryChoices.map((_, index) => discoveryPicker(v, index)).join('');
+  // While the card's move is on its way, its choices show what it took and
+  // can't be changed, nor can it be cancelled: the server will play it.
+  const sent = ui.pending?.message.action === 'playCard';
+  const locked = sent ? ' disabled' : '';
+  const pickers = ui.discoveryChoices.map((_, index) => discoveryPicker(v, index, sent)).join('');
   const choices =
     card.kind === 'seizure'
-      ? `<label>Choose one resource type<select data-draft="seizure">${resourceOptions(draft.seizure)}</select></label>`
+      ? `<label>Choose one resource type<select data-draft="seizure"${locked}>` +
+        `${resourceOptions(draft.seizure)}</select></label>`
       : `<p>Choose two resources from the supply.</p><div class="discovery-choices">${pickers}</div>`;
   const validChoice = card.kind !== 'discovery' || discoveryValid(v);
   return (
     // It can take the focus: main.ts gives it that as it opens.
     `<div class="trade-form card-options" tabindex="-1"><h3>Play ${CARD_NAMES[card.kind]}</h3>` +
     choices +
-    `<div class="row"><button class="primary" data-act="confirmCard" ${validChoice ? '' : 'disabled'}>Play</button>` +
-    '<button data-act="cancelCard">Cancel</button></div></div>'
+    `<div class="row">${moveButton('confirmCard', { label: 'Play', busy: 'Playing…', can: validChoice, classes: 'primary' })}` +
+    `<button data-act="cancelCard"${locked}>Cancel</button></div></div>`
   );
 }
 
@@ -176,7 +194,7 @@ export function progressPanel(v: GameView): string {
     playedCards(v),
     cardChoices(v),
     '<div class="draw-progress">',
-    `<button data-act="buyProgress" ${canDraw ? '' : 'disabled'}>Draw card · ${v.deckCount} left</button>`,
+    moveButton('buyProgress', { label: `Draw card · ${v.deckCount} left`, busy: 'Drawing…', can: !!canDraw }),
     '</div></section>',
   ].join('');
 }

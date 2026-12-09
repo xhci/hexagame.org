@@ -6,6 +6,7 @@ import { type GameView, WIN_POINTS, pendingActionProblem } from '../../shared/ga
 import { andList, esc } from './html.ts';
 import { PLAYER_COLORS } from './palette.ts';
 import { offerTimer, setupStepName } from './prompts.ts';
+import { moveButton } from './sending.ts';
 import { ui } from './state.ts';
 import { offerNeedsYou, tradingOpen } from './trade.ts';
 
@@ -61,7 +62,6 @@ function pieceMark(placed: boolean, shape: string): string {
 function setupTurn(v: GameView, myTurn: boolean): TurnParts {
   const outpost = v.setupCorner !== null;
   const path = typeof v.setupLink === 'number';
-  const busy = ui.placementPending;
   const last = path ? 'Path' : 'Outpost';
   const said = (placed: boolean) => (placed ? 'placed' : 'not placed yet');
   const marks =
@@ -69,13 +69,21 @@ function setupTurn(v: GameView, myTurn: boolean): TurnParts {
     pieceMark(outpost, OUTPOST_SHAPE) +
     pieceMark(path, PATH_SHAPE) +
     '</span>';
-  const canPickUp = myTurn && outpost && !busy;
-  const canEnd = myTurn && path && !busy;
-  const spot = `data-kind="${path ? 'link' : 'corner'}" data-index="${path ? v.setupLink : v.setupCorner}"`;
   const actions =
-    `<button data-act="pickup" ${spot} aria-label="Pick up ${last}" ${canPickUp ? '' : 'disabled'}>` +
-    `Pick up<span class="piece-name"> ${last}</span></button>` +
-    `<button class="${myTurn && path ? 'primary' : ''}" data-act="end" ${canEnd ? '' : 'disabled'}>End turn</button>`;
+    moveButton('pickup', {
+      label: `Pick up<span class="piece-name"> ${last}</span>`,
+      busy: 'Picking up…',
+      can: myTurn && outpost,
+      data: { kind: path ? 'link' : 'corner', index: path ? v.setupLink : v.setupCorner },
+      ariaLabel: `Pick up ${last}`,
+      busyAriaLabel: `Picking up ${last}…`,
+    }) +
+    moveButton('end', {
+      label: 'End turn',
+      busy: 'Ending…',
+      can: myTurn && path,
+      classes: myTurn && path ? 'primary' : '',
+    });
   return { marks, actions };
 }
 
@@ -87,8 +95,8 @@ function playTurn(v: GameView, myTurn: boolean): TurnParts {
     ? `<span class="dice" aria-label="Rolled ${first} and ${second}"><b>${first}</b><b>${second}</b></span>`
     : '<span class="dice dice-pending" aria-label="Not rolled yet"><b>–</b><b>–</b></span>';
   const actions =
-    `<button class="${canRoll ? 'primary' : ''}" data-act="roll" ${canRoll ? '' : 'disabled'}>Roll dice</button>` +
-    `<button class="${canEnd ? 'primary' : ''}" data-act="end" ${canEnd ? '' : 'disabled'}>End turn</button>`;
+    moveButton('roll', { label: 'Roll dice', busy: 'Rolling…', can: canRoll, classes: canRoll ? 'primary' : '' }) +
+    moveButton('end', { label: 'End turn', busy: 'Ending…', can: canEnd, classes: canEnd ? 'primary' : '' });
   return { marks, actions };
 }
 

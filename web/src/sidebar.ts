@@ -20,6 +20,7 @@ import { canTakeBack, moveFor, pickUpLabel } from './moves.ts';
 import { RESOURCE_COLOR, TERRAIN } from './palette.ts';
 import { promptNeedsYou } from './prompts.ts';
 import { referenceCards } from './reference-cards.ts';
+import { moveButton } from './sending.ts';
 import { type Spot, draft, ui } from './state.ts';
 import { tradeAmountLimit, tradeProblem, tradeShortfall, tradingOpen } from './trade.ts';
 
@@ -161,14 +162,13 @@ export function selectionPanel(v: GameView): string {
   let build = '';
   if (building) {
     const cost = building.cost ? `<div class="build-cost">${resourceMarks(building.cost)}</div>` : '';
-    build = `<button class="primary" data-act="${building.action}">${building.label}</button>${cost}`;
+    build = moveButton(building.action, { label: building.label, classes: 'primary' }) + cost;
   }
   let pickUp = '';
   if (built) {
     const free = canTakeBack(v, spot);
     pickUp =
-      `<button data-act="pickup" data-kind="${spot.kind}" data-index="${spot.index}" ${free ? '' : 'disabled'}>` +
-      `${pickUpLabel(v, spot)}</button>` +
+      moveButton('pickup', { label: pickUpLabel(v, spot), can: free, data: { kind: spot.kind, index: spot.index } }) +
       (free ? '' : '<p>Pick up the piece that depends on it first.</p>');
   }
   return (
@@ -197,8 +197,13 @@ export function takeBackHint(v: GameView): string {
 /** An option's colors, its resource's, which the list shows it in. */
 const optionColors = (r: Resource) => `style="background-color:${RESOURCE_COLOR[r]};color:#172925"`;
 
-/** One row of the offer form: for each resource, a list of how many to give or to ask for. */
+/**
+ * One row of the offer form: for each resource, a list of how many to give or
+ * to ask for. While the offer is on its way, they show what it asks and can't
+ * be changed: the form keeps it until its answer, for a refusal to leave it.
+ */
 function bundleInputs(v: GameView, side: 'give' | 'want'): string {
+  const locked = ui.pending?.message.action === 'offer' ? ' disabled' : '';
   return RESOURCES.map(r => {
     const value = draft[side][r];
     const limit = tradeAmountLimit(v, side, r, draft.give, draft.want);
@@ -210,7 +215,7 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
     const stale = value > limit ? `<option value="${value}" selected disabled>${value} (unavailable)</option>` : '';
     return (
       `<label class="qty" style="--c:${RESOURCE_COLOR[r]}">` +
-      `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}" data-draft="${side}" data-resource="${r}">` +
+      `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}" data-draft="${side}" data-resource="${r}"${locked}>` +
       `${options}${stale}</select></label>`
     );
   }).join('');
@@ -234,7 +239,7 @@ function playerTrades(v: GameView): string {
     `<span class="trade-side">Give</span>${bundleInputs(v, 'give')}` +
     `<span class="trade-side">Want</span>${bundleInputs(v, 'want')}</div>` +
     `<p id="trade-feedback" role="status"${shortfall}>${problem}</p>` +
-    `<button data-act="offer" ${problem ? 'disabled' : ''}>${label}</button></div>` +
+    `${moveButton('offer', { label, busy: 'Posting…', can: !problem })}</div>` +
     '</section>'
   );
 }
@@ -269,8 +274,14 @@ function supplyOption(v: GameView, rate: number): string {
     '<div class="row">' +
     `<label>Give ${rate}${select('Give', give, 'supplyGive', giveOptions)}</label>` +
     `<label>Get 1${select('Receive', get, 'supplyGet', getOptions)}</label>` +
-    `<button data-act="supply" data-rate="${rate}" aria-label="Trade ${rate} ${give} for 1 ${get}"` +
-    ` ${available ? '' : 'disabled'}>Trade</button>` +
+    moveButton('supply', {
+      label: 'Trade',
+      busy: 'Trading…',
+      can: available,
+      data: { rate },
+      ariaLabel: `Trade ${rate} ${give} for 1 ${get}`,
+      busyAriaLabel: `Trading ${rate} ${give} for 1 ${get}…`,
+    }) +
     '</div></div>'
   );
 }

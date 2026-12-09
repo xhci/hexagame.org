@@ -15,6 +15,21 @@ export interface Spot {
 }
 
 /**
+ * A move the player has made that the server has not answered yet. The page
+ * waits for the answer to one before it sends another (main.ts, sendMove).
+ */
+export interface PendingMove {
+  /** The move as it was sent. */
+  message: { action: string; [part: string]: unknown };
+  /** The button it was made with, as sending.ts names one, so that the button can say so. */
+  button: string;
+  /** The corner, edge or tile it was made on, if it was made on one, which the board marks. */
+  spot: Spot | null;
+  /** When the player made it. */
+  at: number;
+}
+
+/**
  * What the next render puts in a side column for this player to see: a
  * refusal, a theft, their next setup step, or a spot's panel.
  */
@@ -46,8 +61,8 @@ export const ui = {
   // What the player has chosen on the board and in the panels.
 
   selected: null as Spot | null,
-  /** A piece placed or picked up by a click is on its way to the server: another click waits for the answer. */
-  placementPending: false,
+  /** The move that is on its way to the server. Another waits for its answer. */
+  pending: null as PendingMove | null,
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */
   selectedCard: null as number | null,
   discoveryChoices: ['', ''] as [Resource | '', Resource | ''],
@@ -61,8 +76,6 @@ export const ui = {
    * shows its first.
    */
   raidVictim: null as number | null,
-  /** The Raider's move is on its way to the server. */
-  pendingRaid: false,
   /** The panels the player has open, and the kinds of Action Card whose description they have closed. */
   expandedPanels: new Set<string>(['offer', 'played', 'log']),
   collapsedCards: new Set(load(collapsedCardsKey).split(',').filter(Boolean)),
@@ -87,6 +100,19 @@ export const ui = {
 
   /** When the offers' buttons last moved, so that another may be under the pointer. */
   offersMovedAt: 0,
+  /**
+   * When the player last pressed "+ Add a bot" or a bot's Remove. The answer
+   * can come before the second click of a double-click, which would then add
+   * a second bot, or remove the bot that has moved up into the seat.
+   */
+  seatsPressedAt: 0,
+  /**
+   * The button the player's last move was made with, as sending.ts names
+   * one, and when. The answer can come before the second click of a
+   * double-click, and leave the button to be pressed again, as Draw card and
+   * a supply trade are: that click does nothing, so it makes no second move.
+   */
+  lastMove: { button: '', at: 0 },
   /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a

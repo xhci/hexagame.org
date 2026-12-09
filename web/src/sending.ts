@@ -1,0 +1,74 @@
+// The buttons that send a move, and what they show while the page waits for
+// the server's answer to one.
+//
+// An answer takes a few hundredths of a second on a good connection and
+// seconds on a poor one. So the button a move was made with says at once that
+// the move is on its way, and until the answer comes no button sends another.
+// Those others look as they did for the first WAIT_SHOWN_MS and only then
+// dim, so that an answer that comes quickly, as nearly all do, makes nothing
+// on the page flicker.
+
+import { ui } from './state.ts';
+
+/** How long the buttons that must wait for an answer look as they did before. */
+export const WAIT_SHOWN_MS = 300;
+
+/** A button's `data-` attributes other than `data-act`, which say which of several it is. */
+type ButtonData = Record<string, string | number | null | undefined>;
+
+/**
+ * Names a button by its `data-` attributes, `act` among them. The page gives
+ * it a pressed button's `dataset`, and the button's drawing the same values.
+ */
+export function buttonKey(data: ButtonData): string {
+  return Object.keys(data)
+    .sort()
+    .map(name => `${name}=${data[name]}`)
+    .join('&');
+}
+
+export interface MoveButton {
+  /** What is inside it, as markup. */
+  label: string;
+  /** What it says in place of `label` while its own move is on its way. One without keeps its label. */
+  busy?: string;
+  /** Whether the rules would let the move be made now. */
+  can?: boolean;
+  data?: ButtonData;
+  classes?: string;
+  /** What a screen reader says for it in place of `label`, where that needs more words. */
+  ariaLabel?: string;
+  /**
+   * What a screen reader says in place of `ariaLabel` while its own move is on
+   * its way. Without it, `busy`: an `ariaLabel` that stayed would hide that.
+   */
+  busyAriaLabel?: string;
+  /** Any other attributes, as markup. */
+  attributes?: string;
+}
+
+/**
+ * A button that sends the move `act` when it is pressed. While a move is on
+ * its way it can't be pressed: `data-sending` marks the one the move was
+ * made with, and `data-waits` the others that could be pressed if not for
+ * that, with how long each has still to look as it did.
+ */
+export function moveButton(act: string, button: MoveButton): string {
+  const { label, busy, can = true, data = {}, classes, ariaLabel, busyAriaLabel, attributes } = button;
+  const pending = ui.pending;
+  const sending = pending?.button === buttonKey({ act, ...data });
+  const spoken = sending && busy ? (busyAriaLabel ?? busy) : ariaLabel;
+  let state = can ? '' : ' disabled';
+  if (sending) state = ' disabled data-sending';
+  else if (pending && can) {
+    state = ` disabled data-waits style="animation-delay:${WAIT_SHOWN_MS - (Date.now() - pending.at)}ms"`;
+  }
+  const named = Object.entries(data)
+    .map(([name, value]) => ` data-${name}="${value}"`)
+    .join('');
+  return (
+    `<button${classes ? ` class="${classes}"` : ''}${spoken ? ` aria-label="${spoken}"` : ''}` +
+    `${attributes ? ` ${attributes}` : ''} data-act="${act}"${named}` +
+    `${state}>${sending && busy ? busy : label}</button>`
+  );
+}

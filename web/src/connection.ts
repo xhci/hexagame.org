@@ -119,6 +119,25 @@ export class ConnectionClient {
     this.queue.leave(keepalive);
   }
 
+  /**
+   * Lets go of a connection the browser still calls open but that has stopped
+   * answering, and takes the seat back on a new one, as after a drop. Nothing
+   * the old one says from here on reaches the page. Whatever it still had on
+   * its way to the server is either taken before the new one sits down, and
+   * shows in the view that comes with it, or refused: the new one takes the
+   * seat from it, and the server takes no move from a connection without one.
+   */
+  restart(): void {
+    if (this.current.phase !== 'connected') return;
+    const { socket, intent } = this.current;
+    // Invalidate callbacks before closing: even a synchronous close must be stale.
+    this.current = { phase: 'idle' };
+    socket.close();
+    this.options.interrupted();
+    // After a pause, as after a drop: a server that stalled may have stalled for everyone.
+    this.retry(intent, '');
+  }
+
   checkQueue(): void {
     this.queue.checkIfDue();
   }

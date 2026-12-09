@@ -457,6 +457,25 @@ p {
 .lobby .swatch[aria-pressed='true']:disabled {
   opacity: 1;
 }
+/* Nor does the color lent to the player dim while a move waits (web/src/sending.ts):
+   it is theirs as much as one they chose. */
+.lobby .swatch[aria-pressed='true'][data-waits]:disabled {
+  animation: none;
+}
+/* A swatch's and a choice's contents wrap or sit in a grid, where the ring a
+   move on its way turns beside the words would take a line of its own. It
+   sits in the corner instead, and takes no room. */
+.lobby .swatch[data-sending],
+.lobby .choice[data-sending] {
+  position: relative;
+}
+.lobby .swatch[data-sending]::after,
+.lobby .choice[data-sending]::after {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+}
 /* How the production numbers are laid out: two choices, each with a line saying what it does. */
 .lobby .choices {
   display: grid;
@@ -523,6 +542,54 @@ button:hover:not(:disabled) {
 button:disabled {
   cursor: default;
   opacity: 0.45;
+}
+
+/* While a move is on its way to the server (web/src/sending.ts). The button
+   it was made with says so at once, and keeps its full color with a ring
+   that turns beside its words. The other buttons can't be pressed until the
+   answer comes, but look as they did for the first moments, then dim: each
+   is drawn with the delay it has left, so drawing the page again doesn't
+   start the wait over. */
+button[data-sending]:disabled {
+  cursor: progress;
+  opacity: 1;
+}
+
+button[data-sending]::after {
+  content: '';
+  display: inline-block;
+  box-sizing: border-box;
+  width: 0.8em;
+  height: 0.8em;
+  margin-left: 0.45em;
+  vertical-align: -0.08em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: sending-turn 0.8s linear infinite;
+}
+
+button[data-waits]:disabled {
+  opacity: 1;
+  animation: waits-dim 1ms linear both;
+}
+
+@keyframes sending-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@keyframes waits-dim {
+  to {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button[data-sending]::after {
+    animation: none;
+  }
 }
 
 .primary {
@@ -666,6 +733,38 @@ button:disabled {
 .link.hint:hover .placement-outline,
 .link.hint.selected .placement-outline {
   opacity: 1;
+}
+
+/* The spot a move on its way to the server was made on. The piece on it
+   fades in and out until the answer comes: the one the move would put
+   there, drawn already, or the one it would take up or build on. No click on
+   the board does anything until then. */
+.sending .piece,
+.sending .road,
+.sending .road-edge {
+  animation: sending-pulse 0.6s ease-in-out infinite alternate;
+}
+
+.board.waiting .clickable {
+  cursor: progress;
+}
+
+@keyframes sending-pulse {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sending .piece,
+  .sending .road,
+  .sending .road-edge {
+    animation: none;
+    opacity: 0.6;
+  }
 }
 
 .road-edge {

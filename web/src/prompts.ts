@@ -15,6 +15,7 @@ import {
 } from '../../shared/game.ts';
 import { andList, esc, resourceMarks } from './html.ts';
 import { RESOURCE_COLOR, TERRAIN } from './palette.ts';
+import { moveButton } from './sending.ts';
 import { draft, ui } from './state.ts';
 import { offerNeedsYou, offerShortfalls, tradingOpen } from './trade.ts';
 
@@ -86,7 +87,7 @@ export function setupPrompt(v: GameView): string {
   const body =
     `<p>${how}</p> ` +
     `<p class="prompt-note">Setup · round ${round} of 2${round === 2 ? ' · reverse order' : ''}</p>` +
-    (ui.placementPending ? '<p role="status">Sending your move…</p>' : '');
+    (ui.pending ? '<p role="status">Sending your move…</p>' : '');
   return prompt('setup', setupStepName(v), body, 'yours');
 }
 
@@ -131,7 +132,12 @@ export function discardPrompt(v: GameView): string {
       `${options}</select></label>`
     );
   }).join('');
-  const button = `<button class="primary" data-act="discard" ${progress.valid ? '' : 'disabled'}>Discard ${required} cards</button>`;
+  const button = moveButton('discard', {
+    label: `Discard ${required} cards`,
+    busy: 'Discarding…',
+    can: progress.valid,
+    classes: 'primary',
+  });
   const body = `<p role="alert">A 7 was rolled. Return ${required} cards to the supply.</p>
     <div class="qtys">${amounts}</div>
     <p id="discard-progress" role="status" aria-live="polite">${progress.text}</p>
@@ -163,9 +169,12 @@ export function raiderPrompt(v: GameView): string {
     return prompt('raider', 'Move the Raider', how, 'blocking', 'required-raider');
   }
   const victims = raidVictims(v, tile, v.you);
-  const chosen = raidVictim(v, tile);
   const cards = (n: number) => `${n} card${n === 1 ? '' : 's'}`;
   const where = `${TERRAIN[destination.terrain].name}${destination.die === null ? '' : ` · ${destination.die}`}`;
+  // While the move is on its way, the list shows whom it names and can't be changed.
+  const moving = ui.pending?.message.action === 'raider' ? ui.pending.message : null;
+  const busy = moving ? 'disabled' : '';
+  const chosen = moving ? moving.victim : raidVictim(v, tile);
   const options = victims
     .map(
       p =>
@@ -173,17 +182,16 @@ export function raiderPrompt(v: GameView): string {
         `${esc(v.players[p].name)} (${cards(v.players[p].cards)})</option>`,
     )
     .join('');
-  // While the move is on its way, nothing in the confirmation can be changed:
-  // the move already sent names the player chosen.
-  const busy = ui.pendingRaid ? 'disabled' : '';
   // Marked as a form's list, so the page is drawn again around it while it has the focus.
   const theft = victims.length
     ? `<label>Steal a random card from<select id="victim" data-draft="victim" ${busy}>${options}</select></label>`
     : '<p>No other player has an Outpost or Town beside this tile, so no card is stolen.</p>';
-  const confirm = ui.pendingRaid ? 'Moving…' : victims.length ? 'Move and steal' : 'Move the Raider';
   const buttons =
-    `<button class="primary" data-act="confirmRaid" ${busy}>${confirm}</button>` +
-    `<button data-act="cancelRaid" ${busy}>Cancel</button>`;
+    moveButton('confirmRaid', {
+      label: victims.length ? 'Move and steal' : 'Move the Raider',
+      busy: 'Moving…',
+      classes: 'primary',
+    }) + `<button data-act="cancelRaid" ${busy}>Cancel</button>`;
   const note = 'Nothing moves until you press the button. Click another tile to choose it instead.';
   const body = `<div class="raider-confirmation" role="alertdialog" aria-label="Confirm Raider move" tabindex="-1">
     <p><strong>To ${where}</strong></p>
@@ -212,12 +220,11 @@ function offerAnswers(v: GameView, offer: Offer): string {
   const name = (i: number) => esc(v.players[i].name);
   const own = offer.from === v.you;
   const open = tradingOpen(v);
-  const disabled = (can: boolean) => (open && can ? '' : 'disabled');
   const note = (text: string) => `<p class="offer-note">${text}</p>`;
   const actions = (buttons: string) => `<div class="offer-actions">${buttons}</div>`;
-  const withdraw = (label: string) => `<button data-act="cancelOffer" ${disabled(true)}>${label}</button>`;
+  const withdraw = (label: string, busy: string) => moveButton('cancelOffer', { label, busy, can: open });
   const reject = (label: string) =>
-    `<button data-act="reject" data-offer="${offer.id}" ${disabled(true)}>${label}</button>`;
+    moveButton('reject', { label, busy: 'Rejecting…', can: open, data: { offer: offer.id } });
   // Who lacks the cards, in red just above the buttons.
   const shortfalls = offerShortfalls(v, offer)
     .map(text => `<p class="offer-note shortfall">${esc(text)}</p>`)
@@ -230,10 +237,14 @@ function offerAnswers(v: GameView, offer: Offer): string {
       if (i === v.you) return '';
       const accepted = offer.accepted?.includes(i);
       const answer = accepted ? 'Accepted' : offer.rejected?.includes(i) ? 'Rejected' : 'Waiting…';
-      const canTrade = disabled(canGive && p.cards >= handSize(offer.want));
       const trade = accepted
-        ? `<button class="primary" data-act="trade" data-offer="${offer.id}" data-player="${i}" ${canTrade}>` +
-          `Trade with ${name(i)}</button>`
+        ? moveButton('trade', {
+            label: `Trade with ${name(i)}`,
+            busy: 'Trading…',
+            can: open && canGive && p.cards >= handSize(offer.want),
+            data: { offer: offer.id, player: i },
+            classes: 'primary',
+          })
         : '';
       return (
         `<li class="${accepted ? 'accepted' : ''}"><span><b>${name(i)}</b> <small>${answer}</small></span>` +
@@ -243,16 +254,23 @@ function offerAnswers(v: GameView, offer: Offer): string {
     return (
       `<ul class="offer-answers">${answers.join('')}</ul>` +
       shortfalls +
-      actions(withdraw(offer.accepted ? 'Reject all' : 'Withdraw'))
+      actions(offer.accepted ? withdraw('Reject all', 'Rejecting…') : withdraw('Withdraw', 'Withdrawing…'))
     );
   }
-  if (own) return note(`Waiting for ${name(v.turn)}.`) + shortfalls + actions(withdraw('Withdraw'));
+  if (own) {
+    return note(`Waiting for ${name(v.turn)}.`) + shortfalls + actions(withdraw('Withdraw', 'Withdrawing…'));
+  }
   if (awaitsAnswer(v, offer, v.you)) {
     const canPay = hasResources(v.hand, offer.want);
     // Accepting the active player's offer is an answer; the active player accepting one makes the trade.
     const canGive = v.active !== v.you || v.players[offer.from].cards >= handSize(offer.give);
-    const able = disabled(canPay && canGive);
-    const accept = `<button class="primary" data-act="accept" data-offer="${offer.id}" ${able}>Accept</button>`;
+    const accept = moveButton('accept', {
+      label: 'Accept',
+      busy: 'Accepting…',
+      can: open && canPay && canGive,
+      data: { offer: offer.id },
+      classes: 'primary',
+    });
     return shortfalls + actions(accept + reject('Reject'));
   }
   if (offer.accepted?.includes(v.you)) {
