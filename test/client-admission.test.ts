@@ -1972,6 +1972,26 @@ test('a double-click on Start places nothing on the board that its answer brings
   assert.deepEqual(moves(), ['start', 'place'], 'a later click does');
 });
 
+test('a clock set back after the game starts holds up no click on the board', async () => {
+  const lobby = newGame('game');
+  for (const name of ['Ada', 'Bo', 'Cy']) addPlayer(lobby, name, `token${name}`);
+  const game = structuredClone(lobby);
+  applyAction(game, 0, { action: 'start' }, () => 0.5);
+  const first = viewFor(game, 0).active!;
+  const table = await tablePage();
+  const { page, socket } = table;
+  const places = () => socket.sent.filter((m: { action: string }) => m.action === 'place');
+  table.show(lobby, first);
+
+  await page.click('start');
+  table.update(game, { player: first, action: 'start' }, first);
+  page.later(60_000);
+  page.later(-120_000); // a minute into setup, the clock is set back two minutes
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  page.tap('corner', corner);
+  assert.deepEqual(places(), [{ action: 'place', corner }]);
+});
+
 test('a double-click on Reject rejects one offer, not the one that moves up into its place', async () => {
   const page = browser('create');
   await page.submit();

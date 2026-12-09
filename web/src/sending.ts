@@ -2,11 +2,11 @@
 // the server's answer to one.
 //
 // An answer takes a few hundredths of a second on a good connection and
-// seconds on a poor one. So the button a move was made with says at once that
-// the move is on its way, and until the answer comes no button sends another.
-// Those others look as they did for the first WAIT_SHOWN_MS and only then
-// dim, so that an answer that comes quickly, as nearly all do, makes nothing
-// on the page flicker.
+// seconds on a poor one. So once a move is made, no button sends another until
+// the answer comes, and the one it was made with shows a ring once its words
+// have faded (below). The others look as they did for the first WAIT_SHOWN_MS
+// and only then dim, so that an answer that comes quickly, as nearly all do,
+// makes nothing on the page flicker.
 //
 // The button pressed says so with a turning ring in place of its words, and
 // keeps its size. "Rolling…" with a ring beside it is seldom the width of

@@ -159,6 +159,17 @@ const PLACEMENTS = ['place', 'link', 'build', 'upgrade', 'pickup', 'end'];
 const ANSWER_WAIT_MS = 10_000;
 /** Long enough to cover the second click of a double-click. */
 const DOUBLE_CLICK_MS = 500;
+
+/**
+ * Whether `at` was less than DOUBLE_CLICK_MS ago. A clock set back since
+ * makes it long ago, not still to come, so nothing is held up until the
+ * clock catches up.
+ */
+function justNow(at: number): boolean {
+  const since = Date.now() - at;
+  return since >= 0 && since < DOUBLE_CLICK_MS;
+}
+
 /** How long a gain or a loss stays beside its resource. */
 const GAIN_SHOWN_MS = 10_000;
 const STATUS_POLL_MS = 30_000;
@@ -1242,7 +1253,7 @@ function clickSpot(spot: Spot): void {
   // The second click of a double-click on Start, or on the cover's button,
   // when the board has just been drawn in its place: in setup it would place
   // an Outpost the player never chose.
-  if (Date.now() - ui.boardShownAt < DOUBLE_CLICK_MS) return;
+  if (justNow(ui.boardShownAt)) return;
   // A click on a spot that does nothing only lets go of the one selected.
   if (!clickable(view, spot)) {
     if (ui.selected) {
@@ -1314,7 +1325,7 @@ function press(button: HTMLButtonElement): void {
   const again =
     buttonKey(button.dataset) === lastMove.button ||
     (act === 'pickup' && lastMove.act === 'pickup' && view?.phase === 'setup');
-  if (Date.now() - lastMove.at < DOUBLE_CLICK_MS && again) return;
+  if (justNow(lastMove.at) && again) return;
   switch (act) {
     // Getting into a game, and back into one.
 
