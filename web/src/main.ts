@@ -264,6 +264,8 @@ function sendMove(
 
 /** The move on its way has been answered, or won't be: the player can make another. */
 function settle(): void {
+  const { pending } = ui;
+  if (pending) ui.answered = { button: pending.button, at: pending.at, ended: Date.now() };
   ui.pending = null;
   clearTimeout(answerTimer);
 }

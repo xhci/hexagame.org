@@ -29,6 +29,16 @@ export interface PendingMove {
   at: number;
 }
 
+/** A move whose wait has ended: answered, refused, or let go of. */
+export interface AnsweredMove {
+  /** The button it was made with, as sending.ts names one. */
+  button: string;
+  /** When the player made it. */
+  at: number;
+  /** When its wait ended. */
+  ended: number;
+}
+
 /**
  * What the next render puts in a side column for this player to see: a
  * refusal, a theft, their next setup step, or a spot's panel.
@@ -63,6 +73,11 @@ export const ui = {
   selected: null as Spot | null,
   /** The move that is on its way to the server. Another waits for its answer. */
   pending: null as PendingMove | null,
+  /**
+   * The last move that was on its way, and when its wait ended, so that its
+   * button can bring its words back gently (sending.ts).
+   */
+  answered: null as AnsweredMove | null,
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */
   selectedCard: null as number | null,
   discoveryChoices: ['', ''] as [Resource | '', Resource | ''],
