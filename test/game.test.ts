@@ -13,6 +13,7 @@ import {
   canPickUp,
   cleanName,
   cornerOpen,
+  describeBundle,
   emptyHand,
   expireOffers,
   GameError,
@@ -640,12 +641,9 @@ test('production uses the sum once, doubles pay once, Towns pay two, Raider bloc
   applyAction(s, s.turn, { action: 'roll' }, dice(3, 3));
   assert.equal(s.players[0].hand[r], before + 2);
   assert.equal(s.mustRaid, false);
-  assert.ok(s.log.includes(`${s.players[0].name} received 2 ${r}.`));
-  assert.ok(viewFor(s, 0).log.includes(`${s.players[0].name} received 2 ${r}.`));
-  for (const other of [1, 2]) {
-    assert.ok(!viewFor(s, other).log.includes(`${s.players[0].name} received 2 ${r}.`));
-    assert.ok(viewFor(s, other).log.some(line => line.includes(' rolled ')));
-    assert.equal('logRecipients' in viewFor(s, other), false);
+  for (let p = 0; p < 3; p++) {
+    assert.ok(viewFor(s, p).log.includes(`${s.players[0].name} received 2 ${r}.`), 'every player is told who got what');
+    assert.equal('logRecipients' in viewFor(s, p), false);
   }
   s.rolled = null;
   s.raider = t;
@@ -654,11 +652,36 @@ test('production uses the sum once, doubles pay once, Towns pay two, Raider bloc
   conservation(s);
 });
 
-test('allocation log privacy uses player identities', () => {
+test('what a roll pays is one line, in seat order, and a roll that pays nobody adds none', () => {
+  const s = inPlay();
+  s.corners.forEach(c => {
+    c.owner = null;
+    c.town = false;
+  });
+  s.tiles.forEach(t => {
+    t.die = 12;
+  });
+  const t = s.tiles.findIndex(t => YIELD[t.terrain]);
+  const r = YIELD[s.tiles[t].terrain]!;
+  s.tiles[t].die = 6;
+  const corners = s.corners.filter(c => c.tiles.includes(t));
+  corners[0].owner = 2;
+  corners[0].town = true;
+  corners[1].owner = 0;
+  applyAction(s, s.turn, { action: 'roll' }, dice(3, 3));
+  const [a, , c] = s.players.map(p => p.name);
+  assert.equal(s.log.at(-1), `${a} received 1 ${r}; ${c} received 2 ${r}.`);
+  s.rolled = null;
+  const lines = s.log.length;
+  applyAction(s, s.turn, { action: 'roll' }, dice(4, 4));
+  assert.equal(s.log.length, lines + 1, 'only the roll');
+});
+
+test('private log lines go to a seat, not to a name', () => {
   const s = lobby();
   s.players[0].name = 'Same';
   s.players[1].name = 'Same';
-  s.log = ['Same received 2 fiber.', 'Same received 1 timber.', 'Same built a Path.'];
+  s.log = ['You stole 1 fiber from Other.', 'Other stole 1 timber from you.', 'Same built a Path.'];
   s.logRecipients = { 0: 0, 1: 1 };
   const saved = JSON.parse(JSON.stringify(s));
   assert.deepEqual(viewFor(saved, 0).log, [s.log[0], s.log[2]]);
@@ -684,13 +707,15 @@ test('shortage pays nobody with multiple recipients and pays remainder to a sole
     if (multiple) corners[1].owner = 1;
     s.supply[r] = 1;
     const before = s.players[0].hand[r];
+    const lines = s.log.length;
     applyAction(s, s.turn, { action: 'roll' }, dice(2, 4));
     assert.equal(s.players[0].hand[r], before + (multiple ? 0 : 1));
+    const rolled = s.log.slice(lines);
     assert.equal(
-      s.log.some(line => line.includes(' received ')),
+      rolled.some(line => line.includes(' received ')),
       !multiple,
     );
-    if (!multiple) assert.ok(s.log.includes(`${s.players[0].name} received 1 ${r}.`));
+    if (!multiple) assert.ok(rolled.includes(`${s.players[0].name} received 1 ${r}.`));
   }
 });
 
@@ -753,11 +778,50 @@ test('seven blocks actions until exact chosen discards and Raider theft resolve'
   assert.equal(s.players[p].hand.rock, 1);
   assert.equal(s.players[victim].hand.rock, 6);
   conservation(s);
+  const [thief, robbed] = [s.players[p].name, s.players[victim].name];
+  const other = 3 - p - victim;
+  assert.equal(viewFor(s, p).log.at(-2), `You stole 1 rock from ${robbed}.`);
+  assert.equal(viewFor(s, victim).log.at(-2), `${thief} stole 1 rock from you.`);
   assert.equal(
-    s.log.at(-2),
-    `${s.players[p].name} stole a resource from ${s.players[victim].name}.`,
-    'the public log does not say what was taken',
+    viewFor(s, other).log.at(-2),
+    `${thief} stole a resource from ${robbed}.`,
+    'the others are not told what was taken',
   );
+  for (let i = 0; i < 3; i++) assert.equal(viewFor(s, i).log.filter(line => line.includes(' stole')).length, 1);
+});
+
+test('a second-round starting Outpost tells everyone what it received, and what it gave back if picked up', () => {
+  const s = started(3);
+  const place = () => {
+    const corner = s.corners.findIndex(
+      (c, i) => cornerOpen(s, i) && c.tiles.filter(t => YIELD[s.tiles[t].terrain]).length >= 2,
+    );
+    const p = setupPlayer(s);
+    applyAction(s, p, { action: 'place', corner }, seeded());
+    return { p, corner, name: s.players[p].name };
+  };
+  const first = place();
+  assert.equal(s.log.at(-1), `${first.name} placed a starting Outpost.`, 'the first round pays nothing');
+  applyAction(s, first.p, { action: 'pickup', corner: first.corner }, seeded());
+  assert.equal(s.log.at(-1), `${first.name} picked up their starting Outpost.`);
+  while (s.setupStep < s.players.length) {
+    const { p, corner } = place();
+    const link = s.links.findIndex(l => l.owner === null && (l.a === corner || l.b === corner));
+    applyAction(s, p, { action: 'link', link }, seeded());
+    applyAction(s, p, { action: 'end' }, seeded());
+  }
+  const before = { ...s.supply };
+  const { p, corner, name } = place();
+  const paid = emptyHand();
+  for (const t of s.corners[corner].tiles) {
+    const r = YIELD[s.tiles[t].terrain];
+    if (r) paid[r]++;
+  }
+  const received = `${name} placed a starting Outpost and received ${describeBundle(paid)}.`;
+  for (let i = 0; i < 3; i++) assert.equal(viewFor(s, i).log.at(-1), received);
+  applyAction(s, p, { action: 'pickup', corner }, seeded());
+  assert.equal(s.log.at(-1), `${name} picked up their starting Outpost and returned ${describeBundle(paid)}.`);
+  assert.deepEqual(s.supply, before);
 });
 
 test('supply rates depend on structure ownership; stock, costs, and no gifts enforced', () => {
