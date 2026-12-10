@@ -1483,11 +1483,13 @@ test('the turn panel says whose turn it is, then the step', async () => {
       change,
     );
     table.show(game);
-    const [, title, step] = /class="turn-title">(.*?)<span class="turn-phase">(.*?)<\/span>/s.exec(
+    const [, title, step] = /class="turn-title">(.*?)<\/span><span class="turn-phase">(.*?)<\/span>/s.exec(
       table.page.app.innerHTML,
     )!;
-    return [title.replace(/<[^>]+>/g, ''), step];
+    return [title, step];
   };
+  // Another player's name sits in a span of its own, which sets it apart.
+  const bos = '<span class="turn-name">Bo</span><span>’s turn</span>';
   assert.deepEqual(lines({}), ['Your turn', 'Roll dice']);
   assert.deepEqual(lines({ rolled: [2, 3] }), ['Your turn', 'Action phase']);
   assert.deepEqual(lines({ rolled: [3, 4], mustRaid: true }), ['Your turn', 'Move the Raider']);
@@ -1498,14 +1500,11 @@ test('the turn panel says whose turn it is, then the step', async () => {
   ]);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 2 }), ['Your turn', 'Place 2 free Paths']);
   assert.deepEqual(lines({ rolled: [2, 3], freePaths: 1 }), ['Your turn', 'Place 1 free Path']);
-  assert.deepEqual(lines({ turn: 1 }), ['Bo’s turn', 'About to roll']);
-  assert.deepEqual(lines({ turn: 1, rolled: [2, 3] }), ['Bo’s turn', 'Action phase']);
-  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true }), ['Bo’s turn', 'Moving the Raider']);
-  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), [
-    'Bo’s turn',
-    'Discard 3 cards',
-  ]);
-  assert.deepEqual(lines({ turn: 1, rolled: [2, 3], freePaths: 2 }), ['Bo’s turn', 'Placing free Paths']);
+  assert.deepEqual(lines({ turn: 1 }), [bos, 'About to roll']);
+  assert.deepEqual(lines({ turn: 1, rolled: [2, 3] }), [bos, 'Action phase']);
+  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true }), [bos, 'Moving the Raider']);
+  assert.deepEqual(lines({ turn: 1, rolled: [3, 4], mustRaid: true, discards: [3, 0, 0] }), [bos, 'Discard 3 cards']);
+  assert.deepEqual(lines({ turn: 1, rolled: [2, 3], freePaths: 2 }), [bos, 'Placing free Paths']);
 });
 
 test('scrolling to a new prompt wins over the kept scroll position', async () => {
