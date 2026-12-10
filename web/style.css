@@ -540,20 +540,25 @@ button:disabled {
 }
 
 /* While a move is on its way to the server (web/src/sending.ts). The button
-   it was made with says so at once, and keeps its full color with a ring
-   that turns in the middle, where its words were. The words stay, unseen,
-   so the button keeps its size and nothing beside it moves. The other
-   buttons can't be pressed until the answer comes, but look as they did for
-   the first moments, then dim: each is drawn with the delay it has left, so
-   drawing the page again doesn't start the wait over. */
+   it was made with takes no more clicks at once, and keeps its full color,
+   with a ring that turns in the middle, where its words were. The words
+   stay, faded out, so the button keeps its size and nothing beside it
+   moves. They hold for the first 60 ms, so a quick answer changes nothing,
+   then fade out, and the ring fades in after them, growing a little. The
+   other buttons can't be pressed until the answer comes, but look as they
+   did for the first moments, then dim. Each button is drawn with how long
+   the move has been on its way (--sent, or its delay), so drawing the page
+   again doesn't start a fade, a turn or a wait over. */
 button[data-sending]:disabled {
   position: relative;
   cursor: progress;
   opacity: 1;
 }
 
+/* Faded out, even where animations are off, so the words never show under the ring. */
 button[data-sending] > .sending-label {
-  visibility: hidden;
+  opacity: 0;
+  animation: sending-swap-words 250ms linear var(--sent, 0ms) both;
 }
 
 button[data-sending]::after {
@@ -567,12 +572,53 @@ button[data-sending]::after {
   border: 2px solid currentColor;
   border-right-color: transparent;
   border-radius: 50%;
-  animation: sending-turn 0.8s linear infinite;
+  pointer-events: none;
+  animation:
+    sending-swap 250ms linear var(--sent, 0ms) both,
+    sending-turn 0.8s linear var(--sent, 0ms) infinite;
 }
 
 button[data-waits]:disabled {
   opacity: 1;
   animation: waits-dim 1ms linear both;
+}
+
+/* The words are gone at 48%, as the ring starts to come, so the two never
+   sit one over the other. */
+@keyframes sending-swap-words {
+  0%,
+  24% {
+    opacity: 1;
+    animation-timing-function: ease-in;
+  }
+  48%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes sending-swap {
+  0%,
+  48% {
+    opacity: 0;
+    scale: 0.75;
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+@keyframes sending-swap-still {
+  0%,
+  48% {
+    opacity: 0;
+    animation-timing-function: ease-out;
+  }
+  100% {
+    opacity: 1;
+  }
 }
 
 @keyframes sending-turn {
@@ -587,9 +633,10 @@ button[data-waits]:disabled {
   }
 }
 
+/* A ring that neither turns nor grows, but still fades. */
 @media (prefers-reduced-motion: reduce) {
   button[data-sending]::after {
-    animation: none;
+    animation-name: sending-swap-still, none;
   }
 }
 

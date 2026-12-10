@@ -159,6 +159,17 @@ const PLACEMENTS = ['place', 'link', 'build', 'upgrade', 'pickup', 'end'];
 const ANSWER_WAIT_MS = 10_000;
 /** Long enough to cover the second click of a double-click. */
 const DOUBLE_CLICK_MS = 500;
+
+/**
+ * Whether `at`, a time by performance.now(), was less than DOUBLE_CLICK_MS
+ * ago. That clock never goes back, as Date.now() does when the system clock
+ * is set back, so a set-back clock neither holds up a click nor lets through
+ * the second click of a double-click.
+ */
+function justNow(at: number): boolean {
+  return performance.now() - at < DOUBLE_CLICK_MS;
+}
+
 /** How long a gain or a loss stays beside its resource. */
 const GAIN_SHOWN_MS = 10_000;
 const STATUS_POLL_MS = 30_000;
@@ -252,9 +263,9 @@ function sendMove(
     // A click on the board is named as the button that makes the same move would be.
     button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
     spot,
-    at: Date.now(),
+    at: performance.now(),
   };
-  ui.lastMove = { button: ui.pending.button, at: ui.pending.at };
+  ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: performance.now() };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -394,7 +405,7 @@ function receive(next: GameView, answer: boolean): void {
   }
   if (ui.pending && answer) {
     if (PLACEMENTS.includes(ui.pending.message.action)) {
-      ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
+      ui.moved = { spots: movedSpots(previous, next), at: performance.now() };
     }
     // The offer is posted: the form starts again for the next.
     if (ui.pending.message.action === 'offer') {
@@ -421,7 +432,10 @@ function receive(next: GameView, answer: boolean): void {
   trackResourceGains(previous, next);
   ui.recent = recentPieces(ui.recent, previous, next, performance.now());
   checkLostMoves(next);
-  if (offersMoved(previous, next)) ui.offersMovedAt = Date.now();
+  if (offersMoved(previous, next)) ui.offersMovedAt = performance.now();
+  // The game has started: the board is drawn where the lobby was (clickSpot).
+  if (previous?.id === next.id && previous.phase === 'lobby' && next.phase !== 'lobby')
+    ui.boardShownAt = performance.now();
   ui.view = next;
 
   normalizeSupplyDrafts(next);
@@ -1237,6 +1251,10 @@ function clickSpot(spot: Spot): void {
   const { view } = ui;
   const { kind, index } = spot;
   if (!view) return;
+  // The second click of a double-click on Start, or on the cover's button,
+  // when the board has just been drawn in its place: in setup it would place
+  // an Outpost the player never chose.
+  if (justNow(ui.boardShownAt)) return;
   // A click on a spot that does nothing only lets go of the one selected.
   if (!clickable(view, spot)) {
     if (ui.selected) {
@@ -1259,7 +1277,7 @@ function clickSpot(spot: Spot): void {
   }
   // The second click of a double-click, where the first put down or took up a
   // piece, would undo it, or open the panel of the Outpost it built.
-  if (Date.now() - ui.moved.at < DOUBLE_CLICK_MS && ui.moved.spots.includes(`${kind} ${index}`)) return;
+  if (justNow(ui.moved.at) && ui.moved.spots.includes(`${kind} ${index}`)) return;
   // In setup and in play alike, a click places or builds a piece, and a click on
   // one placed this turn picks it up.
   if (!asksFirst(view, spot)) {
@@ -1302,8 +1320,13 @@ function press(button: HTMLButtonElement): void {
   const { view } = ui;
   // The second click of a double-click on a button that has just made a move.
   // Its answer may have come between the two clicks, and left the button to be
-  // pressed again: Draw card, or a supply trade, would be made twice.
-  if (Date.now() - ui.lastMove.at < DOUBLE_CLICK_MS && buttonKey(button.dataset) === ui.lastMove.button) return;
+  // pressed again: Draw card, or a supply trade, would be made twice. In setup
+  // it turns "Pick up Path" into "Pick up Outpost", which would take that too.
+  const { lastMove } = ui;
+  const again =
+    buttonKey(button.dataset) === lastMove.button ||
+    (act === 'pickup' && lastMove.act === 'pickup' && view?.phase === 'setup');
+  if (justNow(lastMove.at) && again) return;
   switch (act) {
     // Getting into a game, and back into one.
 
@@ -1330,6 +1353,7 @@ function press(button: HTMLButtonElement): void {
     }
     case 'uncover':
       ui.covered = false;
+      ui.boardShownAt = performance.now();
       render();
       return;
 
@@ -1359,13 +1383,18 @@ function press(button: HTMLButtonElement): void {
     case 'removeBot': {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
-      if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
-      const player = Number(button.dataset.player);
-      // A Remove names the bot drawn on its button: another player's Remove may
-      // move it up a seat before the server reads this one.
-      const move =
-        act === 'addBot' ? { action: 'addBot' } : { action: 'removeBot', player, name: view?.players[player]?.name };
-      if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
+      if (justNow(ui.seatsPressedAt)) return;
+      let move: { action: string; [part: string]: unknown } = { action: 'addBot' };
+      if (act === 'removeBot') {
+        // A Remove names the bot on its button: another player's Remove may move
+        // it up a seat before the server reads this one. The seat it is in now
+        // goes too, for a server that takes a bot by its seat.
+        const { name } = button.dataset;
+        const player = view?.players.findIndex(p => p.bot && p.name === name) ?? -1;
+        if (player < 0) return;
+        move = { action: 'removeBot', player, name };
+      }
+      if (sendMove(move, { button })) ui.seatsPressedAt = performance.now();
       return;
     }
     case 'color':
@@ -1480,7 +1509,7 @@ function press(button: HTMLButtonElement): void {
       // A rejection and a trade are final. The second click of a double-click must not be
       // sent again, or land on a button that has moved under it, nor may a tap meant for
       // what a new offer has just covered.
-      if (Date.now() - ui.offersMovedAt < DOUBLE_CLICK_MS) return;
+      if (justNow(ui.offersMovedAt)) return;
       sendMove(
         {
           action: act,

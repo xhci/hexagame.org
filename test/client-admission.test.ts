@@ -98,6 +98,8 @@ function browser(
   let time = 0,
     nextTimer = 0,
     skipped = 0,
+    /** How far the page's performance.now() has moved on: as its clock, but never back. */
+    ran = 0,
     reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
@@ -151,7 +153,7 @@ function browser(
   };
   const context = createContext({
     URLSearchParams,
-    performance,
+    performance: { now: () => ran },
     Date: { now: () => loaded + skipped },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
     document,
@@ -291,9 +293,13 @@ function browser(
     nextTimerRuns,
     /** The time by the page's clock. */
     now: () => loaded + skipped,
-    /** Moves the page's clock on, without running timers. */
+    /**
+     * Moves the page's clock on, without running timers. Less than 0 sets it
+     * back, as a system clock can be set: performance.now() goes on as it was.
+     */
     later(ms: number) {
       skipped += ms;
+      ran += Math.max(0, ms);
     },
     /** Runs every timer due in the next `ms`, in turn, then moves the page's clock on by `ms`. */
     async runFor(ms: number): Promise<void> {
@@ -304,6 +310,7 @@ function browser(
       }
       time = until;
       skipped += ms;
+      ran += ms;
     },
     /** Runs the next timer and returns how long it waited. */
     async step(): Promise<number> {
@@ -1039,7 +1046,10 @@ async function tablePage() {
   await page.submit();
   const socket = page.sockets[0];
   socket.open();
-  page.joined(socket);
+  // Seated, with no view yet: the first `show` brings the table, as when a
+  // page comes back to a game. A lobby shown first would be a game starting,
+  // whose board takes no click for half a second.
+  socket.receive({ type: 'joined', gameId: 'game', token: 'secret' });
   let seq = 0,
     last: ReturnType<typeof viewFor> | null = null;
   const seen = (state: ReturnType<typeof newGame>, you: number) => (last = structuredClone(viewFor(state, you)));
@@ -1274,6 +1284,37 @@ test('a double-click that places a setup piece does not pick it up again', async
     // Here the server answers it without picking anything up.
     table.update(game, { player: first, action: 'pickup' }, first);
   }
+});
+
+test('a double-click on Pick up takes back one setup piece, though the answer makes it the button for the other', async () => {
+  const game = startedGame('game');
+  const first = viewFor(game, 0).active!;
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  const link = game.links.findIndex(l => l.a === corner || l.b === corner);
+  applyAction(game, first, { action: 'place', corner }, () => 0.5);
+  applyAction(game, first, { action: 'link', link }, () => 0.5);
+  const table = await tablePage();
+  const { page, socket } = table;
+  const press = pressOn(page);
+  const pickups = () => socket.sent.filter((m: { action: string }) => m.action === 'pickup');
+  table.show(game, first);
+
+  await press('pickup', { kind: 'link', index: String(link) });
+  applyAction(game, first, { action: 'pickup', link }, () => 0.5);
+  table.update(game, { player: first, action: 'pickup' }, first);
+  assert.match(page.app.innerHTML, new RegExp(`data-act="pickup" data-kind="corner" data-index="${corner}">`));
+  await press('pickup', { kind: 'corner', index: String(corner) });
+  assert.deepEqual(pickups(), [{ action: 'pickup', link }], 'the second click leaves the Outpost where it is');
+  page.later(600);
+  await press('pickup', { kind: 'corner', index: String(corner) });
+  assert.deepEqual(
+    pickups(),
+    [
+      { action: 'pickup', link },
+      { action: 'pickup', corner },
+    ],
+    'a later click takes it',
+  );
 });
 
 test('in play, a click builds at once, and a later click on the piece picks it up, as in setup', async () => {
@@ -1898,7 +1939,7 @@ test('a double-click on the start button sends one start, and a refusal brings t
   await page.click('start');
   assert.match(
     page.app.innerHTML,
-    /aria-label="Starting…" data-act="start" disabled data-sending><span class="sending-label">Start game</,
+    /aria-label="Starting…" data-act="start" disabled data-sending style="[^"]*"><span class="sending-label">Start game</,
     'the button says so at once',
   );
   assert.match(
@@ -1911,6 +1952,50 @@ test('a double-click on the start button sends one start, and a refusal brings t
 
   socket.receive({ type: 'error', message: 'Refused.' });
   assert.match(page.app.innerHTML, /data-act="start">Start game/, 'it can be tried again');
+});
+
+test('a double-click on Start places nothing on the board that its answer brings under the pointer', async () => {
+  const lobby = newGame('game');
+  for (const name of ['Ada', 'Bo', 'Cy']) addPlayer(lobby, name, `token${name}`);
+  const game = structuredClone(lobby);
+  applyAction(game, 0, { action: 'start' }, () => 0.5);
+  // The page is the first player's, who can place an Outpost with one click.
+  const first = viewFor(game, 0).active!;
+  const table = await tablePage();
+  const { page, socket } = table;
+  const moves = () =>
+    socket.sent.map((m: { action: string }) => m.action).filter((a: string) => !['create', 'join'].includes(a));
+  table.show(lobby, first);
+
+  await page.click('start');
+  table.update(game, { player: first, action: 'start' }, first);
+  assert.match(page.app.innerHTML, /<svg class="board" /);
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  page.tap('corner', corner);
+  assert.deepEqual(moves(), ['start'], 'the second click lands on the board, and places nothing');
+  page.later(600);
+  page.tap('corner', corner);
+  assert.deepEqual(moves(), ['start', 'place'], 'a later click does');
+});
+
+test('a clock set back after the game starts holds up no click on the board', async () => {
+  const lobby = newGame('game');
+  for (const name of ['Ada', 'Bo', 'Cy']) addPlayer(lobby, name, `token${name}`);
+  const game = structuredClone(lobby);
+  applyAction(game, 0, { action: 'start' }, () => 0.5);
+  const first = viewFor(game, 0).active!;
+  const table = await tablePage();
+  const { page, socket } = table;
+  const places = () => socket.sent.filter((m: { action: string }) => m.action === 'place');
+  table.show(lobby, first);
+
+  await page.click('start');
+  table.update(game, { player: first, action: 'start' }, first);
+  page.later(60_000);
+  page.later(-120_000); // a minute into setup, the clock is set back two minutes
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  page.tap('corner', corner);
+  assert.deepEqual(places(), [{ action: 'place', corner }]);
 });
 
 test('a double-click on Reject rejects one offer, not the one that moves up into its place', async () => {
@@ -2383,6 +2468,27 @@ test('a tab for another player covers its table as it goes out of view, and show
   assert.match(page.app.innerHTML, /Bo’s tab/, 'and covered again the next time');
 });
 
+test('a double-click on the cover’s button places nothing on the board it shows', async () => {
+  const { page, show } = await bosTab();
+  const game = startedGame('game');
+  assert.equal(viewFor(game, 1).active, 1, 'Bo places the first Outpost, with one click');
+  show(game);
+  page.later(600); // the game started a while ago
+  page.look('away');
+  page.look('back');
+  assert.match(page.app.innerHTML, /id="cover-heading"/);
+  const places = () => page.sockets[0].sent.filter((m: { action: string }) => m.action === 'place');
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+
+  await page.click('uncover');
+  assert.match(page.app.innerHTML, /<svg class="board" /);
+  page.tap('corner', corner);
+  assert.deepEqual(places(), [], 'the second click lands on the board, and places nothing');
+  page.later(600);
+  page.tap('corner', corner);
+  assert.deepEqual(places(), [{ action: 'place', corner }], 'a later click does');
+});
+
 test('the tab that opened a tab for another player covers its table too, but not its lobby', async () => {
   const page = browser('create');
   await page.submit();
@@ -2674,7 +2780,7 @@ test('each button that makes a move says so while the move is on its way, and th
   await press('roll');
   assert.match(
     html(),
-    /aria-label="Rolling…" data-act="roll" disabled data-sending><span class="sending-label">Roll dice<\/span><\/button>/,
+    /aria-label="Rolling…" data-act="roll" disabled data-sending style="[^"]*"><span class="sending-label">Roll dice<\/span><\/button>/,
     'its words stay, unseen, so that it keeps its size, and a screen reader is told what it is doing',
   );
   assert.match(html(), /data-act="end" disabled>End turn</, 'a button that could not be pressed anyway is as it was');
@@ -2682,7 +2788,8 @@ test('each button that makes a move says so while the move is on its way, and th
   assert.match(html(), /data-act="roll" disabled>Roll dice</);
 
   await press('supply', { rate: '4' });
-  const trading = /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending>/;
+  const trading =
+    /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending style="[^"]*">/;
   assert.match(html(), trading);
   assert.match(html(), /data-act="buyProgress" disabled data-waits [^>]*>Draw card/);
   assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:300ms">End turn</);
@@ -2701,15 +2808,20 @@ test('each button that makes a move says so while the move is on its way, and th
     /data-act="end" disabled data-waits style="animation-delay:100ms">/,
     'a button drawn again dims when it would have, not 300 ms later',
   );
+  assert.match(
+    html(),
+    /data-act="supply" data-rate="4" disabled data-sending style="--sent:-200ms">/,
+    'and the one pressed, drawn again, goes on fading and turning from where it was',
+  );
 
   const { give, get } = sent().at(-1);
   answer({ action: 'supply', give, get });
-  assert.match(html(), /data-act="supply" data-rate="4">Trade</);
+  assert.match(html(), /data-act="supply" data-rate="4">Trade</, 'once answered, its words are back at once');
 
   await press('buyProgress');
   assert.match(
     html(),
-    /aria-label="Drawing…" data-act="buyProgress" disabled data-sending><span class="sending-label">Draw card/,
+    /aria-label="Drawing…" data-act="buyProgress" disabled data-sending style="[^"]*"><span class="sending-label">Draw card/,
   );
   assert.match(html(), /data-act="supply" data-rate="4" disabled data-waits [^>]*>Trade</);
   answer({ action: 'buyProgress' });
@@ -2718,7 +2830,7 @@ test('each button that makes a move says so while the move is on its way, and th
   await press('end');
   assert.match(
     html(),
-    /aria-label="Ending…" data-act="end" disabled data-sending><span class="sending-label">End turn</,
+    /aria-label="Ending…" data-act="end" disabled data-sending style="[^"]*"><span class="sending-label">End turn</,
   );
   answer({ action: 'end' });
   assert.doesNotMatch(html(), /data-sending|data-waits/);
@@ -2726,6 +2838,25 @@ test('each button that makes a move says so while the move is on its way, and th
     sent().map((move: { action: string }) => move.action),
     ['roll', 'supply', 'buyProgress', 'end'],
   );
+});
+
+test('a clock set back while a move is on its way starts neither its ring nor the others’ wait over', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page } = table;
+  const html = () => page.app.innerHTML;
+  table.show(game);
+
+  await pressOn(page)('supply', { rate: '4' });
+  page.later(200);
+  page.later(-1000);
+  table.update(game, { player: 1, action: 'reject' });
+  assert.match(
+    html(),
+    /data-act="supply" data-rate="4" disabled data-sending style="--sent:-200ms">/,
+    'the move is as far on its way as it was',
+  );
+  assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:100ms">/);
 });
 
 test('a click that builds draws the piece on its spot at once, and the board takes no other until it is there', async () => {
@@ -2783,7 +2914,7 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   table.show(game);
 
   await press('buyProgress');
-  assert.match(html(), /data-act="buyProgress" disabled data-sending>/);
+  assert.match(html(), /data-act="buyProgress" disabled data-sending style="[^"]*">/);
   // The page's other timers (here, one for each resource the hand gained) run in turn until the wait ends.
   let waited = 0;
   for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
@@ -2844,7 +2975,7 @@ test('a move on its way as its game ends holds nothing in the next game’s lobb
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
   await press('buyProgress');
-  assert.match(html(), /data-act="buyProgress" disabled data-sending><span class="sending-label">/);
+  assert.match(html(), /data-act="buyProgress" disabled data-sending style="[^"]*"><span class="sending-label">/);
   // Before its answer comes, the game ends, and Cy opens the next one. Ada joins it.
   Object.assign(game, { phase: 'over', winner: 2, nextGame: { id: 'next', by: 2 } });
   first.receive({ type: 'state', seq: 0, event: { player: 2, action: 'playAgain' }, state: viewFor(game, 0) });
@@ -2930,9 +3061,12 @@ test('a Remove that seats the player again is answered by the whole view that co
   const html = () => page.app.innerHTML;
   const press = pressOn(page);
 
-  await press('removeBot', { player: '1' });
-  assert.match(html(), /data-act="removeBot" data-player="1" disabled data-sending><span class="sending-label">/);
-  assert.match(html(), /aria-label="Removing Bot [^"]*…" data-act="removeBot" data-player="1" disabled data-sending/);
+  await press('removeBot', { name: 'Bot Ada' });
+  assert.match(
+    html(),
+    /data-act="removeBot" data-name="Bot Ada" disabled data-sending style="[^"]*"><span class="sending-label">/,
+  );
+  assert.match(html(), /aria-label="Removing Bot Ada…" data-act="removeBot" data-name="Bot Ada" disabled data-sending/);
   // The bot was ahead of Ada, so the server seats her again and sends her
   // whole view, which says it was her move, from the seat she has now.
   applyAction(lobby, 2, { action: 'removeBot', player: 1 }, () => 0.5);
@@ -2940,7 +3074,7 @@ test('a Remove that seats the player again is answered by the whole view that co
   assert.doesNotMatch(html(), /data-sending|data-waits/);
   assert.equal(syncs(), 0, 'with no need to ask for another');
   page.later(600);
-  await press('removeBot', { player: '2' });
+  await press('removeBot', { name: 'Bot Bea' });
   assert.deepEqual(moves(), ['removeBot', 'removeBot']);
 });
 
@@ -2956,7 +3090,7 @@ test('a whole view that another player’s Remove brings does not answer the mov
   show({ player: 0, action: 'removeBot' });
   assert.match(
     html(),
-    /data-act="start" disabled data-sending><span class="sending-label">/,
+    /data-act="start" disabled data-sending style="[^"]*"><span class="sending-label">/,
     'her start is still on its way',
   );
   page.later(600);
@@ -2990,10 +3124,10 @@ test('a double-click on Remove or + Add a bot removes or adds one bot, however s
   const { page, lobby, ada, answer, moves } = await lobbyPage();
   const press = pressOn(page);
 
-  await press('removeBot', { player: '3' });
+  await press('removeBot', { name: 'Bot Bea' });
   applyAction(lobby, ada(), { action: 'removeBot', player: 3 }, () => 0.5);
   answer(ada(), 'removeBot');
-  await press('removeBot', { player: '1' });
+  await press('removeBot', { name: 'Bot Ada' });
   assert.deepEqual(moves(), ['removeBot'], 'the second click, after the answer, removes no other bot');
 
   page.later(600);
@@ -3003,7 +3137,7 @@ test('a double-click on Remove or + Add a bot removes or adds one bot, however s
   await press('addBot');
   assert.deepEqual(moves(), ['removeBot', 'addBot'], 'nor adds a second bot');
   page.later(600);
-  await press('removeBot', { player: '3' });
+  await press('removeBot', { name: 'Bot Cy' });
   assert.deepEqual(moves(), ['removeBot', 'addBot', 'removeBot'], 'a later click does');
 });
 
@@ -3013,7 +3147,7 @@ test('a Remove names the bot on its button, which another player’s Remove may 
     lobby.players.map(p => p.name),
     ['Bo', 'Bot Ada', 'Ada', 'Bot Bea'],
   );
-  await pressOn(page)('removeBot', { player: '3' });
+  await pressOn(page)('removeBot', { name: 'Bot Bea' });
   const sent = socket.sent.at(-1);
   assert.deepEqual(sent, { action: 'removeBot', player: 3, name: 'Bot Bea' });
   // Bo removes the bot ahead of it before the server reads Ada's: Bot Bea moves up to seat 2.
@@ -3023,6 +3157,29 @@ test('a Remove names the bot on its button, which another player’s Remove may 
     lobby.players.map(p => p.name),
     ['Bo', 'Ada'],
   );
+});
+
+test('the Remove that says its move is on its way is its bot’s, whichever seat another player’s Remove moves it to', async () => {
+  const { page, lobby, ada, show, answer } = await lobbyPage();
+  const html = () => page.app.innerHTML;
+  await pressOn(page)('removeBot', { name: 'Bot Bea' });
+  // Before the server reads it, Bo removes the bot ahead of Ada and Bot Bea,
+  // which seats Ada again and brings her whole view.
+  applyAction(lobby, 0, { action: 'removeBot', player: 1, name: 'Bot Ada' }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+  assert.deepEqual(
+    lobby.players.map(p => p.name),
+    ['Bo', 'Ada', 'Bot Bea'],
+  );
+  assert.match(
+    html(),
+    /aria-label="Removing Bot Bea…" data-act="removeBot" data-name="Bot Bea" disabled data-sending style="[^"]*"><span class="sending-label">Remove</,
+    'Bot Bea’s button says so from its new seat',
+  );
+  assert.equal(html().match(/data-sending/g)?.length, 1, 'and no other button does');
+  applyAction(lobby, ada(), { action: 'removeBot', player: 3, name: 'Bot Bea' }, () => 0.5);
+  answer(ada(), 'removeBot');
+  assert.doesNotMatch(html(), /data-sending|data-waits/);
 });
 
 test('an update missed while a move is on its way: the view the page asks for answers it, and no move goes before', async () => {
@@ -3078,7 +3235,10 @@ test('an update of the player’s own answers only the move it is for', async ()
   await press('supply', { rate: '4' });
   assert.match(html(), /aria-label="Trading 4 \w+ for 1 \w+…" data-act="supply" data-rate="4" disabled data-sending/);
   table.update(game, { player: 0, action: 'buyProgress' });
-  assert.match(html(), /data-act="supply" data-rate="4" disabled data-sending><span class="sending-label">/);
+  assert.match(
+    html(),
+    /data-act="supply" data-rate="4" disabled data-sending style="[^"]*"><span class="sending-label">/,
+  );
   table.update(game, { player: 0, action: 'supply' });
   assert.match(html(), /aria-label="Trade 4 \w+ for 1 \w+" data-act="supply" data-rate="4">Trade</);
 });
@@ -3153,7 +3313,7 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   assert.match(html(), /<select data-draft="seizure">/);
   assert.match(html(), /<button data-act="cancelCard">Cancel</);
   await press('confirmCard');
-  assert.match(html(), /data-act="confirmCard" disabled data-sending><span class="sending-label">/);
+  assert.match(html(), /data-act="confirmCard" disabled data-sending style="[^"]*"><span class="sending-label">/);
   assert.match(html(), /<select data-draft="seizure" disabled>/, 'the resource it takes can’t be changed');
   assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</, 'nor can it be cancelled: it will be played');
   // A refusal gives them back.
@@ -3168,7 +3328,7 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   assert.match(html(), /data-act="chooseDiscovery" data-slot="0" data-resource="grain" >/);
   page.later(600); // not the second click of the Play above
   await press('confirmCard');
-  assert.match(html(), /data-act="confirmCard" disabled data-sending><span class="sending-label">/);
+  assert.match(html(), /data-act="confirmCard" disabled data-sending style="[^"]*"><span class="sending-label">/);
   assert.doesNotMatch(html(), /data-act="chooseDiscovery" [^>]*" >/, 'no resource can be chosen instead');
   assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</);
   const played = table.socket.sent.filter((m: { action: string }) => m.action === 'playCard');
@@ -3199,7 +3359,7 @@ test('an offer on its way keeps the form as sent, locked, until its answer: a re
   page.choose({ draft: 'want', resource: 'clay' }, '1');
 
   await press('offer');
-  assert.match(page.app.innerHTML, /data-act="offer" disabled data-sending><span class="sending-label">/);
+  assert.match(page.app.innerHTML, /data-act="offer" disabled data-sending style="[^"]*"><span class="sending-label">/);
   const { give, want } = socket.sent.at(-1);
   assert.deepEqual([give.timber, want.clay], [2, 1]);
   assert.deepEqual(list('Give timber'), { locked: true, chosen: '2' }, 'the form shows what is on its way');
@@ -3270,4 +3430,75 @@ test('an offer whose answer is lost with its connection stays in the form until 
   page.choose({ draft: 'give', resource: 'timber' }, '3');
   await back();
   assert.deepEqual(form(), ['3', '2'], 'what the player has changed since is kept');
+});
+
+test('a clock set back after a bot is added holds up no later Remove', async () => {
+  const { page, lobby, ada, show, answer, moves } = await lobbyPage();
+  const press = pressOn(page);
+  // Bo removes the bot behind Ada, which leaves a seat for one more.
+  applyAction(lobby, 0, { action: 'removeBot', player: 3 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+
+  await press('addBot');
+  applyAction(lobby, ada(), { action: 'addBot' }, () => 0.5);
+  answer(ada(), 'addBot');
+  page.later(60_000);
+  page.later(-120_000); // a minute later, the clock is set back two minutes
+  await press('removeBot', { name: lobby.players[3].name });
+  assert.deepEqual(moves(), ['addBot', 'removeBot']);
+});
+
+test('a clock set back after a setup piece is placed holds up no later click on it', async () => {
+  const game = startedGame('game');
+  const first = viewFor(game, 0).active!;
+  const table = await tablePage();
+  const sent = () =>
+    table.page.sockets[0].sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['place', 'pickup'].includes(a));
+  table.show(game, first);
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  table.page.tap('corner', corner);
+  applyAction(game, first, { action: 'place', corner }, () => 0.5);
+  table.update(game, { player: first, action: 'place' }, first);
+  table.page.later(60_000);
+  table.page.later(-120_000); // a minute later, the clock is set back two minutes
+  table.page.tap('corner', corner);
+  assert.deepEqual(sent(), ['place', 'pickup']);
+});
+
+test('a clock set back after offers appear holds up no later Reject', async () => {
+  const page = browser('create');
+  await page.submit();
+  const socket = page.sockets[0];
+  socket.open();
+  page.joined(socket);
+  const game = newGame('game');
+  for (const name of ['Ada', 'Bo', 'Cy']) addPlayer(game, name, `token${name}`);
+  applyAction(game, 0, { action: 'start' }, () => 0.5);
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [1, 1] });
+  game.players[1].hand.timber = 1;
+  applyAction(game, 1, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, Math.random);
+  const offer = game.offers[0].id;
+  socket.receive({ type: 'state', seq: 1, state: structuredClone(viewFor(game, 0)) });
+  page.later(60_000);
+  page.later(-120_000); // a minute later, the clock is set back two minutes
+  await page.click('reject', { dataset: { act: 'reject', offer: String(offer) }, disabled: false, textContent: '' });
+  const sent = socket.sent.filter((m: { action: string }) => m.action === 'reject');
+  assert.deepEqual(sent, [{ action: 'reject', offer }]);
+});
+
+test('a clock set back between the two clicks of a double-click lets no second move through', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const press = pressOn(table.page);
+  const draws = () => table.socket.sent.filter((m: { action: string }) => m.action === 'buyProgress');
+  table.show(game);
+
+  await press('buyProgress');
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  table.page.later(-120_000); // the clock is set back two minutes
+  await press('buyProgress');
+  assert.equal(draws().length, 1, 'the second click draws no second card');
 });
