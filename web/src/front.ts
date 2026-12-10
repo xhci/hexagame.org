@@ -46,6 +46,13 @@ function turnedAwayText(connection: ConnectionClient): string {
   return '';
 }
 
+/** Why getting in is taking a while, if it is: a place in line, or a refusal being waited out. */
+function waitText(connection: ConnectionClient): string {
+  if (connection.line?.position) return lineText(connection);
+  if (connection.refusal) return `${turnedAwayText(connection)} Retrying…`;
+  return '';
+}
+
 /**
  * The form that creates a game or joins one. `button` is what its button says
  * while there is nothing to wait for, and `hint` a line under the button,
@@ -56,11 +63,7 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
   let status = '';
   let disabled = false;
   if (connection.busy) {
-    status = inLine
-      ? lineText(connection)
-      : connection.refusal
-        ? `${turnedAwayText(connection)} Retrying…`
-        : 'Connecting to the server…';
+    status = waitText(connection) || 'Connecting to the server…';
     disabled = true;
     button = 'Waiting…';
   } else if (act === 'create' && ui.creatingPaused) {
@@ -166,14 +169,17 @@ export function invitePage(connection: ConnectionClient): string {
   );
 }
 
-/** While a page that holds a seat, or a rejoin link, gets back into its game. */
+/**
+ * While a page that holds a seat, or a rejoin link, gets back into its game.
+ * A wait is explained under it in the words, and the look, of the name form's status line.
+ */
 export function rejoiningCard(connection: ConnectionClient): string {
-  const text = connection.line?.position
-    ? `The server is full right now. ${esc(lineText(connection))}`
-    : connection.refusal
-      ? `${turnedAwayText(connection)} You’ll rejoin your game as soon as there’s room…`
-      : 'Rejoining your game…';
-  return `<div class="card"><p>${text}</p></div>`;
+  const wait = waitText(connection);
+  return (
+    '<div class="card rejoining" role="status"><p class="rejoining-what">Rejoining your game…</p>' +
+    (wait ? `<p class="form-status">${esc(wait)}</p>` : '') +
+    '</div>'
+  );
 }
 
 /** The game this page was in is gone. `how` is how it had ended up, as far as the page knows. */

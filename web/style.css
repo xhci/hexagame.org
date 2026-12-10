@@ -2932,6 +2932,14 @@ aside details.resource-picker {
   text-wrap: balance;
 }
 
+/* Getting back into a game: what the page is doing, at the form's 16px,
+   centered over the form's status line when there is a wait to explain. */
+.rejoining-what {
+  margin: 0;
+  font-size: 16px;
+  text-align: center;
+}
+
 /* The board in play under the form: a picture, so nothing on it answers the pointer. */
 .sample {
   max-width: 440px;
