@@ -395,6 +395,7 @@ for (const kind of ['create', 'join'] as const) {
     assert.equal(page.sockets.length, 0);
     assert.match(page.app.innerHTML, /number 1 in line/);
     assert.match(page.app.innerHTML, /data-act="leaveLine">Leave the line</);
+    assert.doesNotMatch(page.app.innerHTML, /class="conn"/, 'said once, in the form');
     await page.admit();
     const socket = page.sockets[0];
     socket.open();
@@ -461,6 +462,7 @@ for (const kind of ['create', 'join'] as const) {
     for (const html of sinceClick.slice(waiting, -1)) {
       assert.match(html, /Waiting…/, 'the form, waiting, until the lobby');
       assert.doesNotMatch(html, /leaveLine/, 'no button that would make the form grow, then shrink back');
+      assert.doesNotMatch(html, /class="conn"/, 'the form says how it is going, and the title nothing');
     }
   });
 
@@ -518,6 +520,8 @@ test('reload with a saved seat requests return admission before opening a socket
   await flush();
   assert.equal(page.requests[0], ticketFor('return'));
   assert.deepEqual(JSON.parse(page.bodies[0]!), { gameId: 'game', token: 'secret' });
+  assert.match(page.app.innerHTML, /Rejoining your game/);
+  assert.doesNotMatch(page.app.innerHTML, /class="conn"/, 'said once, in the card');
   page.sockets[0].open();
   assert.deepEqual(page.sockets[0].sent, [{ action: 'join', gameId: 'game', token: 'secret' }]);
 });

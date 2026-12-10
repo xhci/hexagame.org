@@ -933,7 +933,11 @@ function showBoard(): void {
  */
 const withoutTimers = (html: string) => html.replace(/<span class="offer-timer"[^>]*>/g, '');
 
-/** The connection's state, for the header, while the page is getting into a game or back into one. */
+/**
+ * The connection's state, for the header, while the page is getting back into
+ * the game it shows. Without one, the form or the card under the title says
+ * how getting in is going, in its own words.
+ */
 function connectionStatus(): string {
   if (!connection.busy) return '';
   const position = connection.line?.position;
@@ -1077,7 +1081,7 @@ function render(): void {
     // screen readers only, and the header shows just a connection status.
     const header = gameOpen
       ? `<h1 class="visually-hidden">Hexagame</h1>${status ? `<header>${status}</header>` : ''}`
-      : `<header><h1>${logo}Hexagame</h1>${status}</header>`;
+      : `<header><h1>${logo}Hexagame</h1>${view ? status : ''}</header>`;
     html = header + outdated + lostMoves + body;
   }
   // An update that changes nothing on the cover leaves it on the page, so its
