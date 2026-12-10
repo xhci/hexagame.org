@@ -1568,7 +1568,8 @@ function discard(state: GameState, player: number, action: ActionOf<'discard'>):
   }
   move(me.hand, state.supply, bundle);
   state.discards[player] = 0;
-  log(state, `${me.name} discarded ${handSize(bundle)} resources.`);
+  // Public: the supply already shows what came back to it.
+  log(state, `${me.name} discarded ${describeBundle(bundle)}.`);
 }
 
 /**
@@ -1740,6 +1741,8 @@ function playProgressCard(state: GameState, player: number, action: ActionOf<'pl
         fail('Choose two available resource cards from the shared supply.');
       }
       move(state.supply, me.hand, bundle);
+      // Public: the supply already shows what was taken from it.
+      log(state, `${me.name} took ${describeBundle(bundle)} from the supply.`);
       break;
     }
     case 'freePaths':
@@ -1797,6 +1800,8 @@ function tradeWithSupply(state: GameState, player: number, { give, get }: Action
   if (me.hand[give] < rate || !state.supply[get]) fail(`You need ${rate} ${give} and the supply must have ${get}.`);
   move(me.hand, state.supply, { [give]: rate });
   move(state.supply, me.hand, { [get]: 1 });
+  // Public: the supply already shows both sides of the trade.
+  log(state, `${me.name} traded ${rate} ${give} to the supply for 1 ${get}.`);
 }
 
 /** Posts an offer to the other players, in place of any the player had open. */
