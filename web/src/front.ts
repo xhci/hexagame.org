@@ -79,8 +79,9 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
       : '';
   // Only for a wait: a quick attempt is over before the button could be read,
   // and it would make the form grow and shrink back, moving everything under
-  // it. Not once connected: a submission already sent may still be acted on.
-  const canLeave = connection.waited && (connection.phase === 'waiting' || connection.phase === 'retrying');
+  // it. Not once the socket is open: a submission sent on it may still be acted on.
+  const phase = connection.phase;
+  const canLeave = connection.waited && (phase === 'waiting' || phase === 'retrying' || phase === 'connecting');
   const leave = canLeave
     ? `<button type="button" data-act="leaveLine">${inLine ? 'Leave the line' : 'Cancel'}</button>`
     : '';

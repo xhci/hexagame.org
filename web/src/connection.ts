@@ -50,8 +50,8 @@ interface Options {
 }
 
 /**
- * How long the first request for a place in line may go unanswered before the
- * page offers to give the attempt up.
+ * How long the first try may take to be let in and to open its socket before
+ * the page offers to give the attempt up.
  */
 const SLOW_ANSWER_MS = 2000;
 
@@ -60,7 +60,7 @@ export class ConnectionClient {
   private current: State = { phase: 'idle' };
   /** Whether this attempt has had to wait (`waited`). */
   private held = false;
-  /** Until the first request for a place in line is answered: it marks the attempt as held once it has taken a while. */
+  /** Until the first try's socket opens: it marks the attempt as held once that has taken a while. */
   private slowTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly reconnect = backoff();
@@ -118,8 +118,8 @@ export class ConnectionClient {
   }
 
   /**
-   * Whether this attempt has had to wait: its first request for a place in
-   * line went unanswered for a while, it has had a place in line, or it was
+   * Whether this attempt has had to wait: its first try took a while to be
+   * let in and to open its socket, it has had a place in line, or it was
    * turned away or dropped and is trying again. It stays so through the
    * requests that try again, until the attempt is stopped or another starts.
    */
@@ -134,9 +134,8 @@ export class ConnectionClient {
   start(intent: ConnectionIntent): void {
     this.stop();
     this.requestAdmission(intent, '');
-    const waiting = this.current;
     this.slowTimer = setTimeout(() => {
-      if (this.current !== waiting) return;
+      if (this.phase !== 'waiting' && this.phase !== 'connecting') return;
       this.hold();
       this.options.changed();
     }, SLOW_ANSWER_MS);
@@ -202,11 +201,11 @@ export class ConnectionClient {
   }
 
   private connect(intent: ConnectionIntent, ticket: string): void {
-    clearTimeout(this.slowTimer);
     const socket = new WebSocket(`${this.options.url}?ticket=${encodeURIComponent(ticket)}`);
     this.current = { phase: 'connecting', intent, socket };
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      clearTimeout(this.slowTimer);
       this.current = { phase: 'joining', intent, socket };
       socket.send(JSON.stringify(intent.message));
       this.options.changed();

@@ -485,6 +485,19 @@ for (const kind of ['create', 'join'] as const) {
     assert.doesNotMatch(page.app.innerHTML, /Waiting…|leaveLine/, 'the form is back as it was');
   });
 
+  test(`${kind} offers to give up a socket that takes a while to open, before anything is sent on it`, async () => {
+    const page = browser(kind);
+    await page.submit();
+    const socket = page.sockets[0];
+    assert.doesNotMatch(page.app.innerHTML, /leaveLine/, 'not at once');
+    assert.equal(await page.step(), 2000);
+    assert.match(page.app.innerHTML, /data-act="leaveLine">Cancel</);
+    await page.click('leaveLine');
+    assert.equal(socket.readyState, 3, 'the socket is let go');
+    assert.deepEqual(socket.sent, [], 'with nothing sent on it');
+    assert.doesNotMatch(page.app.innerHTML, /Waiting…|leaveLine/, 'the form is back as it was');
+  });
+
   test(`${kind} keeps its way out of a wait through each try that follows`, async () => {
     const page = browser(kind);
     page.failQueue(503);
