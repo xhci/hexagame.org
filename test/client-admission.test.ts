@@ -103,6 +103,8 @@ function browser(
     reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
+  /** Whether requests for a place in line go unanswered, as on a stalled connection. */
+  let queueStalled = false;
   /** Every page drawn, in turn, for what showed only for a moment. */
   const drawn: string[] = [];
   const app = {
@@ -214,6 +216,7 @@ function browser(
       bodies.push(init?.body as string | undefined);
       const asksStatus = url === '/status' || url.startsWith('/status?');
       const status = asksStatus ? 200 : queueHttpStatus;
+      if (!asksStatus && queueStalled) return new Promise(() => {});
       if (status === 0) throw new TypeError('Load failed'); // Safari's wording for an unreachable server
       // As the server does: only the answer to taking a ticket says the release.
       const taken =
@@ -255,6 +258,10 @@ function browser(
     /** Answers queue requests with this HTTP status, or fails them as unreachable with 0. */
     failQueue(status: number) {
       queueHttpStatus = status;
+    },
+    /** Leaves requests for a place in line unanswered from here on. */
+    stallQueue() {
+      queueStalled = true;
     },
     /** Clicks a spot on the board. */
     tap(kind: 'corner' | 'link' | 'tile', index: number) {
@@ -466,6 +473,18 @@ for (const kind of ['create', 'join'] as const) {
     }
   });
 
+  test(`${kind} offers to give up a first request that goes unanswered for a while`, async () => {
+    const page = browser(kind);
+    page.stallQueue();
+    await page.submit();
+    assert.match(page.app.innerHTML, /Waiting…/);
+    assert.doesNotMatch(page.app.innerHTML, /leaveLine/, 'not at once');
+    assert.equal(await page.step(), 2000);
+    assert.match(page.app.innerHTML, /data-act="leaveLine">Cancel</);
+    await page.click('leaveLine');
+    assert.doesNotMatch(page.app.innerHTML, /Waiting…|leaveLine/, 'the form is back as it was');
+  });
+
   test(`${kind} keeps its way out of a wait through each try that follows`, async () => {
     const page = browser(kind);
     page.failQueue(503);
@@ -473,11 +492,16 @@ for (const kind of ['create', 'join'] as const) {
     const firstRefusal = page.drawn.length - 1;
     // The second try is turned away too, then the third is let in.
     for (let i = 0; i < 20 && page.requests.filter(url => url === ticketFor(kind)).length < 2; i++) await page.step();
+    assert.equal(page.requests.filter(url => url === ticketFor(kind)).length, 2, 'a second try');
+    assert.match(page.app.innerHTML, /data-act="leaveLine">Cancel</, 'turned away again, with Cancel still there');
     page.failQueue(200);
     await page.retry();
     const waiting = page.drawn.slice(firstRefusal).filter(html => /data-form/.test(html));
     assert.ok(waiting.length >= 3, 'a refusal, a try, a refusal and a try');
-    for (const html of waiting.slice(0, -1)) assert.match(html, /data-act="leaveLine">Cancel</);
+    for (const html of waiting.slice(0, -1)) {
+      assert.match(html, /data-act="leaveLine">Cancel</);
+      assert.match(html, /The server is full right now/, 'said through each try, until an answer changes it');
+    }
     page.sockets[0].open();
     assert.doesNotMatch(page.app.innerHTML, /leaveLine/, 'no cancelling once the submission is sent');
   });
