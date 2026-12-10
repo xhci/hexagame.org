@@ -744,6 +744,9 @@ test('seven blocks actions until exact chosen discards and Raider theft resolve'
   assert.throws(() => applyAction(s, p, { action: 'end' }, seeded()), /discards/);
   assert.throws(() => applyAction(s, p, { action: 'discard', resources: { timber: 3 } }, seeded()), /exactly 4/);
   applyAction(s, p, { action: 'discard', resources: { timber: 4 } }, seeded());
+  const discarded = `${s.players[p].name} discarded 4 timber.`;
+  assert.equal(s.log.at(-1), discarded);
+  s.players.forEach((_, i) => assert.ok(viewFor(s, i).log.includes(discarded), 'every player is told what went back'));
   const t = s.corners.find(c => c.owner === victim)!.tiles.find(t => t !== s.raider)!;
   assert.throws(() => applyAction(s, p, { action: 'raider', tile: s.raider! }, seeded()), /different/);
   applyAction(s, p, { action: 'raider', tile: t, victim }, seeded());
@@ -767,6 +770,9 @@ test('supply rates depend on structure ownership; stock, costs, and no gifts enf
   assert.equal(supplyRate(s, p, 'clay'), 4);
   applyAction(s, p, { action: 'supply', give: 'clay', get: 'rock' }, seeded());
   assert.equal(s.players[p].hand.clay, 6);
+  const traded = `${s.players[p].name} traded 4 clay to the supply for 1 rock.`;
+  assert.equal(s.log.at(-1), traded);
+  s.players.forEach((_, i) => assert.ok(viewFor(s, i).log.includes(traded), 'every player is told of the trade'));
   s.corners[s.posts.find(post => post.resource === null)!.corners[0]].owner = p;
   assert.equal(supplyRate(s, p, 'clay'), 3);
   s.corners[s.posts.find(post => post.resource === 'clay')!.corners[0]].owner = p;
@@ -937,6 +943,9 @@ test('Resource Seizure takes every opponent’s selected resource and Discovery 
   assert.throws(() => applyAction(d, q, { action: 'playCard', card: 0, resources: { rock: 3 } }, seeded()), /two/);
   applyAction(d, q, { action: 'playCard', card: 0, resources: { rock: 2 } }, seeded());
   assert.equal(d.players[q].hand.rock, before + 2);
+  const took = `${d.players[q].name} took 2 rock from the supply.`;
+  assert.deepEqual(d.log.slice(-2), [took, `${d.players[q].name} played Resource Discovery.`]);
+  d.players.forEach((_, i) => assert.ok(viewFor(d, i).log.includes(took), 'every player is told what was taken'));
   conservation(d);
 });
 
