@@ -96,16 +96,17 @@ export const ui = {
   /** Pieces the other players have just placed, marked on the board for a few seconds. */
   recent: [] as RecentPiece[],
 
-  // Guards against the second click of a double-click.
+  // Guards against the second click of a double-click. Their times are by
+  // performance.now() (main.ts, justNow); -Infinity is never.
 
   /** When the offers' buttons last moved, so that another may be under the pointer. */
-  offersMovedAt: 0,
+  offersMovedAt: -Infinity,
   /**
    * When the player last pressed "+ Add a bot" or a bot's Remove. The answer
    * can come before the second click of a double-click, which would then add
    * a second bot, or remove the bot that has moved up into the seat.
    */
-  seatsPressedAt: 0,
+  seatsPressedAt: -Infinity,
   /**
    * The button the player's last move was made with, as sending.ts names
    * one, its `data-act` ('' for a click on the board), and when. The answer
@@ -114,20 +115,20 @@ export const ui = {
    * supply trade are, or in setup the one "Pick up Path" becomes, "Pick up
    * Outpost". That click does nothing, so it makes no second move.
    */
-  lastMove: { button: '', act: '', at: 0 },
+  lastMove: { button: '', act: '', at: -Infinity },
   /**
    * When the board last took the place of what was under the pointer: the
    * lobby, as the game started, or the cover on a shared device. For half a
    * second a click on the board is the second click of a double-click on
    * Start or on the cover's button, and does nothing, so it places no piece.
    */
-  boardShownAt: 0,
+  boardShownAt: -Infinity,
   /**
    * Where the answer to this player's last placing click put down or took up a
    * piece, and when. For half a second a click there is the second click of a
    * double-click, and does nothing, so it can't undo the first.
    */
-  moved: { spots: [] as string[], at: 0 },
+  moved: { spots: [] as string[], at: -Infinity },
 
   // Why the page shows something other than a game.
 

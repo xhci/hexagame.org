@@ -98,6 +98,8 @@ function browser(
   let time = 0,
     nextTimer = 0,
     skipped = 0,
+    /** How far the page's performance.now() has moved on: as its clock, but never back. */
+    ran = 0,
     reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
@@ -151,7 +153,7 @@ function browser(
   };
   const context = createContext({
     URLSearchParams,
-    performance,
+    performance: { now: () => ran },
     Date: { now: () => loaded + skipped },
     Math: Object.assign(Object.create(Math), { random: () => 0.5 }),
     document,
@@ -291,9 +293,13 @@ function browser(
     nextTimerRuns,
     /** The time by the page's clock. */
     now: () => loaded + skipped,
-    /** Moves the page's clock on, without running timers. */
+    /**
+     * Moves the page's clock on, without running timers. Less than 0 sets it
+     * back, as a system clock can be set: performance.now() goes on as it was.
+     */
     later(ms: number) {
       skipped += ms;
+      ran += Math.max(0, ms);
     },
     /** Runs every timer due in the next `ms`, in turn, then moves the page's clock on by `ms`. */
     async runFor(ms: number): Promise<void> {
@@ -304,6 +310,7 @@ function browser(
       }
       time = until;
       skipped += ms;
+      ran += ms;
     },
     /** Runs the next timer and returns how long it waited. */
     async step(): Promise<number> {
@@ -3479,4 +3486,19 @@ test('a clock set back after offers appear holds up no later Reject', async () =
   await page.click('reject', { dataset: { act: 'reject', offer: String(offer) }, disabled: false, textContent: '' });
   const sent = socket.sent.filter((m: { action: string }) => m.action === 'reject');
   assert.deepEqual(sent, [{ action: 'reject', offer }]);
+});
+
+test('a clock set back between the two clicks of a double-click lets no second move through', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const press = pressOn(table.page);
+  const draws = () => table.socket.sent.filter((m: { action: string }) => m.action === 'buyProgress');
+  table.show(game);
+
+  await press('buyProgress');
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  table.update(game, { player: 0, action: 'buyProgress' });
+  table.page.later(-120_000); // the clock is set back two minutes
+  await press('buyProgress');
+  assert.equal(draws().length, 1, 'the second click draws no second card');
 });

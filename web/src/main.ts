@@ -161,13 +161,13 @@ const ANSWER_WAIT_MS = 10_000;
 const DOUBLE_CLICK_MS = 500;
 
 /**
- * Whether `at` was less than DOUBLE_CLICK_MS ago. A clock set back since
- * makes it long ago, not still to come, so nothing is held up until the
- * clock catches up.
+ * Whether `at`, a time by performance.now(), was less than DOUBLE_CLICK_MS
+ * ago. That clock never goes back, as Date.now() does when the system clock
+ * is set back, so a set-back clock neither holds up a click nor lets through
+ * the second click of a double-click.
  */
 function justNow(at: number): boolean {
-  const since = Date.now() - at;
-  return since >= 0 && since < DOUBLE_CLICK_MS;
+  return performance.now() - at < DOUBLE_CLICK_MS;
 }
 
 /** How long a gain or a loss stays beside its resource. */
@@ -265,7 +265,7 @@ function sendMove(
     spot,
     at: Date.now(),
   };
-  ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: ui.pending.at };
+  ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: performance.now() };
   say(message);
   clearTimeout(answerTimer);
   answerTimer = window.setTimeout(noAnswer, ANSWER_WAIT_MS);
@@ -405,7 +405,7 @@ function receive(next: GameView, answer: boolean): void {
   }
   if (ui.pending && answer) {
     if (PLACEMENTS.includes(ui.pending.message.action)) {
-      ui.moved = { spots: movedSpots(previous, next), at: Date.now() };
+      ui.moved = { spots: movedSpots(previous, next), at: performance.now() };
     }
     // The offer is posted: the form starts again for the next.
     if (ui.pending.message.action === 'offer') {
@@ -432,9 +432,10 @@ function receive(next: GameView, answer: boolean): void {
   trackResourceGains(previous, next);
   ui.recent = recentPieces(ui.recent, previous, next, performance.now());
   checkLostMoves(next);
-  if (offersMoved(previous, next)) ui.offersMovedAt = Date.now();
+  if (offersMoved(previous, next)) ui.offersMovedAt = performance.now();
   // The game has started: the board is drawn where the lobby was (clickSpot).
-  if (previous?.id === next.id && previous.phase === 'lobby' && next.phase !== 'lobby') ui.boardShownAt = Date.now();
+  if (previous?.id === next.id && previous.phase === 'lobby' && next.phase !== 'lobby')
+    ui.boardShownAt = performance.now();
   ui.view = next;
 
   normalizeSupplyDrafts(next);
@@ -1352,7 +1353,7 @@ function press(button: HTMLButtonElement): void {
     }
     case 'uncover':
       ui.covered = false;
-      ui.boardShownAt = Date.now();
+      ui.boardShownAt = performance.now();
       render();
       return;
 
@@ -1393,7 +1394,7 @@ function press(button: HTMLButtonElement): void {
         if (player < 0) return;
         move = { action: 'removeBot', player, name };
       }
-      if (sendMove(move, { button })) ui.seatsPressedAt = Date.now();
+      if (sendMove(move, { button })) ui.seatsPressedAt = performance.now();
       return;
     }
     case 'color':
