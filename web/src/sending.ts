@@ -81,8 +81,8 @@ export function moveButton(act: string, button: MoveButton): string {
   const spoken = sending && busy ? (busyAriaLabel ?? busy) : ariaLabel;
   let state = can ? '' : ' disabled';
   if (pending) {
-    // How long ago the move was made. A clock set back since makes that now, not later.
-    const since = Math.max(0, Date.now() - pending.at);
+    // How long ago the move was made.
+    const since = performance.now() - pending.at;
     if (sending) state = ` disabled data-sending style="--sent:${-since}ms"`;
     else if (can) state = ` disabled data-waits style="animation-delay:${WAIT_SHOWN_MS - since}ms"`;
   }

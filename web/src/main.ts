@@ -263,7 +263,7 @@ function sendMove(
     // A click on the board is named as the button that makes the same move would be.
     button: buttonKey(button ? button.dataset : { act: message.action, ...spot }),
     spot,
-    at: Date.now(),
+    at: performance.now(),
   };
   ui.lastMove = { button: ui.pending.button, act: button?.dataset.act ?? '', at: performance.now() };
   say(message);

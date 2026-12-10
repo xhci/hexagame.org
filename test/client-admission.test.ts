@@ -2849,14 +2849,15 @@ test('a clock set back while a move is on its way starts neither its ring nor th
   table.show(game);
 
   await pressOn(page)('supply', { rate: '4' });
+  page.later(200);
   page.later(-1000);
   table.update(game, { player: 1, action: 'reject' });
   assert.match(
     html(),
-    /data-act="supply" data-rate="4" disabled data-sending style="--sent:0ms">/,
-    'the move is as far on its way as when it was made',
+    /data-act="supply" data-rate="4" disabled data-sending style="--sent:-200ms">/,
+    'the move is as far on its way as it was',
   );
-  assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:300ms">/);
+  assert.match(html(), /data-act="end" disabled data-waits style="animation-delay:100ms">/);
 });
 
 test('a click that builds draws the piece on its spot at once, and the board takes no other until it is there', async () => {

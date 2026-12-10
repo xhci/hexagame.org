@@ -25,7 +25,7 @@ export interface PendingMove {
   button: string;
   /** The corner, edge or tile it was made on, if it was made on one, which the board marks. */
   spot: Spot | null;
-  /** When the player made it. */
+  /** When the player made it, by performance.now(), which a clock set back doesn't move. */
   at: number;
 }
 
