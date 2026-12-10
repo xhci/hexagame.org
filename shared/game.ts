@@ -1472,14 +1472,23 @@ function startGame(state: GameState, rng: Rng): void {
 
 // In setup. The Path beside a starting Outpost is `buildPath`, below.
 
-/** What the board's setup yields for an Outpost here: one card for each producing tile beside it. */
-function setupYield(state: GameState, corner: number): Resource[] {
-  return state.corners[corner].tiles.flatMap(t => YIELD[state.tiles[t].terrain] ?? []);
+/**
+ * What a starting Outpost here pays: in the second setup round, one card for
+ * each producing tile beside it, and in the first, nothing.
+ */
+function setupYield(state: GameState, corner: number): Partial<Hand> {
+  const bundle: Partial<Hand> = {};
+  if (state.setupStep < state.players.length) return bundle;
+  for (const tile of state.corners[corner].tiles) {
+    const resource = YIELD[state.tiles[tile].terrain];
+    if (resource) bundle[resource] = (bundle[resource] ?? 0) + 1;
+  }
+  return bundle;
 }
 
-/** Whether setup is in its second round, when a starting Outpost pays out. */
-function inSecondSetupRound(state: GameState): boolean {
-  return state.setupStep >= state.players.length;
+/** " and received 1 clay, 1 rock" for a log line, or nothing if no cards moved. */
+function andMoved(verb: string, bundle: Partial<Hand>): string {
+  return handSize(bundle) ? ` and ${verb} ${describeBundle(bundle)}` : '';
 }
 
 function placeStartingOutpost(state: GameState, player: number, { corner }: ActionOf<'place'>): void {
@@ -1494,10 +1503,10 @@ function placeStartingOutpost(state: GameState, player: number, { corner }: Acti
   state.corners[corner].owner = player;
   state.setupCorner = corner;
   // The supply holds 19 of each and setup pays out at most 12 cards, so it never runs short.
-  if (inSecondSetupRound(state)) {
-    for (const r of setupYield(state, corner)) move(state.supply, me.hand, { [r]: 1 });
-  }
-  log(state, `${me.name} placed a starting Outpost.`);
+  const paid = setupYield(state, corner);
+  move(state.supply, me.hand, paid);
+  // Public: the board shows what the Outpost stands beside.
+  log(state, `${me.name} placed a starting Outpost${andMoved('received', paid)}.`);
 }
 
 // On a turn.
@@ -1552,9 +1561,11 @@ function distributeProduction(state: GameState, total: number): void {
       move(state.supply, state.players[player].hand, { [resource]: received[player][resource] });
     }
   }
-  received.forEach((resources, player) => {
-    if (handSize(resources)) log(state, `${state.players[player].name} received ${describeBundle(resources)}.`, player);
-  });
+  // Public, in one line: the board, the dice and the supply already show who was paid what.
+  const paid = received.flatMap((resources, player) =>
+    handSize(resources) ? [`${state.players[player].name} received ${describeBundle(resources)}`] : [],
+  );
+  if (paid.length) log(state, `${paid.join('; ')}.`);
 }
 
 /** After a 7: a player with too many cards returns half of them to the supply. */
@@ -1601,8 +1612,13 @@ function stealCard(state: GameState, thief: number, victim: number, rng: Rng): v
   for (const r of RESOURCES) {
     if (pick < hand[r]) {
       move(hand, state.players[thief].hand, { [r]: 1 });
-      // The log is public: only the thief and the victim learn what was taken, from their hands.
-      log(state, `${state.players[thief].name} stole a resource from ${state.players[victim].name}.`);
+      // As at a table, only the thief and the victim learn what was taken. Each player gets a line of their own.
+      const [by, from] = [state.players[thief].name, state.players[victim].name];
+      state.players.forEach((_, p) => {
+        if (p === thief) log(state, `You stole 1 ${r} from ${from}.`, p);
+        else if (p === victim) log(state, `${by} stole 1 ${r} from you.`, p);
+        else log(state, `${by} stole a resource from ${from}.`, p);
+      });
       return;
     }
     pick -= hand[r];
@@ -1679,15 +1695,15 @@ function pickUp(state: GameState, player: number, action: ActionOf<'pickup'>): v
   if (state.phase === 'setup') {
     if (typeof state.setupLink === 'number') state.links[state.setupLink].owner = null;
     state.setupLink = null;
+    const returned = kind === 'corner' ? setupYield(state, index) : {};
+    move(me.hand, state.supply, returned);
     if (kind === 'corner') {
-      if (inSecondSetupRound(state)) {
-        for (const r of setupYield(state, index)) move(me.hand, state.supply, { [r]: 1 });
-      }
       state.corners[index].owner = null;
       state.setupCorner = null;
     }
     updateBonuses(state);
-    log(state, `${me.name} picked up their starting ${kind === 'corner' ? 'Outpost' : 'Path'}.`);
+    const piece = kind === 'corner' ? 'Outpost' : 'Path';
+    log(state, `${me.name} picked up their starting ${piece}${andMoved('returned', returned)}.`);
     return;
   }
   const at = findBuild(state.builds!, kind, index);
