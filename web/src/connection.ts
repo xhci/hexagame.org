@@ -17,10 +17,13 @@ export type ConnectionIntent =
     };
 
 type Refusal = '' | 'full' | 'address';
+/**
+ * `refusal`: why the last try was turned away, kept while the next one waits
+ * for its answer, so the page says the same until the answer changes it.
+ */
 type State =
   | { phase: 'idle' }
-  | { phase: 'waiting'; intent: ConnectionIntent }
-  | { phase: 'retrying'; intent: ConnectionIntent; refusal: Refusal }
+  | { phase: 'waiting' | 'retrying'; intent: ConnectionIntent; refusal: Refusal }
   | { phase: 'connecting' | 'joining' | 'connected'; intent: ConnectionIntent; socket: WebSocket };
 
 interface Options {
@@ -46,9 +49,19 @@ interface Options {
   release?: (release: unknown, intent: ConnectionIntent) => boolean;
 }
 
+/**
+ * How long the first try may take to be let in and to open its socket before
+ * the page offers to give the attempt up.
+ */
+const SLOW_ANSWER_MS = 2000;
+
 /** Owns admission, the socket, and retries for one create, join, or return. */
 export class ConnectionClient {
   private current: State = { phase: 'idle' };
+  /** Whether this attempt has had to wait (`waited`). */
+  private held = false;
+  /** Until the first try's socket opens: it marks the attempt as held once that has taken a while. */
+  private slowTimer: ReturnType<typeof setTimeout> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly reconnect = backoff();
   private readonly busyBackoff = backoff(5000, 60_000);
@@ -58,9 +71,13 @@ export class ConnectionClient {
   constructor(options: Options) {
     this.options = options;
     this.queue = new QueueClient({
-      changed: options.changed,
+      changed: () => {
+        if (this.queue.state?.position) this.hold();
+        options.changed();
+      },
       release: (release, { message: intent }) => {
         if (!options.release?.(release, intent)) return false;
+        clearTimeout(this.slowTimer);
         this.current = { phase: 'idle' };
         return true;
       },
@@ -93,11 +110,21 @@ export class ConnectionClient {
   }
 
   get refusal(): Refusal {
-    return this.current.phase === 'retrying' ? this.current.refusal : '';
+    return 'refusal' in this.current ? this.current.refusal : '';
   }
 
   get line() {
     return this.queue.state;
+  }
+
+  /**
+   * Whether this attempt has had to wait: its first try took a while to be
+   * let in and to open its socket, it has had a place in line, or it was
+   * turned away or dropped and is trying again. It stays so through the
+   * requests that try again, until the attempt is stopped or another starts.
+   */
+  get waited(): boolean {
+    return this.held;
   }
 
   private get socket(): WebSocket | null {
@@ -106,14 +133,21 @@ export class ConnectionClient {
 
   start(intent: ConnectionIntent): void {
     this.stop();
-    this.requestAdmission(intent);
+    this.requestAdmission(intent, '');
+    this.slowTimer = setTimeout(() => {
+      if (this.phase !== 'waiting' && this.phase !== 'connecting') return;
+      this.hold();
+      this.options.changed();
+    }, SLOW_ANSWER_MS);
   }
 
   stop(keepalive = false): void {
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    clearTimeout(this.slowTimer);
     const socket = this.socket;
     this.current = { phase: 'idle' };
+    this.held = false;
     // Invalidate callbacks before closing: even a synchronous close must be stale.
     socket?.close();
     this.queue.leave(keepalive);
@@ -146,8 +180,14 @@ export class ConnectionClient {
     if (this.current.phase === 'connected') this.current.socket.send(JSON.stringify(message));
   }
 
-  private requestAdmission(intent: ConnectionIntent): void {
-    this.current = { phase: 'waiting', intent };
+  /** Marks the attempt as one that has had to wait (`waited`). */
+  private hold(): void {
+    this.held = true;
+    clearTimeout(this.slowTimer);
+  }
+
+  private requestAdmission(intent: ConnectionIntent, refusal: Refusal): void {
+    this.current = { phase: 'waiting', intent, refusal };
     let seat: { gameId: string; token: string } | { gameId: string; rejoin: string } | undefined;
     if (intent.kind === 'return') {
       const { message } = intent;
@@ -165,6 +205,7 @@ export class ConnectionClient {
     this.current = { phase: 'connecting', intent, socket };
     socket.onopen = () => {
       if (this.socket !== socket) return;
+      clearTimeout(this.slowTimer);
       this.current = { phase: 'joining', intent, socket };
       socket.send(JSON.stringify(intent.message));
       this.options.changed();
@@ -216,11 +257,12 @@ export class ConnectionClient {
   private retry(intent: ConnectionIntent, refusal: Refusal): void {
     const state: State = { phase: 'retrying', intent, refusal };
     this.current = state;
+    this.hold();
     this.retryTimer = setTimeout(
       () => {
         if (this.current !== state) return;
         this.retryTimer = undefined;
-        this.requestAdmission(intent);
+        this.requestAdmission(intent, refusal);
       },
       refusal ? this.busyBackoff.next() : this.reconnect.next(),
     );
