@@ -635,7 +635,12 @@ function serverSaid(message: ServerMessage): void {
   if (typeof message.now === 'number') ui.clockOffset = message.now - Date.now();
   if (message.type === 'joined') {
     joined(message.gameId, message.token);
-  } else if (message.type === 'state') {
+    // The seat's whole view comes straight after (backend/service.ts). Drawn
+    // in between, the page would show "Rejoining your game…" for a moment,
+    // in place of the form, on its way to the lobby.
+    return;
+  }
+  if (message.type === 'state') {
     const { event, state } = message;
     ui.seq = message.seq;
     // One asked for holds every move made so far, so it answers the move on

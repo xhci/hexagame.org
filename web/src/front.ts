@@ -77,8 +77,10 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
     : hint
       ? `<p class="form-hint">${hint}</p>`
       : '';
-  // Not once connected: a submission already sent may still be acted on.
-  const canLeave = connection.phase === 'waiting' || connection.phase === 'retrying';
+  // Only for a wait: a quick attempt is over before the button could be read,
+  // and it would make the form grow and shrink back, moving everything under
+  // it. Not once connected: a submission already sent may still be acted on.
+  const canLeave = connection.waited && (connection.phase === 'waiting' || connection.phase === 'retrying');
   const leave = canLeave
     ? `<button type="button" data-act="leaveLine">${inLine ? 'Leave the line' : 'Cancel'}</button>`
     : '';

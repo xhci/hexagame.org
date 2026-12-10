@@ -49,6 +49,8 @@ interface Options {
 /** Owns admission, the socket, and retries for one create, join, or return. */
 export class ConnectionClient {
   private current: State = { phase: 'idle' };
+  /** Whether this attempt has had to wait (`waited`). */
+  private held = false;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly reconnect = backoff();
   private readonly busyBackoff = backoff(5000, 60_000);
@@ -58,7 +60,10 @@ export class ConnectionClient {
   constructor(options: Options) {
     this.options = options;
     this.queue = new QueueClient({
-      changed: options.changed,
+      changed: () => {
+        if (this.queue.state?.position) this.held = true;
+        options.changed();
+      },
       release: (release, { message: intent }) => {
         if (!options.release?.(release, intent)) return false;
         this.current = { phase: 'idle' };
@@ -100,6 +105,15 @@ export class ConnectionClient {
     return this.queue.state;
   }
 
+  /**
+   * Whether this attempt has had to wait: it has had a place in line, or was
+   * turned away or dropped and is trying again. It stays so until the attempt
+   * ends, through the requests that try again.
+   */
+  get waited(): boolean {
+    return this.held;
+  }
+
   private get socket(): WebSocket | null {
     return 'socket' in this.current ? this.current.socket : null;
   }
@@ -114,6 +128,7 @@ export class ConnectionClient {
     this.retryTimer = undefined;
     const socket = this.socket;
     this.current = { phase: 'idle' };
+    this.held = false;
     // Invalidate callbacks before closing: even a synchronous close must be stale.
     socket?.close();
     this.queue.leave(keepalive);
@@ -216,6 +231,7 @@ export class ConnectionClient {
   private retry(intent: ConnectionIntent, refusal: Refusal): void {
     const state: State = { phase: 'retrying', intent, refusal };
     this.current = state;
+    this.held = true;
     this.retryTimer = setTimeout(
       () => {
         if (this.current !== state) return;

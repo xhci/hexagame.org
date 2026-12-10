@@ -103,8 +103,15 @@ function browser(
     reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
+  /** Every page drawn, in turn, for what showed only for a moment. */
+  const drawn: string[] = [];
   const app = {
-    innerHTML: '',
+    get innerHTML() {
+      return drawn.at(-1) ?? '';
+    },
+    set innerHTML(html: string) {
+      drawn.push(html);
+    },
     addEventListener: (name: string, listener: (event: any) => void) => listeners.set(name, listener),
     querySelector: (_selector: string): any => null,
     querySelectorAll: (_selector: string): any[] => [],
@@ -230,6 +237,7 @@ function browser(
   }
   return {
     app,
+    drawn,
     sockets,
     requests,
     bodies,
@@ -386,6 +394,7 @@ for (const kind of ['create', 'join'] as const) {
     await page.submit();
     assert.equal(page.sockets.length, 0);
     assert.match(page.app.innerHTML, /number 1 in line/);
+    assert.match(page.app.innerHTML, /data-act="leaveLine">Leave the line</);
     await page.admit();
     const socket = page.sockets[0];
     socket.open();
@@ -437,6 +446,38 @@ for (const kind of ['create', 'join'] as const) {
     assert.doesNotMatch(page.app.innerHTML, /Load failed|full/);
     page.failQueue(200);
     assert.equal(await page.retry(), 500);
+  });
+
+  test(`${kind} let straight in goes from the form to the lobby with nothing coming and going between`, async () => {
+    const page = browser(kind);
+    const before = page.drawn.length;
+    await page.submit();
+    page.sockets[0].open();
+    page.joined(page.sockets[0]);
+    assert.match(page.app.innerHTML, /Waiting for players/);
+    const sinceClick = page.drawn.slice(before);
+    const waiting = sinceClick.findIndex(html => /Waiting…/.test(html));
+    assert.ok(waiting >= 0, 'the form shows the wait');
+    for (const html of sinceClick.slice(waiting, -1)) {
+      assert.match(html, /Waiting…/, 'the form, waiting, until the lobby');
+      assert.doesNotMatch(html, /leaveLine/, 'no button that would make the form grow, then shrink back');
+    }
+  });
+
+  test(`${kind} keeps its way out of a wait through each try that follows`, async () => {
+    const page = browser(kind);
+    page.failQueue(503);
+    await page.submit();
+    const firstRefusal = page.drawn.length - 1;
+    // The second try is turned away too, then the third is let in.
+    for (let i = 0; i < 20 && page.requests.filter(url => url === ticketFor(kind)).length < 2; i++) await page.step();
+    page.failQueue(200);
+    await page.retry();
+    const waiting = page.drawn.slice(firstRefusal).filter(html => /data-form/.test(html));
+    assert.ok(waiting.length >= 3, 'a refusal, a try, a refusal and a try');
+    for (const html of waiting.slice(0, -1)) assert.match(html, /data-act="leaveLine">Cancel</);
+    page.sockets[0].open();
+    assert.doesNotMatch(page.app.innerHTML, /leaveLine/, 'no cancelling once the submission is sent');
   });
 }
 
