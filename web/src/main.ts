@@ -1276,7 +1276,7 @@ function clickSpot(spot: Spot): void {
   }
   // The second click of a double-click, where the first put down or took up a
   // piece, would undo it, or open the panel of the Outpost it built.
-  if (Date.now() - ui.moved.at < DOUBLE_CLICK_MS && ui.moved.spots.includes(`${kind} ${index}`)) return;
+  if (justNow(ui.moved.at) && ui.moved.spots.includes(`${kind} ${index}`)) return;
   // In setup and in play alike, a click places or builds a piece, and a click on
   // one placed this turn picks it up.
   if (!asksFirst(view, spot)) {
@@ -1382,7 +1382,7 @@ function press(button: HTMLButtonElement): void {
     case 'removeBot': {
       // An answer can come before the second click of a double-click, which
       // would add a second bot, or remove the bot that moves up into the seat.
-      if (Date.now() - ui.seatsPressedAt < DOUBLE_CLICK_MS) return;
+      if (justNow(ui.seatsPressedAt)) return;
       let move: { action: string; [part: string]: unknown } = { action: 'addBot' };
       if (act === 'removeBot') {
         // A Remove names the bot on its button: another player's Remove may move
@@ -1508,7 +1508,7 @@ function press(button: HTMLButtonElement): void {
       // A rejection and a trade are final. The second click of a double-click must not be
       // sent again, or land on a button that has moved under it, nor may a tap meant for
       // what a new offer has just covered.
-      if (Date.now() - ui.offersMovedAt < DOUBLE_CLICK_MS) return;
+      if (justNow(ui.offersMovedAt)) return;
       sendMove(
         {
           action: act,

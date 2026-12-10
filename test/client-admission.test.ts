@@ -3424,3 +3424,59 @@ test('an offer whose answer is lost with its connection stays in the form until 
   await back();
   assert.deepEqual(form(), ['3', '2'], 'what the player has changed since is kept');
 });
+
+test('a clock set back after a bot is added holds up no later Remove', async () => {
+  const { page, lobby, ada, show, answer, moves } = await lobbyPage();
+  const press = pressOn(page);
+  // Bo removes the bot behind Ada, which leaves a seat for one more.
+  applyAction(lobby, 0, { action: 'removeBot', player: 3 }, () => 0.5);
+  show({ player: 0, action: 'removeBot' });
+
+  await press('addBot');
+  applyAction(lobby, ada(), { action: 'addBot' }, () => 0.5);
+  answer(ada(), 'addBot');
+  page.later(60_000);
+  page.later(-120_000); // a minute later, the clock is set back two minutes
+  await press('removeBot', { name: lobby.players[3].name });
+  assert.deepEqual(moves(), ['addBot', 'removeBot']);
+});
+
+test('a clock set back after a setup piece is placed holds up no later click on it', async () => {
+  const game = startedGame('game');
+  const first = viewFor(game, 0).active!;
+  const table = await tablePage();
+  const sent = () =>
+    table.page.sockets[0].sent
+      .map((m: { action: string }) => m.action)
+      .filter((a: string) => ['place', 'pickup'].includes(a));
+  table.show(game, first);
+  const corner = game.corners.findIndex((_, i) => cornerOpen(game, i));
+  table.page.tap('corner', corner);
+  applyAction(game, first, { action: 'place', corner }, () => 0.5);
+  table.update(game, { player: first, action: 'place' }, first);
+  table.page.later(60_000);
+  table.page.later(-120_000); // a minute later, the clock is set back two minutes
+  table.page.tap('corner', corner);
+  assert.deepEqual(sent(), ['place', 'pickup']);
+});
+
+test('a clock set back after offers appear holds up no later Reject', async () => {
+  const page = browser('create');
+  await page.submit();
+  const socket = page.sockets[0];
+  socket.open();
+  page.joined(socket);
+  const game = newGame('game');
+  for (const name of ['Ada', 'Bo', 'Cy']) addPlayer(game, name, `token${name}`);
+  applyAction(game, 0, { action: 'start' }, () => 0.5);
+  Object.assign(game, { phase: 'play', turn: 0, rolled: [1, 1] });
+  game.players[1].hand.timber = 1;
+  applyAction(game, 1, { action: 'offer', give: { timber: 1 }, want: { clay: 1 } }, Math.random);
+  const offer = game.offers[0].id;
+  socket.receive({ type: 'state', seq: 1, state: structuredClone(viewFor(game, 0)) });
+  page.later(60_000);
+  page.later(-120_000); // a minute later, the clock is set back two minutes
+  await page.click('reject', { dataset: { act: 'reject', offer: String(offer) }, disabled: false, textContent: '' });
+  const sent = socket.sent.filter((m: { action: string }) => m.action === 'reject');
+  assert.deepEqual(sent, [{ action: 'reject', offer }]);
+});
