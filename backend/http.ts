@@ -1,7 +1,15 @@
 // HTTP routes with explicit dependencies, usable without starting the server.
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { LINE_KINDS, PAGE_OUT_OF_DATE, type LineKind } from '../shared/admission.ts';
+import {
+  LINE_KINDS,
+  PAGE_OUT_OF_DATE,
+  type HttpRefusal,
+  type LineKind,
+  type LineStatus,
+  type ServerStatus,
+  type TicketAnswer,
+} from '../shared/admission.ts';
 import { REJOIN_GONE } from '../shared/game.ts';
 import { clientAddress, requestUrl, sameOrigin, type AddressRateLimit } from './connections.ts';
 import { MAX_REQUEST_BODY_BYTES } from './limits.ts';
@@ -23,7 +31,7 @@ export interface HttpDependencies {
    * gone. Defaults to never: one process has every game.
    */
   elsewhere?: (gameId: string) => boolean;
-  status: () => { creating: boolean; joining: boolean };
+  status: () => ServerStatus;
   /**
    * The release of the page this server serves, sent with every ticket so a
    * page from another release can reload itself. Undefined if the site
@@ -44,8 +52,8 @@ export function createHttpHandler(dependencies: HttpDependencies) {
   };
 }
 
-/** Answers with a small JSON body that must not be cached. */
-function json(response: ServerResponse, status: number, value: unknown): void {
+/** Answers with a small JSON body that must not be cached: one the API spec describes (scripts/api/http.ts). */
+function json(response: ServerResponse, status: number, value: TicketAnswer | LineStatus | HttpRefusal): void {
   response
     .writeHead(status, {
       'content-type': 'application/json',
@@ -195,5 +203,5 @@ async function serve(
     response.end(request.method === 'HEAD' ? undefined : body);
     return;
   }
-  serveAsset(request, response, path, dependencies.assets);
+  await serveAsset(request, response, path, dependencies.assets);
 }

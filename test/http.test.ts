@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { gzipSync, brotliCompressSync } from 'node:zlib';
+import { gzipSync, brotliCompressSync, brotliDecompressSync } from 'node:zlib';
 import { createHttpHandler, type HttpDependencies } from '../backend/http.ts';
 import { loadSite, siteRelease } from '../backend/static-site.ts';
 
@@ -23,6 +23,18 @@ async function fixture(t: TestContext) {
     'sitemap.xml',
   ]) {
     for (const suffix of ['', '.gz', '.br']) writeFileSync(join(directory, icon + suffix), icon);
+  }
+  // The API's reference, in a folder: its page, and a description.
+  mkdirSync(join(directory, 'api'));
+  const apiPage = Buffer.from('<html>API</html>');
+  const apiYaml = Buffer.from('asyncapi: 3.1.0\n');
+  for (const [name, bytes] of [
+    ['api/index.html', apiPage],
+    ['api/asyncapi.yaml', apiYaml],
+  ] as const) {
+    writeFileSync(join(directory, name), bytes);
+    writeFileSync(join(directory, `${name}.gz`), gzipSync(bytes));
+    writeFileSync(join(directory, `${name}.br`), brotliCompressSync(bytes));
   }
   // A process's mark, then 32 hex digits.
   const ticket = 'a' + 'a'.repeat(32);
@@ -82,7 +94,10 @@ async function fixture(t: TestContext) {
     });
   return {
     send,
+    directory,
     content,
+    apiPage,
+    apiYaml,
     ticket,
     entered,
     deleted,
@@ -179,6 +194,43 @@ test('queue routes validate returns, poll and release tickets, and enforce origi
   f.pauseRequests();
   assert.equal((await f.send('/queue?kind=create', 'POST')).status, 429);
   assert.deepEqual(f.errors, []);
+});
+
+test('the API reference is served from its folder, its page in a sandbox, and its files from disk', async t => {
+  const f = await fixture(t);
+  const policy = (response: { headers: IncomingHttpHeaders }) => String(response.headers['content-security-policy']);
+  for (const path of ['/api', '/api/', '/api/index.html']) {
+    const page = await f.send(path);
+    assert.equal(page.status, 200, path);
+    assert.deepEqual(page.body, f.apiPage, path);
+    assert.match(policy(page), /sandbox allow-scripts/, path);
+  }
+  assert.doesNotMatch(policy(await f.send('/')), /sandbox|unsafe-eval/, "the game's own pages are as they were");
+
+  const yaml = await f.send('/api/asyncapi.yaml', 'GET', { 'accept-encoding': 'br' });
+  assert.equal(yaml.headers['content-type'], 'application/yaml; charset=utf-8');
+  assert.equal(yaml.headers['content-encoding'], 'br');
+  assert.deepEqual(brotliDecompressSync(yaml.body), f.apiYaml);
+  assert.doesNotMatch(policy(yaml), /sandbox/, 'only the page is sandboxed');
+  const head = await f.send('/api/asyncapi.yaml', 'HEAD');
+  assert.equal(head.headers['content-length'], String(f.apiYaml.length));
+  assert.equal(head.body.length, 0);
+  assert.equal((await f.send('/api/asyncapi.yaml', 'GET', { 'if-none-match': yaml.headers.etag! })).status, 304);
+
+  // Read from disk each time it is asked for, so a build under a running
+  // server is served whole, at its new length, and a file that has gone fails
+  // that request, and nothing else.
+  const longer = Buffer.from('asyncapi: 3.1.0\ninfo:\n  title: Hexagame API\n');
+  writeFileSync(join(f.directory, 'api/asyncapi.yaml'), longer);
+  const rebuilt = await f.send('/api/asyncapi.yaml');
+  assert.deepEqual(rebuilt.body, longer);
+  assert.equal(rebuilt.headers['content-length'], String(longer.length));
+  assert.equal((await f.send('/api/asyncapi.yaml', 'HEAD')).headers['content-length'], String(longer.length));
+  rmSync(join(f.directory, 'api/asyncapi.yaml'));
+  assert.equal((await f.send('/api/asyncapi.yaml')).status, 500);
+  assert.equal(f.errors.length, 1);
+  assert.equal((await f.send('/api/')).status, 200);
+  assert.equal((await f.send('/api/nothing.yaml')).status, 404);
 });
 
 test('HTTP failures are contained for both synchronous routes and awaited queue requests', async t => {

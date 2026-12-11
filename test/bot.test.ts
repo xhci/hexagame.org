@@ -82,7 +82,7 @@ test('a lobby of one or two people can fill its seats with bots, and a person wh
   assert.equal(s.log.at(-1), 'Ada removed Bot Ada.');
   assert.throws(() => applyAction(s, 0, { action: 'addBot' }, rng), /fewer than 3 people/);
   addPlayer(s, 'Dee', 'd');
-  assert.equal(seatProblem(s), 'This game is full.');
+  assert.equal(seatProblem(s)?.code, 'gameFull');
 });
 
 test('only a bot can be removed, and only in the lobby; bots are added only there', () => {

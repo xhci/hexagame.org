@@ -33,10 +33,31 @@ export function contentSecurityPolicy(host: string | undefined): string {
   ].join('; ');
 }
 
-/** Headers for every page and file we serve. */
-export function pageHeaders(host: string | undefined): Record<string, string> {
+/**
+ * The policy for a page that runs a script we didn't write and that needs
+ * more than our own pages allow: the WebSocket reference at /api/, whose
+ * viewer compiles code as it runs ('unsafe-eval'). `sandbox` gives the page an
+ * origin of its own, so its scripts can't read the game's storage, where the
+ * seat tokens are, and it may connect to nothing. Links out of it open as
+ * ordinary pages.
+ */
+export function sandboxPolicy(): string {
+  return [
+    "default-src 'none'",
+    "script-src 'self' 'unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data:",
+    "frame-ancestors 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    'sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox',
+  ].join('; ');
+}
+
+/** Headers for every page and file we serve. A `sandboxed` page gets sandboxPolicy. */
+export function pageHeaders(host: string | undefined, sandboxed = false): Record<string, string> {
   return {
-    'content-security-policy': contentSecurityPolicy(host),
+    'content-security-policy': sandboxed ? sandboxPolicy() : contentSecurityPolicy(host),
     'x-content-type-options': 'nosniff',
     // For browsers that predate frame-ancestors.
     'x-frame-options': 'DENY',

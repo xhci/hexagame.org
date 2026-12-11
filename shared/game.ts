@@ -27,13 +27,19 @@
 //   Applying an action
 //   Views: what each player is sent
 
+import type { ErrorCode, GameId, Secret } from './protocol.ts';
+
 // --------------------------------------------- resources, costs and limits ---
 
 export const RESOURCES = ['clay', 'timber', 'fiber', 'grain', 'rock'] as const;
+/** A resource, and the kind of card that is one of it. */
 export type Resource = (typeof RESOURCES)[number];
 /** How many cards of each resource: a player's hand, or the supply. */
 export type Hand = Record<Resource, number>;
+/** Some cards: how many of each resource. A resource left out is none. */
+export type Bundle = Partial<Hand>;
 
+/** What a tile pays out. Barren land pays nothing. */
 export type Terrain = 'clayHills' | 'timberlands' | 'fiberMeadows' | 'grainFields' | 'rockyHighlands' | 'barrenLand';
 /** What each terrain pays out when its number is rolled. */
 export const YIELD: Record<Terrain, Resource | null> = {
@@ -92,6 +98,7 @@ export const CARD_NAMES = {
   discovery: 'Resource Discovery',
   achievement: 'Achievement',
 };
+/** A kind of Progress Card: Cavalry, Resource Seizure, Free Paths and Resource Discovery are Action Cards. */
 export type CardKind = keyof typeof CARD_NAMES;
 /** The Progress Card deck: how many of each kind. */
 const DECK: Record<CardKind, number> = { cavalry: 14, seizure: 2, freePaths: 2, discovery: 2, achievement: 5 };
@@ -116,11 +123,21 @@ export const NAME_TAKEN = 'Someone in this game already has that name. Choose an
 /** A source of chance: each call gives a number from 0 up to, but not including, 1. */
 export type Rng = () => number;
 
-/** A move the rules refuse. Its message is written for the player who made it. */
-export class GameError extends Error {}
+/**
+ * A move the rules refuse. Its message is written for the player who made it;
+ * its code says what kind of refusal it is, for a program (shared/protocol.ts).
+ */
+export class GameError extends Error {
+  readonly code: ErrorCode;
 
-function fail(message: string): never {
-  throw new GameError(message);
+  constructor(message: string, code: ErrorCode = 'refused') {
+    super(message);
+    this.code = code;
+  }
+}
+
+function fail(message: string, code?: ErrorCode): never {
+  throw new GameError(message, code);
 }
 
 /** Shuffles `items` in place, and returns them. */
@@ -184,6 +201,27 @@ function parseBundle(raw: unknown): Partial<Hand> {
 // ------------------------------------------------------------- the board ---
 
 /**
+ * A seat, from 0: an index into `players`.
+ * @minimum 0
+ */
+export type Seat = number;
+/**
+ * A tile, as an index into `tiles`.
+ * @minimum 0
+ */
+export type TileIndex = number;
+/**
+ * A corner, as an index into `corners`.
+ * @minimum 0
+ */
+export type CornerIndex = number;
+/**
+ * An edge between two corners, as an index into `links`.
+ * @minimum 0
+ */
+export type LinkIndex = number;
+
+/**
  * A land tile. `q` and `r` say where it is among the hexagons, the middle one
  * at 0, 0 (axial coordinates). `die` is its production number, null for the
  * barren land.
@@ -196,29 +234,30 @@ export interface Tile {
 }
 
 /**
- * A point where tiles meet. `x` and `y` say where it is on the lattice that
- * `cornerPoints` lays out; `tiles` lists the one, two or three tiles it
- * touches. `owner` is the player whose Outpost stands here, or whose Town if
- * `town` is set.
+ * A point where tiles meet. `x` and `y` say where it is on a lattice where a
+ * tile's middle is at (3q, 2r + q) and its corners are 2 across or 1 across
+ * and 1 up or down from it (tilePoint, cornerPoints). `tiles` lists the one,
+ * two or three tiles it touches. `owner` is the player whose Outpost stands
+ * here, or whose Town if `town` is set.
  */
 export interface Corner {
   x: number;
   y: number;
-  tiles: number[];
-  owner: number | null;
+  tiles: TileIndex[];
+  owner: Seat | null;
   town: boolean;
 }
 
 /** An edge between corners `a` and `b`, `a` the lower. `owner` is the player whose Path lies on it. */
 export interface Link {
-  a: number;
-  b: number;
-  owner: number | null;
+  a: CornerIndex;
+  b: CornerIndex;
+  owner: Seat | null;
 }
 
 /** A Trading Post on two corners of the coast: 2:1 for its resource, or 3:1 for any if it has none. */
 export interface TradingPost {
-  corners: [number, number];
+  corners: [CornerIndex, CornerIndex];
   resource: Resource | null;
 }
 
@@ -554,9 +593,15 @@ export interface Player {
    * people, and in games saved before bots.
    */
   bot?: boolean;
+  /**
+   * The seat is played by a program, as the connection in it said when it
+   * joined (shared/protocol.ts). Each join says it again: absent for a person.
+   */
+  program?: boolean;
 }
 
 /**
+ * An open trade offer, from player `from`.
  * `expiresAt` is when answers close, in epoch milliseconds; absent once nobody
  * is left to answer. `accepted` and `rejected` list the players who have
  * answered, in order; each is absent until one does. Running out of time
@@ -565,12 +610,12 @@ export interface Player {
  */
 export interface Offer {
   id: number;
-  from: number;
-  give: Partial<Hand>;
-  want: Partial<Hand>;
+  from: Seat;
+  give: Bundle;
+  want: Bundle;
   expiresAt?: number;
-  accepted?: number[];
-  rejected?: number[];
+  accepted?: Seat[];
+  rejected?: Seat[];
 }
 
 /**
@@ -581,14 +626,14 @@ export interface Offer {
 export interface OfferRecord {
   id: number;
   turn: number;
-  from: number;
-  to: number[];
-  give: Partial<Hand>;
-  want: Partial<Hand>;
+  from: Seat;
+  to: Seat[];
+  give: Bundle;
+  want: Bundle;
   traded?: boolean;
 }
 
-/** A piece placed this turn, on corner or link `index`. `paid` is false for a Path placed free. */
+/** A piece placed this turn, on corner or link `index` (a link for a Path). `paid` is false for a Path placed free. */
 export interface Build {
   kind: PieceKind;
   index: number;
@@ -598,12 +643,13 @@ export interface Build {
 /**
  * lobby: players join, and nothing is on the board. setup: each player
  * places two Outposts, each with a Path. play: turns, until someone wins.
+ * over: someone has won.
  */
 export type Phase = 'lobby' | 'setup' | 'play' | 'over';
 
 export interface GameState extends Board {
   /** The game's ID, which is in its share link. */
-  id: string;
+  id: GameId;
   phase: Phase;
   players: Player[];
   /** The cards of each resource that are in nobody's hand. */
@@ -611,14 +657,14 @@ export interface GameState extends Board {
   /** The Progress Cards not yet taken. The next one taken is the last. */
   deck: CardKind[];
   /** The tile the Raider is on, or null before the game starts. */
-  raider: number | null;
-  /** In play, the player whose turn it is. In setup, see `setupPlayer`. */
-  turn: number;
-  firstPlayer: number;
+  raider: TileIndex | null;
+  /** In play, the player whose turn it is. In setup, `setupStep` says whose it is (setupPlayer), as a view's `active` does. */
+  turn: Seat;
+  firstPlayer: Seat;
   /** How many setup turns have ended. Each player has two. */
   setupStep: number;
   /** During setup, the corner of the Outpost its player has just placed, until they end the turn. */
-  setupCorner: number | null;
+  setupCorner: CornerIndex | null;
   /** This turn's dice, or null until they are rolled. */
   rolled: [number, number] | null;
   /** The active player has the Raider to move, after a 7 or a Cavalry Card. */
@@ -634,16 +680,17 @@ export interface GameState extends Board {
   /** The open trade offers, at most one from each player. */
   offers: Offer[];
   nextOfferId: number;
-  /** Who holds Longest Pathway and Strongest Force, if anyone. */
-  pathwayHolder: number | null;
-  forceHolder: number | null;
-  winner: number | null;
-  /** What has happened, oldest first: the last HISTORY_LIMIT lines. */
+  /** Who holds Longest Pathway, if anyone. */
+  pathwayHolder: Seat | null;
+  /** Who holds Strongest Force, if anyone. */
+  forceHolder: Seat | null;
+  winner: Seat | null;
+  /** What has happened, oldest first. Only the latest lines are kept: HISTORY_LIMIT of them. */
   log: string[];
   /** How the board's production numbers are laid out. Absent in older saved games, which are standard. */
   numbers?: NumberLayout;
   /** During setup, the Path beside `setupCorner`, until its player ends the turn. Absent in older saved games. */
-  setupLink?: number | null;
+  setupLink?: LinkIndex | null;
   /**
    * What the active player has built since they last did anything that can't
    * be taken back, oldest first: these pieces can be picked up again.
@@ -651,7 +698,7 @@ export interface GameState extends Board {
    */
   builds?: Build[];
   /** Who held Longest Pathway, and how many free Paths were left, before the first of `builds`. */
-  beforeBuilds?: { pathwayHolder: number | null; freePaths: number } | null;
+  beforeBuilds?: { pathwayHolder: Seat | null; freePaths: number } | null;
   /** Each player's longest pathway, kept by updateBonuses. Absent until the first Path. */
   pathways?: number[];
   /**
@@ -675,10 +722,10 @@ export interface GameState extends Board {
    * and that player's seat here. Every player sees it.
    * Absent until someone does, and in games saved before Play again existed.
    */
-  nextGame?: { id: string; by: number };
+  nextGame?: { id: GameId; by: Seat };
   /**
-   * How far through the bots' names the lobby has got (botName): each new
-   * bot takes the next name, so none has a name an earlier one had.
+   * How many bots the lobby has seated: each new bot takes the next name
+   * (botName), so none has a name an earlier one had.
    * Absent until the first bot, and in games saved before it was kept.
    */
   botsSeated?: number;
@@ -687,7 +734,14 @@ export interface GameState extends Board {
 /** What a player can send. Each is refused unless the rules allow it of that player now. */
 export type Action =
   // In the lobby.
-  | { action: 'color'; color: number }
+  | {
+      action: 'color';
+      /**
+       * Which of the page's colors, from 0, unless another player chose it.
+       * @minimum 0
+       */
+      color: number;
+    }
   | { action: 'numbers'; numbers: NumberLayout }
   /**
    * Seat a bot, or take one away. `name` says which: the seats after a bot
@@ -696,33 +750,68 @@ export type Action =
    * page before it, the bot in seat `player`.
    */
   | { action: 'addBot' }
-  | { action: 'removeBot'; player: number; name?: string }
+  | {
+      action: 'removeBot';
+      /** The bot's seat, as the sender last saw it. */
+      player: Seat;
+      /** The bot's name, which is the bot taken away if it has moved since. */
+      name?: string;
+    }
   | { action: 'start' }
   // In setup: a starting Outpost, then `link` for the Path beside it, then `end`.
-  | { action: 'place'; corner: number }
+  | { action: 'place'; corner: CornerIndex }
   // On a turn.
   | { action: 'roll' }
-  | { action: 'discard'; resources: Partial<Hand> }
-  | { action: 'raider'; tile: number; victim?: number }
-  | { action: 'link'; link: number }
-  | { action: 'build'; corner: number }
-  | { action: 'upgrade'; corner: number }
+  | { action: 'discard'; resources: Bundle }
+  | {
+      action: 'raider';
+      tile: TileIndex;
+      /** The player to rob: one with an Outpost or Town beside the tile, not you. May be left out when there is only one. */
+      victim?: Seat;
+    }
+  | { action: 'link'; link: LinkIndex }
+  | { action: 'build'; corner: CornerIndex }
+  | { action: 'upgrade'; corner: CornerIndex }
   /** Takes back a piece placed this turn: the last one built on the corner, or the Path on the edge. */
-  | { action: 'pickup'; corner: number }
-  | { action: 'pickup'; link: number }
+  | { action: 'pickup'; corner: CornerIndex }
+  | { action: 'pickup'; link: LinkIndex }
   | { action: 'buyProgress' }
-  /** `resource` is for Resource Seizure, `resources` for Resource Discovery. */
-  | { action: 'playCard'; card: number; resource?: Resource; resources?: Partial<Hand> }
+  | {
+      action: 'playCard';
+      /**
+       * The card's place in your `progressCards`.
+       * @minimum 0
+       */
+      card: number;
+      /** For Resource Seizure: the resource to take from everyone. */
+      resource?: Resource;
+      /** For Resource Discovery: the two cards to take from the supply. */
+      resources?: Bundle;
+    }
   | { action: 'reveal' }
   | { action: 'end' }
   // Trades, with the supply and between players.
   | { action: 'supply'; give: Resource; get: Resource }
-  | { action: 'offer'; give: Partial<Hand>; want: Partial<Hand> }
+  | { action: 'offer'; give: Bundle; want: Bundle }
   | { action: 'cancelOffer' }
-  | { action: 'accept'; offer: number }
-  | { action: 'reject'; offer: number }
+  | {
+      action: 'accept';
+      /** The offer's `id`. */
+      offer: number;
+    }
+  | {
+      action: 'reject';
+      /** The offer's `id`. */
+      offer: number;
+    }
   /** The active player completes their own offer with one of the players who accepted it. */
-  | { action: 'trade'; offer: number; player: number };
+  | {
+      action: 'trade';
+      /** Your offer's `id`. */
+      offer: number;
+      /** One of the players who accepted it. */
+      player: Seat;
+    };
 
 /** The action of one kind, with what it carries. */
 type ActionOf<Kind extends Action['action']> = Extract<Action, { action: Kind }>;
@@ -906,7 +995,7 @@ export function cleanName(raw: unknown): string {
     .trim();
   // By code point, so a character outside the basic plane is never cut in half.
   const name = [...visible].slice(0, 20).join('').trim();
-  return name || fail('Choose a name first.');
+  return name || fail('Choose a name first.', 'nameMissing');
 }
 
 /**
@@ -918,10 +1007,15 @@ export function nameTaken(state: Pick<GameState, 'players'>, name: string): bool
   return state.players.some(p => p.name.toLowerCase() === key);
 }
 
-/** Why nobody new can take a seat in this game, or null if they can. A bot's seat counts as free to a person. */
-export function seatProblem(state: GameState): string | null {
-  if (state.phase !== 'lobby') return 'This game has already started.';
-  if (state.players.length >= MAX_PLAYERS && !state.players.some(p => p.bot)) return 'This game is full.';
+/**
+ * Why nobody new can take a seat in this game, as the error to throw, or null
+ * if they can. A bot's seat counts as free to a person.
+ */
+export function seatProblem(state: GameState): GameError | null {
+  if (state.phase !== 'lobby') return new GameError('This game has already started.', 'gameStarted');
+  if (state.players.length >= MAX_PLAYERS && !state.players.some(p => p.bot)) {
+    return new GameError('This game is full.', 'gameFull');
+  }
   return null;
 }
 
@@ -948,9 +1042,9 @@ function lastBot(state: Pick<GameState, 'players'>): number {
 /** Seats a person, and returns their seat. Throws if the game has no seat for them or their name is taken. */
 export function addPlayer(state: GameState, name: string, token: string): number {
   const problem = seatProblem(state);
-  if (problem) fail(problem);
+  if (problem) throw problem;
   name = cleanName(name);
-  if (nameTaken(state, name)) fail(NAME_TAKEN);
+  if (nameTaken(state, name)) fail(NAME_TAKEN, 'nameTaken');
   if (state.players.length >= MAX_PLAYERS) {
     // A full lobby with a bot in it: the person takes the last bot's seat
     // where it is, so no other seat moves, and its color, which no bot
@@ -1910,23 +2004,30 @@ function tradeWithPlayer(state: GameState, player: number, action: ActionOf<'tra
 
 /** What every player is shown of one player. */
 export interface PlayerView {
+  /** Which of the page's colors, from 0. */
   color: number;
+  /** False while the color is only the one the seat was given. */
   colorChosen: boolean;
   name: string;
+  /** Whether a connection holds the seat now. False while its player is away. */
   connected: boolean;
   /** A seat the server plays: it is never connected and has no rejoin code. */
   bot: boolean;
-  /** The code in the link that brings an away player back from any browser; null while they're here. */
-  rejoin: string | null;
+  /** A seat a program plays, from outside: it joined saying so. */
+  program: boolean;
+  /** The code in the link that brings an away player back from any browser (`join` with `rejoin`); null while they're here. */
+  rejoin: Secret | null;
   /** How many resource cards they hold. */
   cards: number;
   /** Their Points, without the Achievement Cards still in their hand. */
   points: number;
   /** Their longest pathway, in Paths. */
   pathway: number;
+  /** Cavalry Cards played. */
   cavalry: number;
-  /** Progress Cards in their hand, and the kinds of those they have played or shown. */
+  /** Progress Cards in their hand, not played or shown. */
   progressCount: number;
+  /** The kinds of the Progress Cards they have played or shown. */
   played: CardKind[];
 }
 
@@ -1934,15 +2035,20 @@ export interface PlayerView {
  * The game as one player is sent it: `you` is their seat, and the hand, the
  * cards and the private lines of the log are theirs.
  */
-export interface GameView extends Omit<GameState, 'players' | 'deck' | 'logRecipients'> {
+export interface GameView extends Omit<GameState, 'players' | 'deck' | 'logRecipients' | 'pathways'> {
   players: PlayerView[];
+  /** Progress Cards left in the deck. */
   deckCount: number;
-  you: number;
+  /** Your seat. */
+  you: Seat;
+  /** Your resource cards. */
   hand: Hand;
+  /** Your Progress Cards, played or not. */
   progressCards: ProgressCard[];
-  active: number | null;
-  /** Your seat's token in `nextGame`, if you opened it (Player's `nextToken`). */
-  nextToken?: string;
+  /** The player whose turn it is, in setup or in play; null in the lobby and once the game is over. */
+  active: Seat | null;
+  /** Your seat's token in `nextGame`, if you opened it with Play again. */
+  nextToken?: Secret;
 }
 
 // A view is two parts with no keys in common: what every player sees, and
@@ -1963,6 +2069,7 @@ export function sharedView(state: GameState): SharedView {
       name: p.name,
       connected: p.conn !== null,
       bot: !!p.bot,
+      program: !!p.program,
       rejoin: p.conn === null ? (p.rejoin ?? null) : null,
       cards: handSize(p.hand),
       points: points(state, i),

@@ -23,10 +23,16 @@ test('robots.txt, sitemap.xml and the page name one site', () => {
   assert.ok(site, 'index.html has a canonical address: a site, and nothing after it');
   const sitemaps = [...read('web/robots.txt').matchAll(/^Sitemap: (\S+)$/gm)].map(m => m[1]);
   assert.deepEqual(sitemaps, [`${site}sitemap.xml`]);
-  assert.deepEqual(
-    [...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]),
-    [site],
-  );
+  // The front page first, then the API's reference: each a page the site has.
+  const [front, ...pages] = [...read('web/sitemap.xml').matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]);
+  assert.equal(front, site);
+  assert.ok(pages.length > 0, 'the sitemap lists the API reference');
+  for (const address of pages) {
+    assert.ok(address.startsWith(site), `${address} is on ${site}`);
+    const path = address.slice(site.length);
+    assert.ok(path.startsWith('api/'), `${address} is under /api/`);
+    assert.ok(read(join('web', path.endsWith('/') ? `${path}index.html` : path)), `${address} is a page`);
+  }
   const page = read('web/index.html');
   assert.deepEqual(tagValues(page, 'rel', 'canonical', 'href'), [site]);
   assert.deepEqual(tagValues(page, 'property', 'og:url', 'content'), [site]);

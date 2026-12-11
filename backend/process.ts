@@ -81,8 +81,10 @@ export const takesNewGames = (processes: Processes): boolean => processes.own < 
 /** The mark that starts every ID this process makes. */
 export const markOf = (processes: Processes): string => PROCESS_MARKS[processes.own];
 
-const GAME_ID = new RegExp(`^[${PROCESS_MARKS}]{${GAME_ID_RANDOM},${GAME_ID_RANDOM + 1}}$`);
-const TICKET = new RegExp(`^[${PROCESS_MARKS}][0-9a-f]{${TICKET_HEX}}$`);
+/** The form of a game ID, with or without its mark. The API spec gives it too. */
+export const GAME_ID = new RegExp(`^[${PROCESS_MARKS}]{${GAME_ID_RANDOM},${GAME_ID_RANDOM + 1}}$`);
+/** The form of a ticket for the line. The API spec gives it too. */
+export const TICKET = new RegExp(`^[${PROCESS_MARKS}][0-9a-f]{${TICKET_HEX}}$`);
 
 /**
  * The process a game ID says made it, or null if no process could have: the

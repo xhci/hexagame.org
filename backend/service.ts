@@ -21,6 +21,7 @@ import {
   type Action,
   type GameState,
   type NumberLayout,
+  type Player,
   type Rng,
   FINISHED_TTL_SECONDS,
   GAME_GONE,
@@ -44,6 +45,7 @@ import {
   viewFor,
 } from '../shared/game.ts';
 import { diff, merge } from '../shared/patch.ts';
+import { PROTOCOL_VERSION, type ServerMessage, type UpdateEvent } from '../shared/protocol.ts';
 import {
   CREATING_PAUSED,
   CREATING_TOO_FAST,
@@ -137,7 +139,7 @@ export interface Store {
 }
 
 /** Delivers a message to a connection, if it is still open. */
-export type Send = (connectionId: string, payload: unknown) => void;
+export type Send = (connectionId: string, payload: ServerMessage) => void;
 
 interface Seat {
   gameId: string;
@@ -146,18 +148,17 @@ interface Seat {
   since: number;
 }
 
-/** A client's message, parsed. Whatever reads a part of it checks that part. */
+/**
+ * A client's message (a ClientMessage, if it is well made), parsed. Whatever
+ * reads a part of it checks that part.
+ */
 type Message = Record<string, unknown>;
 
-/** What caused an update: who did what. Details stay in the view changes. */
-export interface UpdateEvent {
-  /** -1 when the server itself made the change, such as withdrawing an expired offer. */
-  player: number;
-  action: string;
-}
-
-/** A seat token or rejoin code: 128 random bits. */
-const secret = () => randomBytes(16).toString('hex');
+/** The random bytes of a seat token or rejoin code: 128 bits, written in hex. */
+const SECRET_BYTES = 16;
+/** The form of a seat token or rejoin code. The API spec gives it too. */
+export const SECRET = new RegExp(`^[0-9a-f]{${SECRET_BYTES * 2}}$`);
+const secret = () => randomBytes(SECRET_BYTES).toString('hex');
 
 /**
  * A new game's ID: the mark of the process that makes it, then 10 random
@@ -172,14 +173,20 @@ function expiry(state: GameState, now: number): number {
   return now + (state.phase === 'over' ? FINISHED_TTL_SECONDS : IDLE_TTL_SECONDS);
 }
 
+/** Marks a seat as played by a program, or by a person: a person's seat has no mark at all. */
+function markProgram(player: Player, program: boolean): void {
+  if (program) player.program = true;
+  else delete player.program;
+}
+
 function parseMessage(body: string): Message {
   let message: Message;
   try {
     message = JSON.parse(body);
   } catch {
-    throw new GameError('Malformed message.');
+    throw new GameError('Malformed message.', 'malformed');
   }
-  if (!message || typeof message !== 'object') throw new GameError('Malformed message.');
+  if (!message || typeof message !== 'object') throw new GameError('Malformed message.', 'malformed');
   return message;
 }
 
@@ -259,11 +266,11 @@ export class GameService {
       // Our own game expired before the sweep got to it: tell everyone at it
       // now (this connection included) rather than waiting for the sweep.
       const seat = this.seats.get(connectionId);
-      if (error.message === GAME_GONE && seat && !this.store.getGame(seat.gameId, now)) {
+      if (error.code === 'gameGone' && seat && !this.store.getGame(seat.gameId, now)) {
         this.gamesDeleted([seat.gameId]);
         return;
       }
-      this.send(connectionId, { type: 'error', message: error.message });
+      this.send(connectionId, { type: 'error', code: error.code, message: error.message });
     }
   }
 
@@ -272,16 +279,16 @@ export class GameService {
     const name = cleanName(message.name);
     // Every game is kept for hours, so a network gets only so many.
     // Before canCreate, so a refusal here doesn't spend a pass from the line.
-    if (!this.hasCreateBudget(connectionId)) throw new GameError(CREATING_TOO_FAST);
+    if (!this.hasCreateBudget(connectionId)) throw new GameError(CREATING_TOO_FAST, 'creatingTooFast');
     // After validating: asking may spend a pass from the line.
-    if (!this.canCreate(connectionId)) throw new GameError(CREATING_PAUSED);
+    if (!this.canCreate(connectionId)) throw new GameError(CREATING_PAUSED, 'creatingPaused');
     // Only now, so a create refused because the server is busy costs the network nothing.
     this.spendCreateBudget(connectionId);
     const token = secret();
-    const state = this.newLobby(connectionId, name, token, 'standard', now);
+    const state = this.newLobby(connectionId, name, token, 'standard', message.program === true, now);
     this.sit(connectionId, { gameId: state.id, player: 0 }, now);
     this.lastPlayed.set(state.id, this.clock());
-    this.send(connectionId, { type: 'joined', gameId: state.id, token });
+    this.send(connectionId, { type: 'joined', gameId: state.id, token, protocol: PROTOCOL_VERSION });
     this.sendFull(connectionId, state, 0);
   }
 
@@ -296,21 +303,22 @@ export class GameService {
     const token = secret();
     let lobby = null as GameState | null;
     const { before, state } = this.update(seat.gameId, now, game => {
-      if (game.phase !== 'over') throw new GameError(GAME_NOT_OVER);
+      if (game.phase !== 'over') throw new GameError(GAME_NOT_OVER, 'gameNotOver');
       // Checked and set in this one update, so two clicks never open two
       // lobbies. The later click changes nothing: its page is told of
       // the lobby the first opened, and joins it.
       if (game.nextGame) return;
       // The proxy sends an emptying process no new games, and one it
       // made here would keep it running after the rest have ended.
-      if (!takesNewGames(this.processes)) throw new GameError(NO_NEW_GAMES_HERE);
+      if (!takesNewGames(this.processes)) throw new GameError(NO_NEW_GAMES_HERE, 'noNewGamesHere');
       // As for `create`: the network's budget, then the pause, and only then spend.
-      if (!this.hasCreateBudget(connectionId)) throw new GameError(CREATING_TOO_FAST);
-      if (!this.canCreateFromGame(connectionId)) throw new GameError(CREATING_PAUSED);
+      if (!this.hasCreateBudget(connectionId)) throw new GameError(CREATING_TOO_FAST, 'creatingTooFast');
+      if (!this.canCreateFromGame(connectionId)) throw new GameError(CREATING_PAUSED, 'creatingPaused');
       const player = game.players[seat.player];
       // Saved below, once this game records it: saved first, a lobby
       // would be left with no way in should this game's save fail.
-      lobby = this.lobbyFor(connectionId, player.name, token, game.numbers ?? 'standard');
+      // A program that plays again is still a program there.
+      lobby = this.lobbyFor(connectionId, player.name, token, game.numbers ?? 'standard', !!player.program);
       game.nextGame = { id: lobby.id, by: seat.player };
       // Should the connection drop before the answer below arrives, the
       // page comes back here without the lobby's token: its view here
@@ -343,7 +351,7 @@ export class GameService {
       // recording it: those still there stay to hear of it.
       this.lastPlayed.set(lobby.id, this.clock());
       this.lastPlayed.set(seat.gameId, this.clock());
-      this.send(connectionId, { type: 'joined', gameId: lobby.id, token });
+      this.send(connectionId, { type: 'joined', gameId: lobby.id, token, protocol: PROTOCOL_VERSION });
       this.sendFull(connectionId, lobby, 0);
     }
     this.broadcast(before, state, { player: seat.player, action: 'playAgain' });
@@ -364,7 +372,7 @@ export class GameService {
     // The game is in another of this machine's processes. Only a page from
     // before requests named their game gets this far, and "gone" would
     // make it forget a seat it still holds.
-    if (elsewhere(this.processes, gameId)) throw new GameError(PAGE_OUT_OF_DATE);
+    if (elsewhere(this.processes, gameId)) throw new GameError(PAGE_OUT_OF_DATE, 'gameElsewhere');
     let seatToken = token;
     let player = -1;
     let added = false;
@@ -377,7 +385,7 @@ export class GameService {
         // A rejoin link someone copied for an away player, opened in any
         // browser. It never takes a seat from a player who is here.
         player = game.players.findIndex(p => p.rejoin === rejoin);
-        if (player < 0 || game.players[player].conn !== null) throw new GameError(REJOIN_GONE);
+        if (player < 0 || game.players[player].conn !== null) throw new GameError(REJOIN_GONE, 'rejoinGone');
         // A new token, so the browser the player left can't take the
         // seat back, unless this is that browser: holding the token
         // shows it, and it keeps the token its other tabs look for.
@@ -397,17 +405,19 @@ export class GameService {
       } else if (player < 0) {
         const name = cleanName(message.name);
         const problem = seatProblem(game);
-        if (problem) throw new GameError(problem);
-        if (nameTaken(game, name)) throw new GameError(NAME_TAKEN);
+        if (problem) throw problem;
+        if (nameTaken(game, name)) throw new GameError(NAME_TAKEN, 'nameTaken');
         // Returning players get the last of the room; newcomers wait.
         // Asked last, once the seat can be taken: asking may spend a pass from the line.
-        if (!this.canTakeNewSeat(connectionId)) throw new GameError(JOINING_PAUSED);
+        if (!this.canTakeNewSeat(connectionId)) throw new GameError(JOINING_PAUSED, 'joiningPaused');
         seatToken = secret();
         player = addPlayer(game, name, seatToken);
         added = true;
       }
       // A link copied during one absence doesn't work in the next.
       game.players[player].rejoin = secret();
+      // Whoever sits here now says whether they are a program.
+      markProgram(game.players[player], message.program === true);
       // `load` has cleared any connection that is gone, so this one is live.
       const sitting = game.players[player].conn;
       if (sitting !== connectionId) displaced = sitting;
@@ -419,13 +429,13 @@ export class GameService {
     if (displaced !== null) {
       this.seats.delete(displaced);
       this.synced.delete(displaced);
-      this.send(displaced, { type: 'error', message: SEAT_MOVED });
+      this.send(displaced, { type: 'error', code: 'seatMoved', message: SEAT_MOVED });
       this.close(displaced, JOIN_TIMEOUT, 'Seat taken by another connection');
     }
     this.sit(connectionId, { gameId, player }, now);
     // A newcomer changes the game; a player coming back to their seat doesn't.
     if (added) this.lastPlayed.set(gameId, this.clock());
-    this.send(connectionId, { type: 'joined', gameId, token: seatToken });
+    this.send(connectionId, { type: 'joined', gameId, token: seatToken, protocol: PROTOCOL_VERSION });
     // The newcomer gets the whole view; everyone else gets the change.
     this.synced.delete(connectionId);
     this.broadcast(before, state, { player, action: 'join' });
@@ -435,7 +445,7 @@ export class GameService {
   private sync(connectionId: string, now: number): void {
     const seat = this.seatOf(connectionId);
     const state = this.load(seat.gameId, now);
-    if (!state) throw new GameError(GAME_GONE);
+    if (!state) throw new GameError(GAME_GONE, 'gameGone');
     this.sendFull(connectionId, state, seat.player);
   }
 
@@ -455,7 +465,7 @@ export class GameService {
   /** The seat a connection holds. Throws if it has none. */
   private seatOf(connectionId: string): Seat {
     const seat = this.seats.get(connectionId);
-    if (!seat) throw new GameError('Join a game first.');
+    if (!seat) throw new GameError('Join a game first.', 'notSeated');
     return seat;
   }
 
@@ -470,7 +480,7 @@ export class GameService {
       if (!gone.has(seat.gameId)) continue;
       this.seats.delete(connectionId);
       this.synced.delete(connectionId);
-      this.send(connectionId, { type: 'error', message: GAME_GONE });
+      this.send(connectionId, { type: 'error', code: 'gameGone', message: GAME_GONE });
       this.close(connectionId, JOIN_TIMEOUT, 'Game gone');
     }
     for (const gameId of gameIds) {
@@ -569,7 +579,7 @@ export class GameService {
   /** Makes the first move one of the game's bots has, and if none has one, decides when to ask again. */
   private playBot(gameId: string, now: number): void {
     const state = this.load(gameId, now);
-    if (!state) throw new GameError(GAME_GONE);
+    if (!state) throw new GameError(GAME_GONE, 'gameGone');
     const ms = this.clock();
     // As `update` will, so that the bots see the offers that are still open.
     expireOffers(state, ms);
@@ -597,7 +607,7 @@ export class GameService {
     try {
       moved = this.update(gameId, now, (game, ms) => applyAction(game, bot, action, this.rng, ms));
     } catch (error) {
-      if (!(error instanceof GameError) || error.message === GAME_GONE) throw error;
+      if (!(error instanceof GameError) || error.code === 'gameGone') throw error;
       return false;
     }
     // A move the game accepts is a change, whoever makes it.
@@ -669,22 +679,36 @@ export class GameService {
    * Makes a game in the lobby phase with this connection in its one seat, and
    * saves it. Throws if no free ID turns up.
    */
-  private newLobby(connectionId: string, name: string, token: string, numbers: NumberLayout, now: number): GameState {
+  private newLobby(
+    connectionId: string,
+    name: string,
+    token: string,
+    numbers: NumberLayout,
+    program: boolean,
+    now: number,
+  ): GameState {
     // Collisions are astronomically unlikely, but retrying is free.
     for (let attempt = 0; attempt < CREATE_ATTEMPTS; attempt++) {
-      const state = this.lobbyFor(connectionId, name, token, numbers);
+      const state = this.lobbyFor(connectionId, name, token, numbers, program);
       if (this.store.insertGame(state, expiry(state, now))) return state;
     }
     throw new GameError('Could not create a game. Try again.');
   }
 
   /** A game in the lobby phase with this connection in its one seat, not saved yet. */
-  private lobbyFor(connectionId: string, name: string, token: string, numbers: NumberLayout): GameState {
+  private lobbyFor(
+    connectionId: string,
+    name: string,
+    token: string,
+    numbers: NumberLayout,
+    program: boolean,
+  ): GameState {
     const state = newGame(newGameId(markOf(this.processes)));
     state.numbers = numbers;
     addPlayer(state, name, token);
     state.players[0].conn = connectionId;
     state.players[0].rejoin = secret();
+    markProgram(state.players[0], program);
     return state;
   }
 
@@ -699,7 +723,7 @@ export class GameService {
     change: (state: GameState, ms: number) => void,
   ): { before: GameState; state: GameState } {
     const state = this.load(gameId, now);
-    if (!state) throw new GameError(GAME_GONE);
+    if (!state) throw new GameError(GAME_GONE, 'gameGone');
     const before = cloneGame(state);
     const ms = this.clock();
     expireOffers(state, ms);

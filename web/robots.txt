@@ -1,5 +1,6 @@
-# The front page is the only page. A game's address is in the URL fragment,
-# which crawlers never see, so no game can be crawled or indexed.
+# The pages are the front page and the API's reference under /api/. A game's
+# address is in the URL fragment, which crawlers never see, so no game can be
+# crawled or indexed.
 User-agent: *
 Disallow: /queue
 Disallow: /status

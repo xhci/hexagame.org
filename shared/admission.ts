@@ -1,11 +1,14 @@
 // How the server lets people in when it's busy, shared so the browser can
-// tell the cases apart.
+// tell the cases apart. The HTTP requests' bodies are typed here too, for the
+// server, the page and the published API spec (scripts/api/).
 //
 // Browsers can't see the HTTP status of a refused WebSocket upgrade, so the
 // server accepts the socket and closes it with one of the close codes below.
 // When it is busy it pauses new games first, then new seats, keeping the last
 // of the room for players returning to a game in progress; anyone paused can
 // wait in line (see backend/queue.ts) and is let in in order as room frees.
+
+import type { GameId, Secret } from './protocol.ts';
 
 /** Admission is required: missing, waiting, expired, or spent ticket (standard "Try Again Later"). */
 export const TRY_AGAIN_LATER = 1013;
@@ -66,13 +69,44 @@ export const LINE_CHECK_NEAR_MS = 15_000;
 /** How soon a ticket further back should be checked again. */
 export const LINE_CHECK_FAR_MS = 60_000;
 
-/** The server's answer about a place in line. */
+/** A place in line, for one WebSocket. */
+export type Ticket = string;
+
+/**
+ * The server's answer about a place in line: still waiting, or your turn.
+ * Waiting, check again in about `checkAgainMs` (LINE_CHECK_NEAR_MS or
+ * LINE_CHECK_FAR_MS): sooner when the line is moving fast enough to reach you
+ * before a slower check would. Your turn, connect to `/ws?ticket=` with the
+ * ticket within `reservedForMs`.
+ */
 export type LineStatus =
-  /**
-   * Still waiting; `position` is 1 for the front of the line. Check again in
-   * about `checkAgainMs` (LINE_CHECK_NEAR_MS or LINE_CHECK_FAR_MS): sooner when
-   * the line is moving fast enough to reach you before a slower check would.
-   */
-  | { ticket: string; position: number; checkAgainMs: number }
-  /** Your turn: connect with this ticket within `reservedForMs`. */
-  | { ticket: string; go: true; reservedForMs: number };
+  | {
+      ticket: Ticket;
+      /**
+       * Your place in line, 1 at the front.
+       * @minimum 1
+       */
+      position: number;
+      checkAgainMs: number;
+    }
+  | { ticket: Ticket; go: true; reservedForMs: number };
+
+/**
+ * The answer to taking a ticket: where it stands, and the release of the page
+ * this server serves, so that a page from another release can reload.
+ */
+export type TicketAnswer = LineStatus & { release?: string };
+
+/** The seat a `return` ticket is for: the one a token holds, or an away player's, by their rejoin code. */
+export type ReturnRequest = { gameId: GameId; token: Secret } | { gameId: GameId; rejoin: Secret };
+
+/** Whether a new game, and a new seat, would be let in now without waiting in line. */
+export interface ServerStatus {
+  creating: boolean;
+  joining: boolean;
+}
+
+/** An HTTP request refused: what went wrong, in words for a person. */
+export interface HttpRefusal {
+  error: string;
+}

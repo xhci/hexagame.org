@@ -38,6 +38,29 @@ To try a game alone, add two bots in the lobby and start. To play against
 yourself, use the lobby's button that opens a tab for another player on this
 device.
 
+## Play it from a program
+
+A program can take a seat and play, over the same WebSocket the page uses.
+The reference is at [/api/](https://www.hexagame.org/api/): what a program
+sends and receives over the socket
+([AsyncAPI](https://www.hexagame.org/api/asyncapi.yaml)), and the HTTP
+requests for a ticket that come first
+([OpenAPI](https://www.hexagame.org/api/openapi.yaml)). A program says so when
+it takes a seat (`"program": true`), and the others at the game see it marked
+as a bot. Every refusal carries a code as well as its words, and the server
+says which version of the messages it speaks.
+
+The spec is made from the code on every build (`npm run build` writes it to
+`web/dist/api`), so nobody edits it by hand. Its schemas are the messages'
+TypeScript types in `shared/protocol.ts` and `shared/admission.ts`, with their
+comments as descriptions; its limits and numbers are the server's own
+constants. What types can't say, such as what each message is for and its
+examples, is in `scripts/api/`. `npm test` makes the spec, then plays whole
+games through the server and sends it every kind of HTTP request, checking
+each message and answer against it.
+
+Try a program against `npm run dev` first.
+
 ## Test it
 
 ```bash
@@ -74,6 +97,7 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `shared/game.ts`                             | The rules. Pure functions, used by the server and the page.                                                                                            |
 | `shared/patch.ts`                            | The difference between two views, made by the server and applied by the page.                                                                          |
+| `shared/protocol.ts`                         | The messages over the WebSocket, both ways, their error codes and their version.                                                                       |
 | `backend/server.ts`                          | The entry point: HTTP server, WebSocket server, cleanup timer.                                                                                         |
 | `backend/service.ts`                         | Message handling: create, join, act, broadcast. Plays the bots' moves.                                                                                 |
 | `backend/bot.ts`                             | How a bot chooses its next move, from its own seat's view.                                                                                             |
@@ -83,6 +107,8 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | `backend/process.ts`                         | Which of a machine's game processes this is, when it runs several.                                                                                     |
 | `web/`                                       | The page: TypeScript, no framework, an SVG board.                                                                                                      |
 | `web/src/main.ts`                            | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
+| `scripts/api/`                               | What the build makes the API's spec from, beside the types: what each message and request is for, with examples.                                       |
+| `web/api/`                                   | The pages at /api/ that show the API's spec.                                                                                                           |
 | `test/`                                      | Tests of all of the above, run by Node's own test runner.                                                                                              |
 
 A client sends small actions (`{"action":"roll"}`) and never game state. It
