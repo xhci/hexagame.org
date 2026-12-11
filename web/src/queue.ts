@@ -8,6 +8,7 @@ import {
   LINE_NEAR_FRONT,
   type LineKind,
   type LineStatus,
+  type ReturnRequest,
 } from '../../shared/admission.ts';
 
 export interface QueuePosition<T> {
@@ -20,7 +21,7 @@ export interface QueuePosition<T> {
 
 interface Attempt<T> extends QueuePosition<T> {
   /** The seat a return is for: its token, or the code from a rejoin link. */
-  seat?: { gameId: string; token: string } | { gameId: string; rejoin: string };
+  seat?: ReturnRequest;
   /**
    * The game a join or a return is for. It goes in the request's address,
    * where a proxy can read it without opening the body, so that a server made

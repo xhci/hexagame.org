@@ -154,8 +154,11 @@ interface Seat {
  */
 type Message = Record<string, unknown>;
 
-/** A seat token or rejoin code: 128 random bits. */
-const secret = () => randomBytes(16).toString('hex');
+/** The random bytes of a seat token or rejoin code: 128 bits, written in hex. */
+const SECRET_BYTES = 16;
+/** The form of a seat token or rejoin code. The API spec gives it too. */
+export const SECRET = new RegExp(`^[0-9a-f]{${SECRET_BYTES * 2}}$`);
+const secret = () => randomBytes(SECRET_BYTES).toString('hex');
 
 /**
  * A new game's ID: the mark of the process that makes it, then 10 random

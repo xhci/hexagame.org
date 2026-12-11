@@ -4,7 +4,7 @@
 
 import { QueueClient, QueueRequestError } from './queue.ts';
 import { backoff } from './backoff.ts';
-import { GAME_IDLE, JOIN_TIMEOUT, TRY_AGAIN_LATER } from '../../shared/admission.ts';
+import { GAME_IDLE, JOIN_TIMEOUT, TRY_AGAIN_LATER, type ReturnRequest } from '../../shared/admission.ts';
 
 export type ConnectionIntent =
   | { kind: 'create'; message: { action: 'create'; name: string } }
@@ -188,7 +188,7 @@ export class ConnectionClient {
 
   private requestAdmission(intent: ConnectionIntent, refusal: Refusal): void {
     this.current = { phase: 'waiting', intent, refusal };
-    let seat: { gameId: string; token: string } | { gameId: string; rejoin: string } | undefined;
+    let seat: ReturnRequest | undefined;
     if (intent.kind === 'return') {
       const { message } = intent;
       seat =

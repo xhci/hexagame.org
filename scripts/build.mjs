@@ -1,6 +1,7 @@
 // Builds what runs in production:
 //   web/dist        the browser client, with each file also compressed
-//   web/dist/api    the API's reference (web/api), in the same way
+//   web/dist/api    the API's spec, made from the code (scripts/api), and the
+//                   pages at /api/ that show it (web/api), in the same way
 //   dist/server.js  the server as plain JavaScript
 // Both are done here and not at startup because doing them in the server
 // costs memory it never gives back.
@@ -11,6 +12,7 @@ import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } f
 import { basename, join } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { withRelease } from '../shared/release.ts';
+import { apiSpecs, specYaml } from './api/spec.ts';
 import { releaseId } from './release-id.ts';
 
 rmSync('web/dist', { recursive: true, force: true });
@@ -91,16 +93,20 @@ await build({
 console.log('Built dist/server.js');
 
 /**
- * The API's reference, at /api/: the descriptions in web/api as they are, a
- * page for each, and the viewer each page draws its description with, in a
- * folder with its licence. The WebSocket's description is parsed here, so its
- * page needn't: the build stops if it isn't valid AsyncAPI.
+ * The API's reference, at /api/: its spec, made from the code, a page for each
+ * half, and the viewer each page draws its half with, in a folder with its
+ * licence. The WebSocket's half is parsed here, so its page needn't: the
+ * build stops if it isn't valid AsyncAPI.
  */
 async function buildApiReference() {
   mkdirSync('web/dist/api');
-  for (const file of ['index.html', 'http.html', 'docs.css', 'asyncapi.yaml', 'openapi.yaml']) {
+  for (const file of ['index.html', 'http.html', 'docs.css']) {
     cpSync(`web/api/${file}`, `web/dist/api/${file}`);
   }
+  const specs = apiSpecs();
+  const asyncapi = specYaml(specs.asyncapi);
+  writeFileSync('web/dist/api/asyncapi.yaml', asyncapi);
+  writeFileSync('web/dist/api/openapi.yaml', specYaml(specs.openapi));
   await build({
     entryPoints: ['web/api/socket.ts', 'web/api/http.ts'],
     outdir: 'web/dist/api',
@@ -132,11 +138,11 @@ async function buildApiReference() {
       cpSync(`${from}/${file}`, `web/dist/api/${folder}/${name}`);
     }
   }
-  const { document, diagnostics } = await new Parser().parse(readFileSync('web/api/asyncapi.yaml', 'utf8'));
+  const { document, diagnostics } = await new Parser().parse(asyncapi);
   const errors = diagnostics.filter(d => d.severity === 0);
   if (!document || errors.length) {
     const lines = errors.map(e => `  ${e.path.join('.')}: ${e.message}`);
-    throw new Error(`web/api/asyncapi.yaml is not valid AsyncAPI:\n${lines.join('\n')}`);
+    throw new Error(`The WebSocket's spec is not valid AsyncAPI:\n${lines.join('\n')}`);
   }
   writeFileSync(
     'web/dist/api/asyncapi-document.js',

@@ -42,15 +42,24 @@ device.
 
 A program can take a seat and play, over the same WebSocket the page uses.
 The reference is at [/api/](https://www.hexagame.org/api/): what a program
-sends and receives over the socket ([AsyncAPI](web/api/asyncapi.yaml)), and
-the HTTP requests for a ticket that come first ([OpenAPI](web/api/openapi.yaml)).
-A program says so when it takes a seat (`"program": true`), and the others at
-the game see it marked as a bot. Every refusal carries a code as well as its
-words, and the server says which version of the messages it speaks.
+sends and receives over the socket
+([AsyncAPI](https://www.hexagame.org/api/asyncapi.yaml)), and the HTTP
+requests for a ticket that come first
+([OpenAPI](https://www.hexagame.org/api/openapi.yaml)). A program says so when
+it takes a seat (`"program": true`), and the others at the game see it marked
+as a bot. Every refusal carries a code as well as its words, and the server
+says which version of the messages it speaks.
 
-Try a program against `npm run dev` first. `npm test` plays whole games
-through the server and checks every message, both ways, against the
-AsyncAPI description.
+The spec is made from the code on every build (`npm run build` writes it to
+`web/dist/api`), so nobody edits it by hand. Its schemas are the messages'
+TypeScript types in `shared/protocol.ts` and `shared/admission.ts`, with their
+comments as descriptions; its limits and numbers are the server's own
+constants. What types can't say, such as what each message is for and its
+examples, is in `scripts/api/`. `npm test` makes the spec, then plays whole
+games through the server and sends it every kind of HTTP request, checking
+each message and answer against it.
+
+Try a program against `npm run dev` first.
 
 ## Test it
 
@@ -98,7 +107,8 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | `backend/process.ts`                         | Which of a machine's game processes this is, when it runs several.                                                                                     |
 | `web/`                                       | The page: TypeScript, no framework, an SVG board.                                                                                                      |
 | `web/src/main.ts`                            | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
-| `web/api/`                                   | The API's descriptions, and the pages at /api/ that show them.                                                                                         |
+| `scripts/api/`                               | What the build makes the API's spec from, beside the types: what each message and request is for, with examples.                                       |
+| `web/api/`                                   | The pages at /api/ that show the API's spec.                                                                                                           |
 | `test/`                                      | Tests of all of the above, run by Node's own test runner.                                                                                              |
 
 A client sends small actions (`{"action":"roll"}`) and never game state. It

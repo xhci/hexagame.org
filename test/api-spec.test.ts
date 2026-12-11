@@ -1,75 +1,39 @@
-// The API's descriptions (web/api) against the code: both are valid, they
-// name the same messages, codes and version as shared/protocol.ts, and every
-// message of whole games played through the service, both ways, is one the
-// AsyncAPI description allows.
+// The API's spec (scripts/api), made from the code as the build makes it,
+// against the server: both halves are valid, and every message of whole
+// games played through the service, both ways, and every answer the HTTP
+// requests give, is one the spec allows, with the status it gives.
 //
-// The descriptions leave objects open, so that a program written against
-// them takes new fields in its stride. Here every object is closed instead,
-// so a field the server sends that the description doesn't name fails.
+// The published spec leaves objects open, so that a program written against
+// it takes new fields in its stride. These checks use the strict spec, where
+// every object is closed, so that a field the types don't have fails.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createServer, request } from 'node:http';
 import { createRequire } from 'node:module';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { Validator } from '@seriousme/openapi-schema-validator';
 import Ajv from 'ajv';
-import { parse } from 'yaml';
 import { botMove } from '../backend/bot.ts';
 import { seededDice } from '../backend/dice.ts';
+import { createHttpHandler, type HttpDependencies } from '../backend/http.ts';
 import { GameService } from '../backend/service.ts';
 import { SqliteStore } from '../backend/sqlite-store.ts';
 import { FINISHED_TTL_SECONDS, type GameView } from '../shared/game.ts';
 import { applyPatch } from '../shared/patch.ts';
-import { type ClientMessage, ERROR_CODES, PROTOCOL_VERSION, type ServerMessage } from '../shared/protocol.ts';
+import { type ClientMessage, ERROR_CODES, PROTOCOL_VERSION } from '../shared/protocol.ts';
+import { apiSpecs, specYaml } from '../scripts/api/spec.ts';
+import { CLIENT_MESSAGES, SERVER_MESSAGES } from '../scripts/api/websocket.ts';
 
 // The parser's own ES modules don't load in Node: its CommonJS build does.
 const { Parser } = createRequire(import.meta.url)('@asyncapi/parser');
 
-const read = (name: string) => readFileSync(new URL(`../web/api/${name}`, import.meta.url), 'utf8');
-const asyncapi = parse(read('asyncapi.yaml'));
+/** A spec, or a part of one: any JSON. */
+type Spec = any;
+const published: Spec = apiSpecs();
+const strict: Spec = apiSpecs({ strict: true });
 
-/** Every message a client can send, by its action. A missing or extra one is a type error. */
-const CLIENT_ACTIONS: Record<ClientMessage['action'], true> = {
-  create: true,
-  join: true,
-  playAgain: true,
-  sync: true,
-  color: true,
-  numbers: true,
-  addBot: true,
-  removeBot: true,
-  start: true,
-  place: true,
-  roll: true,
-  discard: true,
-  raider: true,
-  link: true,
-  build: true,
-  upgrade: true,
-  pickup: true,
-  buyProgress: true,
-  playCard: true,
-  reveal: true,
-  end: true,
-  supply: true,
-  offer: true,
-  cancelOffer: true,
-  accept: true,
-  reject: true,
-  trade: true,
-};
-const SERVER_TYPES: Record<ServerMessage['type'], true> = { joined: true, state: true, update: true, error: true };
-
-/** The names of the messages the operations of one direction carry. */
-function messagesOf(action: 'send' | 'receive'): string[] {
-  return Object.values(asyncapi.operations as Record<string, { action: string; messages: { $ref: string }[] }>)
-    .filter(operation => operation.action === action)
-    .flatMap(operation => operation.messages.map(m => m.$ref.split('/').at(-1)!))
-    .sort();
-}
-
-test('the AsyncAPI description is valid, with nothing to warn of', async () => {
-  const { document, diagnostics } = await new Parser().parse(read('asyncapi.yaml'));
+test('the WebSocket spec is valid AsyncAPI, with nothing to warn of', async () => {
+  const { document, diagnostics } = await new Parser().parse(specYaml(published.asyncapi));
   assert.ok(document);
   // 0 is an error, 1 a warning; 2 and 3 are information and hints.
   assert.deepEqual(
@@ -78,53 +42,36 @@ test('the AsyncAPI description is valid, with nothing to warn of', async () => {
   );
 });
 
-test('the OpenAPI description is valid', async () => {
-  const result = await new Validator().validate(read('openapi.yaml'));
-  assert.deepEqual(result, { valid: true });
+test('the HTTP spec is valid OpenAPI', async () => {
+  assert.deepEqual(await new Validator().validate(specYaml(published.openapi)), { valid: true });
 });
 
-test('the AsyncAPI description names the messages, codes and version the code does', () => {
+test('the WebSocket spec has the version, the codes and every message, sent and received', () => {
+  const { asyncapi } = published;
   assert.equal(asyncapi.info.version, String(PROTOCOL_VERSION));
   assert.equal(asyncapi.components.messages.joined.payload.properties.protocol.const, PROTOCOL_VERSION);
   assert.deepEqual(asyncapi.components.schemas.ErrorCode.enum, ERROR_CODES);
-  for (const code of ERROR_CODES) {
-    assert.match(asyncapi.components.schemas.ErrorCode.description, new RegExp(`- \`${code}\`: `), code);
-  }
-  assert.deepEqual(messagesOf('receive'), Object.keys(CLIENT_ACTIONS).sort());
-  assert.deepEqual(messagesOf('send'), Object.keys(SERVER_TYPES).sort());
-  assert.deepEqual(
-    Object.keys(asyncapi.channels.game.messages).sort(),
-    Object.keys(asyncapi.components.messages).sort(),
-  );
-  for (const [name, message] of Object.entries(asyncapi.components.messages as Record<string, { name: string }>)) {
-    assert.equal(message.name, name);
-  }
+  const messagesOf = (action: string) =>
+    Object.values<{ action: string; messages: { $ref: string }[] }>(asyncapi.operations)
+      .filter(operation => operation.action === action)
+      .flatMap(operation => operation.messages.map(m => m.$ref.split('/').at(-1)))
+      .sort();
+  assert.deepEqual(messagesOf('receive'), Object.keys(CLIENT_MESSAGES).sort());
+  assert.deepEqual(messagesOf('send'), Object.keys(SERVER_MESSAGES).sort());
+  assert.deepEqual(Object.keys(asyncapi.channels.game.messages), Object.keys(asyncapi.components.messages));
+  // Every number was put in for its {{name}}.
+  assert.doesNotMatch(JSON.stringify(published), /\{\{/);
 });
 
-test('the OpenAPI and AsyncAPI descriptions agree on tickets and game IDs', () => {
-  const openapi = parse(read('openapi.yaml'));
-  for (const schema of ['Ticket', 'GameId']) {
-    assert.equal(openapi.components.schemas[schema].pattern, asyncapi.components.schemas[schema].pattern, schema);
-  }
-});
-
-/** A copy of a schema in which every object with properties allows no others. */
-function closed(schema: unknown): unknown {
-  if (Array.isArray(schema)) return schema.map(closed);
-  if (!schema || typeof schema !== 'object') return schema;
-  const copy: Record<string, unknown> = Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, closed(v)]));
-  if ('properties' in copy && !('additionalProperties' in copy)) copy.additionalProperties = false;
-  return copy;
-}
-
+/** Checks of messages against the strict spec, by their action or type. */
 function validators() {
   const ajv = new Ajv({ strict: false, allErrors: true, validateSchema: false });
-  ajv.addSchema(closed(asyncapi) as object, 'asyncapi');
+  ajv.addSchema(strict.asyncapi, 'asyncapi');
   const payload = (name: string) => ajv.compile({ $ref: `asyncapi#/components/messages/${name}/payload` });
-  const sent = new Map(Object.keys(CLIENT_ACTIONS).map(name => [name, payload(name)]));
-  const received = new Map(Object.keys(SERVER_TYPES).map(name => [name, payload(name)]));
+  const sent = new Map(Object.keys(CLIENT_MESSAGES).map(name => [name, payload(name)]));
+  const received = new Map(Object.keys(SERVER_MESSAGES).map(name => [name, payload(name)]));
   const check = (byName: typeof sent, name: string, message: object) => {
-    const validate = byName.get(name) ?? assert.fail(`no message ${name} in the description`);
+    const validate = byName.get(name) ?? assert.fail(`no message ${name} in the spec`);
     assert.ok(validate(message), `${name}: ${ajv.errorsText(validate.errors)}\n${JSON.stringify(message)}`);
   };
   return {
@@ -133,15 +80,30 @@ function validators() {
   };
 }
 
-test('the checks refuse a field the description does not name, a missing one, and a wrong value', () => {
+test('the checks refuse a field the spec does not name, a missing one, and a wrong value', () => {
   const check = validators();
   check.server({ type: 'error', code: 'refused', message: 'No.' });
   assert.throws(() => check.server({ type: 'error', code: 'refused', message: 'No.', why: 'extra' }));
   assert.throws(() => check.server({ type: 'error', code: 'refused' }));
   assert.throws(() => check.server({ type: 'error', code: 'sorry', message: 'No.' }));
+  assert.throws(() => check.server({ type: 'joined', gameId: 'a7k3m9pqrst', token: 'short', protocol: 1 }));
   assert.throws(() => check.client({ action: 'roll', dice: 12 }));
   assert.throws(() => check.client({ action: 'discard', resources: { gold: 1 } }));
+  assert.throws(() => check.client({ action: 'place', corner: 1.5 }));
+  assert.throws(() => check.client({ action: 'pickup', corner: 1, link: 2 }));
   assert.throws(() => check.client({ action: 'shout' }));
+});
+
+test('every example in the WebSocket spec is a message of its kind', () => {
+  const check = validators();
+  for (const [name, message] of Object.entries<{ examples?: { payload: Spec }[] }>(
+    strict.asyncapi.components.messages,
+  )) {
+    for (const { payload } of message.examples ?? []) {
+      if (name in CLIENT_MESSAGES) check.client(payload);
+      else check.server(payload);
+    }
+  }
 });
 
 /**
@@ -224,7 +186,7 @@ function playGame(seed: number) {
   return seen;
 }
 
-test('every message of whole games, both ways, is one the AsyncAPI description allows', () => {
+test('every message of whole games, both ways, is one the WebSocket spec allows', () => {
   const seen = new Map<string, number>();
   for (const seed of [1, 2, 3]) {
     for (const [kind, n] of playGame(seed)) seen.set(kind, (seen.get(kind) ?? 0) + n);
@@ -236,4 +198,121 @@ test('every message of whole games, both ways, is one the AsyncAPI description a
   for (const action of ['removeBot', 'place', 'roll', 'link', 'build', 'upgrade', 'buyProgress', 'end', 'offer']) {
     assert.ok(seen.has(`send:${action}`), action);
   }
+});
+
+/**
+ * The HTTP handler, with a line and games that answer as each test says,
+ * and a way to send it a request and check the answer against the strict
+ * spec: its status must be one the spec gives that request, and its body the
+ * one the spec gives that status.
+ */
+async function httpFixture(t: TestContext) {
+  const ticket = `a${'0f'.repeat(16)}`;
+  const answers = {
+    enter: { ticket, position: 3, checkAgainMs: 15_000 } as ReturnType<HttpDependencies['queue']['enter']>,
+    requests: true,
+    elsewhere: false,
+  };
+  const dependencies: HttpDependencies = {
+    assets: new Map(),
+    queue: {
+      enter: () => answers.enter,
+      check: id => (id === ticket ? { ticket, go: true, reservedForMs: 20_000 } : null),
+      leave: () => {},
+    },
+    queueRequests: { take: () => answers.requests },
+    ticketRequests: { has: () => true, take: () => true },
+    holdsSeat: (_, token) => token === '0f'.repeat(16),
+    canRejoin: () => false,
+    elsewhere: () => answers.elsewhere,
+    status: () => ({ creating: true, joining: false }),
+    release: '3f387efdf1f7',
+    onError: error => assert.fail(String(error)),
+  };
+  const server = createServer(createHttpHandler(dependencies));
+  t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  assert.ok(address && typeof address !== 'string');
+
+  const ajv = new Ajv({ strict: false, allErrors: true, validateSchema: false });
+  ajv.addSchema(strict.openapi, 'openapi');
+  const { paths } = strict.openapi;
+  const statuses = new Set<string>();
+  /** Sends a request to `path`, which the spec describes as `template`, and checks the answer. */
+  const send = (method: string, path: string, template: string, headers: Record<string, string> = {}, body?: object) =>
+    new Promise<number>((resolve, reject) => {
+      const options = { host: '127.0.0.1', port: address.port, method, path, headers };
+      const req = request(options, response => {
+        const chunks: Buffer[] = [];
+        response.on('data', chunk => chunks.push(chunk));
+        response.on('end', () => {
+          const status = String(response.statusCode);
+          const operation = `${method} ${template} ${status}`;
+          // The response the spec gives, where it is written: in the path, or shared.
+          let pointer = `/paths/${template.replaceAll('/', '~1')}/${method.toLowerCase()}/responses/${status}`;
+          const documented = paths[template][method.toLowerCase()].responses[status];
+          assert.ok(documented, `the spec gives ${operation}`);
+          if (documented.$ref) pointer = documented.$ref.slice(1);
+          const answer = documented.$ref ? strict.openapi.components.responses[pointer.split('/').at(-1)!] : documented;
+          if (answer.content?.['application/json']) {
+            const validate = ajv.compile({ $ref: `openapi#${pointer}/content/application~1json/schema` });
+            const value = JSON.parse(Buffer.concat(chunks).toString());
+            assert.ok(validate(value), `${operation}: ${ajv.errorsText(validate.errors)}\n${JSON.stringify(value)}`);
+          }
+          statuses.add(operation);
+          resolve(Number(status));
+        });
+      });
+      req.on('error', reject);
+      req.end(body && JSON.stringify(body));
+    });
+  return { send, answers, ticket, statuses };
+}
+
+test('every answer to the HTTP requests is one the HTTP spec gives, with its status', async t => {
+  const { send, answers, ticket, statuses } = await httpFixture(t);
+  const game = 'a7k3m9pqrst';
+  const json = { 'content-type': 'application/json' };
+  assert.equal(await send('POST', '/queue?kind=create', '/queue'), 200);
+  answers.enter = { ticket, go: true, reservedForMs: 20_000 };
+  assert.equal(await send('POST', `/queue?kind=join&game=${game}`, '/queue'), 200);
+  assert.equal(await send('POST', '/queue?kind=return', '/queue', json, { gameId: game, token: '0f'.repeat(16) }), 200);
+  assert.equal(await send('POST', '/queue?kind=return', '/queue', json, { gameId: game, token: '1a'.repeat(16) }), 410);
+  assert.equal(await send('POST', '/queue?kind=shout', '/queue'), 400);
+  assert.equal(await send('POST', '/queue?kind=create', '/queue', { origin: 'https://elsewhere.example' }), 403);
+  answers.enter = 'line-full';
+  assert.equal(await send('POST', '/queue?kind=create', '/queue'), 503);
+  answers.enter = 'too-many-from-address';
+  assert.equal(await send('POST', '/queue?kind=create', '/queue'), 429);
+  answers.elsewhere = true;
+  assert.equal(await send('POST', `/queue?kind=join&game=${game}`, '/queue'), 502);
+  assert.equal(await send('POST', '/queue?kind=return', '/queue', json, { gameId: game, token: '0f'.repeat(16) }), 409);
+  answers.elsewhere = false;
+
+  assert.equal(await send('GET', `/queue/${ticket}`, '/queue/{ticket}'), 200);
+  assert.equal(await send('GET', `/queue/a${'1'.repeat(32)}`, '/queue/{ticket}'), 404);
+  assert.equal(await send('DELETE', `/queue/${ticket}`, '/queue/{ticket}'), 204);
+  const otherSite = { origin: 'https://elsewhere.example' };
+  assert.equal(await send('GET', `/queue/${ticket}`, '/queue/{ticket}', otherSite), 403);
+  assert.equal(await send('DELETE', `/queue/${ticket}`, '/queue/{ticket}', otherSite), 403);
+  answers.requests = false;
+  assert.equal(await send('GET', `/queue/${ticket}`, '/queue/{ticket}'), 429);
+  assert.equal(await send('DELETE', `/queue/${ticket}`, '/queue/{ticket}'), 429);
+  answers.requests = true;
+  assert.equal(await send('GET', '/status', '/status'), 200);
+  assert.equal(await send('GET', '/healthz', '/healthz'), 200);
+
+  // Every status the spec gives these requests was seen. The WebSocket's are another server's to give.
+  const documented = Object.entries<Spec>(strict.openapi.paths)
+    .filter(([template]) => template !== '/ws')
+    .flatMap(([template, item]) =>
+      ['get', 'post', 'delete']
+        .filter(method => item[method])
+        .flatMap(method => Object.keys(item[method].responses).map(s => `${method.toUpperCase()} ${template} ${s}`)),
+    );
+  assert.deepEqual(
+    documented.filter(status => !statuses.has(status)),
+    [],
+  );
 });
