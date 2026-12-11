@@ -3,4 +3,10 @@
   <url>
     <loc>https://www.hexagame.org/</loc>
   </url>
+  <url>
+    <loc>https://www.hexagame.org/api/</loc>
+  </url>
+  <url>
+    <loc>https://www.hexagame.org/api/http.html</loc>
+  </url>
 </urlset>

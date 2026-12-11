@@ -1,0 +1,1630 @@
+# The WebSocket at /ws, described for people writing a program that plays.
+# The messages themselves are typed in shared/protocol.ts and shared/game.ts;
+# test/api-spec.test.ts plays games through the server and checks every
+# message both ways against this file. The build checks that it is valid
+# AsyncAPI, and the page at /api/ shows it.
+asyncapi: 3.1.0
+info:
+  title: Hexagame API
+  # The protocol's version: PROTOCOL_VERSION in shared/protocol.ts.
+  version: '1'
+  description: |
+    Hexagame can be played by a program, over the WebSocket the game's own
+    page uses. This is that socket: what a program sends, and what the server
+    sends back. The requests that come before it, for a ticket, are in the
+    [HTTP reference](/api/http.html).
+
+    Try your program against a server of your own first: `npm run dev` in
+    [the source](https://github.com/xhci/hexagame.org) runs one at
+    `localhost:8787`. On www.hexagame.org, play in games you made or were
+    invited to.
+
+    ## Playing a game
+
+    1. **Take a ticket.** `POST /queue?kind=create` for a new game, or
+       `POST /queue?kind=join&game=<gameId>` for a seat in one. Unless the
+       server is busy, the answer has `go: true` at once. If not, ask again at
+       `GET /queue/<ticket>` after `checkAgainMs`, until it has.
+    2. **Connect** to `/ws?ticket=<ticket>` within `reservedForMs`.
+    3. **Take a seat** within 30 seconds: send `create` or `join`, with
+       `"program": true`. The server answers `joined`, with the seat's token,
+       and then `state`, your whole view of the game.
+    4. **Keep your view.** Each change after that comes as an `update`,
+       numbered on from the `state`, holding only what changed (a `Patch`). If
+       a number is skipped, send `sync` and you are sent the whole view again.
+    5. **Make your moves** one at a time. The server answers each one, with an
+       `update` (or a `state`) whose `event` names your seat and the move, or
+       with an `error`. Send the next move once the last is answered.
+
+    The view is what a person in your seat would see: the board, everyone's
+    pieces and how many cards each holds, your own hand and Progress Cards,
+    and the log. `active` is the seat whose move it is. The server enforces
+    every rule, so a move it refuses changes nothing.
+
+    The server's own bot is a program of this kind that the server runs
+    itself: [backend/bot.ts](https://github.com/xhci/hexagame.org/blob/main/backend/bot.ts)
+    chooses a move from the same view.
+
+    ## Say that you are a program
+
+    Send `"program": true` with every `create` and `join`. Everyone at the game
+    sees your seat marked as a bot. A seat without the mark is a person's. A
+    seat changes hands when another connection joins with its token, so say it
+    every time.
+
+    ## Coming back
+
+    The token in `joined` holds your seat. If the socket drops, take a ticket
+    with `POST /queue?kind=return&game=<gameId>`, sending
+    `{"gameId": "...", "token": "..."}`, then connect and `join` with the
+    token. The seat is yours again, with the whole view. If another connection
+    joins with the token, it takes the seat: the first is sent `seatMoved` and
+    closed.
+
+    ## Refusals
+
+    Every `error` has a `code`, for a program, and a `message`, for a person.
+    The words may change; a code keeps its meaning. Most are `refused`: the
+    rules don't allow that move now, and the message says why.
+
+    ## Limits
+
+    | What | Limit |
+    | --- | --- |
+    | Messages on one socket | 10 a second, with bursts of up to 40. More closes the socket with 1008. |
+    | One message | 16 KB |
+    | Taking a seat once connected | 30 seconds, or the socket closes with 4001 |
+    | Sockets from one network address | 50 |
+    | New games from one network address | 10 a minute, with bursts of up to 30 |
+    | Tickets from one network address | 20 a minute, and 20 held at once |
+    | A game nobody changes | 30 minutes, then its sockets close with 4003. Seats are kept. |
+    | A game | Deleted 6 hours after its last move, or 15 minutes after it ends |
+
+    ## Close codes
+
+    | Code | Meaning |
+    | --- | --- |
+    | 1001 | The server is restarting. Come back with your token. |
+    | 1008 | Too many messages. |
+    | 1013 | No ticket, or one that was spent or ran out. Take a ticket. |
+    | 4001 | No seat: none taken in time, the game is gone, or another connection took it. |
+    | 4003 | Nobody changed the game for 30 minutes. The seat is kept. |
+
+    ## Versions
+
+    `joined` carries `protocol`: the version of these messages, which is the
+    version of this document. It goes up only when a message a program
+    already reads changes shape or meaning. New messages, fields and error
+    codes can come at any time, so ignore what you don't know.
+
+    ## The rules, briefly
+
+    - **Seats.** A game needs 3 players to start and takes 4. While fewer than
+      3 people are seated, `addBot` fills a seat with the server's own bot.
+      Anyone seated can `start`.
+    - **Setup.** In turn, each player places an Outpost (`place`), a Path
+      beside it (`link`), and ends the turn (`end`): round the table from
+      `firstPlayer`, then back the other way. The second Outpost pays one card
+      for each tile it touches.
+    - **A turn.** `roll`. A 7 makes each player holding more than 7 cards
+      `discard` half of them, rounded down, and then the player whose turn it
+      is moves the Raider (`raider`), robbing a player beside its new tile.
+      Any other roll pays one card to each Outpost, and two to each Town,
+      beside a tile with that number, unless the Raider is on it. Then build,
+      buy, trade and play cards, and `end`.
+    - **Costs.** A Path: clay and timber. An Outpost: clay, timber, fiber and
+      grain. A Town, from an Outpost: 3 rock and 2 grain. A Progress Card:
+      rock, grain and fiber. Each player has 15 Paths, 5 Outposts and 4 Towns.
+    - **Building.** An Outpost stands on an empty corner at least two edges
+      from every other, at the end of one of your Paths. A Path goes on an
+      empty edge that touches your piece, or your Path at a corner nobody else
+      holds. A piece built this turn can be picked up (`pickup`) until you
+      roll, trade or play a card.
+    - **The supply.** Trade 4 of one resource for 1 of another, 3 with a
+      Trading Post that has no resource, 2 of a Trading Post's own resource.
+    - **Players.** The player whose turn it is can `offer` to everyone; others
+      can offer to them. An offer lasts 60 seconds. To the player whose turn
+      it is, `accept` makes the trade. To anyone else, it only says yes: the
+      player whose turn it is then chooses whom to `trade` with.
+    - **Progress Cards.** One Action Card a turn (`playCard`), not on the turn
+      it was bought. Cavalry moves the Raider; Resource Seizure takes every
+      card of one `resource` from the others; Free Paths places 2 Paths free;
+      Resource Discovery takes 2 `resources` from the supply. Achievement
+      Cards are a Point each, hidden until `reveal`.
+    - **Points.** 1 for an Outpost, 2 for a Town, 2 for Longest Pathway (5
+      Paths or more), 2 for Strongest Force (3 Cavalry or more), 1 for each
+      Achievement Card. 10 on your own turn wins.
+  license:
+    name: ISC
+    url: https://github.com/xhci/hexagame.org/blob/main/LICENSE
+  externalDocs:
+    description: The source, with the rules in shared/game.ts
+    url: https://github.com/xhci/hexagame.org
+  tags:
+    - name: seats
+      description: Taking a seat, and getting the whole view.
+    - name: lobby
+      description: Before the game starts.
+    - name: turns
+      description: Setup, and each turn of play.
+    - name: trading
+      description: With the supply, and between players.
+    - name: server
+      description: What the server sends.
+defaultContentType: application/json
+
+servers:
+  production:
+    host: www.hexagame.org
+    protocol: wss
+    description: The game everyone plays.
+  local:
+    host: localhost:8787
+    protocol: ws
+    description: A server of your own, from `npm run dev`.
+
+channels:
+  game:
+    address: /ws
+    title: A seat at a game
+    description: |
+      One socket holds one seat, at one game. Open it with a ticket from
+      `POST /queue`, and take a seat with `create` or `join` within 30
+      seconds. Every message either way is one JSON object.
+    bindings:
+      ws:
+        method: GET
+        query:
+          type: object
+          required: [ticket]
+          properties:
+            ticket:
+              $ref: '#/components/schemas/Ticket'
+    messages:
+      create:
+        $ref: '#/components/messages/create'
+      join:
+        $ref: '#/components/messages/join'
+      playAgain:
+        $ref: '#/components/messages/playAgain'
+      sync:
+        $ref: '#/components/messages/sync'
+      color:
+        $ref: '#/components/messages/color'
+      numbers:
+        $ref: '#/components/messages/numbers'
+      addBot:
+        $ref: '#/components/messages/addBot'
+      removeBot:
+        $ref: '#/components/messages/removeBot'
+      start:
+        $ref: '#/components/messages/start'
+      place:
+        $ref: '#/components/messages/place'
+      roll:
+        $ref: '#/components/messages/roll'
+      discard:
+        $ref: '#/components/messages/discard'
+      raider:
+        $ref: '#/components/messages/raider'
+      link:
+        $ref: '#/components/messages/link'
+      build:
+        $ref: '#/components/messages/build'
+      upgrade:
+        $ref: '#/components/messages/upgrade'
+      pickup:
+        $ref: '#/components/messages/pickup'
+      buyProgress:
+        $ref: '#/components/messages/buyProgress'
+      playCard:
+        $ref: '#/components/messages/playCard'
+      reveal:
+        $ref: '#/components/messages/reveal'
+      end:
+        $ref: '#/components/messages/end'
+      supply:
+        $ref: '#/components/messages/supply'
+      offer:
+        $ref: '#/components/messages/offer'
+      cancelOffer:
+        $ref: '#/components/messages/cancelOffer'
+      accept:
+        $ref: '#/components/messages/accept'
+      reject:
+        $ref: '#/components/messages/reject'
+      trade:
+        $ref: '#/components/messages/trade'
+      joined:
+        $ref: '#/components/messages/joined'
+      state:
+        $ref: '#/components/messages/state'
+      update:
+        $ref: '#/components/messages/update'
+      error:
+        $ref: '#/components/messages/error'
+
+operations:
+  takeSeat:
+    action: receive
+    channel:
+      $ref: '#/channels/game'
+    title: Take a seat
+    summary: Create a game, join one, open the next one, or ask for the whole view again.
+    tags:
+      - name: seats
+    messages:
+      - $ref: '#/channels/game/messages/create'
+      - $ref: '#/channels/game/messages/join'
+      - $ref: '#/channels/game/messages/playAgain'
+      - $ref: '#/channels/game/messages/sync'
+    reply:
+      channel:
+        $ref: '#/channels/game'
+      messages:
+        - $ref: '#/channels/game/messages/joined'
+        - $ref: '#/channels/game/messages/state'
+        - $ref: '#/channels/game/messages/error'
+  playLobby:
+    action: receive
+    channel:
+      $ref: '#/channels/game'
+    title: Set up the lobby
+    summary: Choose a color and the numbers, seat or remove bots, and start.
+    tags:
+      - name: lobby
+    messages:
+      - $ref: '#/channels/game/messages/color'
+      - $ref: '#/channels/game/messages/numbers'
+      - $ref: '#/channels/game/messages/addBot'
+      - $ref: '#/channels/game/messages/removeBot'
+      - $ref: '#/channels/game/messages/start'
+    reply:
+      channel:
+        $ref: '#/channels/game'
+      messages:
+        - $ref: '#/channels/game/messages/update'
+        - $ref: '#/channels/game/messages/state'
+        - $ref: '#/channels/game/messages/error'
+  playTurn:
+    action: receive
+    channel:
+      $ref: '#/channels/game'
+    title: Play a turn
+    summary: Place the starting pieces, roll, build, play cards and end the turn.
+    tags:
+      - name: turns
+    messages:
+      - $ref: '#/channels/game/messages/place'
+      - $ref: '#/channels/game/messages/roll'
+      - $ref: '#/channels/game/messages/discard'
+      - $ref: '#/channels/game/messages/raider'
+      - $ref: '#/channels/game/messages/link'
+      - $ref: '#/channels/game/messages/build'
+      - $ref: '#/channels/game/messages/upgrade'
+      - $ref: '#/channels/game/messages/pickup'
+      - $ref: '#/channels/game/messages/buyProgress'
+      - $ref: '#/channels/game/messages/playCard'
+      - $ref: '#/channels/game/messages/reveal'
+      - $ref: '#/channels/game/messages/end'
+    reply:
+      channel:
+        $ref: '#/channels/game'
+      messages:
+        - $ref: '#/channels/game/messages/update'
+        - $ref: '#/channels/game/messages/state'
+        - $ref: '#/channels/game/messages/error'
+  trade:
+    action: receive
+    channel:
+      $ref: '#/channels/game'
+    title: Trade
+    summary: Trade with the supply, and make and answer offers to other players.
+    tags:
+      - name: trading
+    messages:
+      - $ref: '#/channels/game/messages/supply'
+      - $ref: '#/channels/game/messages/offer'
+      - $ref: '#/channels/game/messages/cancelOffer'
+      - $ref: '#/channels/game/messages/accept'
+      - $ref: '#/channels/game/messages/reject'
+      - $ref: '#/channels/game/messages/trade'
+    reply:
+      channel:
+        $ref: '#/channels/game'
+      messages:
+        - $ref: '#/channels/game/messages/update'
+        - $ref: '#/channels/game/messages/state'
+        - $ref: '#/channels/game/messages/error'
+  tellSeat:
+    action: send
+    channel:
+      $ref: '#/channels/game'
+    title: Seat taken
+    summary: The connection has a seat; its whole view follows.
+    tags:
+      - name: server
+    messages:
+      - $ref: '#/channels/game/messages/joined'
+  sendView:
+    action: send
+    channel:
+      $ref: '#/channels/game'
+    title: The whole view
+    summary: Sent on taking a seat, on `sync`, and when a seat moves.
+    tags:
+      - name: server
+    messages:
+      - $ref: '#/channels/game/messages/state'
+  sendChanges:
+    action: send
+    channel:
+      $ref: '#/channels/game'
+    title: What changed
+    summary: Sent to every seated connection after each change to the game, whoever made it.
+    tags:
+      - name: server
+    messages:
+      - $ref: '#/channels/game/messages/update'
+  refuse:
+    action: send
+    channel:
+      $ref: '#/channels/game'
+    title: A refusal
+    summary: The move or request was refused, and nothing changed.
+    tags:
+      - name: server
+    messages:
+      - $ref: '#/channels/game/messages/error'
+
+components:
+  messages:
+    # Taking a seat.
+    create:
+      name: create
+      title: Create a game
+      summary: Opens a new lobby with you in its first seat.
+      tags:
+        - name: seats
+      payload:
+        type: object
+        required: [action, name]
+        properties:
+          action:
+            const: create
+          name:
+            $ref: '#/components/schemas/Name'
+          program:
+            $ref: '#/components/schemas/Program'
+      examples:
+        - name: program
+          payload:
+            action: create
+            name: Robo
+            program: true
+    join:
+      name: join
+      title: Join a game
+      summary: Takes a new seat by name, or takes back your seat with its token.
+      description: |
+        With `token`, the seat that token holds, even from another connection.
+        With `rejoin`, the seat of the away player whose rejoin code it is.
+        Otherwise a new seat, under `name`, while the game is in its lobby. A
+        person's `join` takes the last bot seat of a full lobby.
+      tags:
+        - name: seats
+      payload:
+        type: object
+        required: [action, gameId]
+        properties:
+          action:
+            const: join
+          gameId:
+            $ref: '#/components/schemas/GameId'
+          name:
+            $ref: '#/components/schemas/Name'
+          token:
+            $ref: '#/components/schemas/Secret'
+          rejoin:
+            description: The code in an away player's rejoin link, which seats you in their place.
+            allOf:
+              - $ref: '#/components/schemas/Secret'
+          held:
+            description: With `rejoin`, the token you already hold in the game, if any, which you then keep.
+            allOf:
+              - $ref: '#/components/schemas/Secret'
+          program:
+            $ref: '#/components/schemas/Program'
+      examples:
+        - name: newSeat
+          summary: A new seat
+          payload:
+            action: join
+            gameId: a7k3m9pqrst
+            name: Robo
+            program: true
+        - name: back
+          summary: Back to your seat
+          payload:
+            action: join
+            gameId: a7k3m9pqrst
+            token: 0f3c2a9be41d7c5a8f6e0b1d2c3a4f5e
+            program: true
+    playAgain:
+      name: playAgain
+      title: Play again
+      summary: From a finished game, opens a new lobby with the same numbers and takes its first seat.
+      description: |
+        Everyone at the finished game sees the new lobby in `nextGame`, and
+        can join it like any game. If someone has opened it already, this does
+        nothing: join theirs.
+      tags:
+        - name: seats
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: playAgain
+    sync:
+      name: sync
+      title: Send the whole view
+      summary: Asks for your whole view again, after a skipped update number.
+      tags:
+        - name: seats
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: sync
+
+    # In the lobby.
+    color:
+      name: color
+      title: Choose a color
+      summary: Takes one of the four colors, unless another player chose it.
+      tags:
+        - name: lobby
+      payload:
+        type: object
+        required: [action, color]
+        properties:
+          action:
+            const: color
+          color:
+            type: integer
+            minimum: 0
+            maximum: 3
+      examples:
+        - payload:
+            action: color
+            color: 2
+    numbers:
+      name: numbers
+      title: Choose the numbers
+      summary: Lays the production numbers out as on the standard board, or at random.
+      tags:
+        - name: lobby
+      payload:
+        type: object
+        required: [action, numbers]
+        properties:
+          action:
+            const: numbers
+          numbers:
+            $ref: '#/components/schemas/NumberLayout'
+      examples:
+        - payload:
+            action: numbers
+            numbers: random
+    addBot:
+      name: addBot
+      title: Add a bot
+      summary: Seats one of the server's bots, while fewer than 3 people are seated.
+      tags:
+        - name: lobby
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: addBot
+    removeBot:
+      name: removeBot
+      title: Remove a bot
+      summary: Takes one of the server's bots out of the lobby, by its name.
+      description: |
+        The seats after it move up one, and their connections are sent their
+        whole view again. Without `name`, the bot in seat `player`.
+      tags:
+        - name: lobby
+      payload:
+        type: object
+        required: [action]
+        anyOf:
+          - required: [name]
+          - required: [player]
+        properties:
+          action:
+            const: removeBot
+          name:
+            type: string
+          player:
+            $ref: '#/components/schemas/Seat'
+      examples:
+        - payload:
+            action: removeBot
+            name: Bot Ada
+    start:
+      name: start
+      title: Start
+      summary: Lays out the board, shuffles the deck and rolls for who goes first. Needs 3 players.
+      tags:
+        - name: lobby
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: start
+
+    # Setup and turns.
+    place:
+      name: place
+      title: Place a starting Outpost
+      summary: In setup, your Outpost for this round, on an open corner. A Path beside it follows.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, corner]
+        properties:
+          action:
+            const: place
+          corner:
+            $ref: '#/components/schemas/CornerIndex'
+      examples:
+        - payload:
+            action: place
+            corner: 17
+    roll:
+      name: roll
+      title: Roll the dice
+      summary: Starts your turn.
+      tags:
+        - name: turns
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: roll
+    discard:
+      name: discard
+      title: Discard
+      summary: After a 7, gives up the number of cards `discards` asks of your seat.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, resources]
+        properties:
+          action:
+            const: discard
+          resources:
+            $ref: '#/components/schemas/Bundle'
+      examples:
+        - payload:
+            action: discard
+            resources:
+              clay: 2
+              rock: 2
+    raider:
+      name: raider
+      title: Move the Raider
+      summary: After a 7 or a Cavalry Card, moves the Raider to another tile and robs a player beside it.
+      description: |
+        `victim` must be one of the players with an Outpost or Town beside the
+        tile, other than you. It may be left out when there is only one.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, tile]
+        properties:
+          action:
+            const: raider
+          tile:
+            $ref: '#/components/schemas/TileIndex'
+          victim:
+            $ref: '#/components/schemas/Seat'
+      examples:
+        - payload:
+            action: raider
+            tile: 4
+            victim: 2
+    link:
+      name: link
+      title: Build a Path
+      summary: In setup, the Path beside your new Outpost. In play, a Path you pay for, or a free one.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, link]
+        properties:
+          action:
+            const: link
+          link:
+            $ref: '#/components/schemas/LinkIndex'
+      examples:
+        - payload:
+            action: link
+            link: 23
+    build:
+      name: build
+      title: Build an Outpost
+      summary: On an open corner at the end of your Path.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, corner]
+        properties:
+          action:
+            const: build
+          corner:
+            $ref: '#/components/schemas/CornerIndex'
+      examples:
+        - payload:
+            action: build
+            corner: 30
+    upgrade:
+      name: upgrade
+      title: Upgrade to a Town
+      summary: Turns one of your Outposts into a Town.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, corner]
+        properties:
+          action:
+            const: upgrade
+          corner:
+            $ref: '#/components/schemas/CornerIndex'
+      examples:
+        - payload:
+            action: upgrade
+            corner: 17
+    pickup:
+      name: pickup
+      title: Pick a piece up
+      summary: Takes back a piece placed this turn, and what it cost, by its corner or its edge.
+      description: |
+        Only until you roll, trade or play a card. In setup, picking up the
+        Outpost takes its Path, and the cards it paid out, with it.
+      tags:
+        - name: turns
+      payload:
+        oneOf:
+          - type: object
+            required: [action, corner]
+            properties:
+              action:
+                const: pickup
+              corner:
+                $ref: '#/components/schemas/CornerIndex'
+          - type: object
+            required: [action, link]
+            properties:
+              action:
+                const: pickup
+              link:
+                $ref: '#/components/schemas/LinkIndex'
+      examples:
+        - payload:
+            action: pickup
+            link: 23
+    buyProgress:
+      name: buyProgress
+      title: Buy a Progress Card
+      summary: Takes the top card of the deck for rock, grain and fiber.
+      tags:
+        - name: turns
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: buyProgress
+    playCard:
+      name: playCard
+      title: Play an Action Card
+      summary: One a turn, before or after the roll, and not on the turn it was bought.
+      description: |
+        `card` is its place in your `progressCards`. Resource Seizure needs
+        `resource`, and Resource Discovery needs `resources`, two cards the
+        supply has.
+      tags:
+        - name: turns
+      payload:
+        type: object
+        required: [action, card]
+        properties:
+          action:
+            const: playCard
+          card:
+            type: integer
+            minimum: 0
+          resource:
+            $ref: '#/components/schemas/Resource'
+          resources:
+            $ref: '#/components/schemas/Bundle'
+      examples:
+        - name: seizure
+          payload:
+            action: playCard
+            card: 1
+            resource: grain
+    reveal:
+      name: reveal
+      title: Reveal Achievement Cards
+      summary: Shows your hidden Achievement Cards to win, on your turn, when they bring you to 10 Points.
+      tags:
+        - name: turns
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: reveal
+    end:
+      name: end
+      title: End the turn
+      summary: Ends your setup turn once its Path is down, or your turn of play. Open offers close.
+      tags:
+        - name: turns
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: end
+
+    # Trading.
+    supply:
+      name: supply
+      title: Trade with the supply
+      summary: Gives 4, 3 or 2 of one resource for 1 of another, by your Trading Posts.
+      tags:
+        - name: trading
+      payload:
+        type: object
+        required: [action, give, get]
+        properties:
+          action:
+            const: supply
+          give:
+            $ref: '#/components/schemas/Resource'
+          get:
+            $ref: '#/components/schemas/Resource'
+      examples:
+        - payload:
+            action: supply
+            give: timber
+            get: rock
+    offer:
+      name: offer
+      title: Make an offer
+      summary: Offers cards for cards. It replaces any offer of yours that is open.
+      description: |
+        Made by the player whose turn it is, it is open to everyone else;
+        made by anyone else, to the player whose turn it is. No resource may be
+        on both sides. It closes after 60 seconds, or when the turn ends.
+      tags:
+        - name: trading
+      payload:
+        type: object
+        required: [action, give, want]
+        properties:
+          action:
+            const: offer
+          give:
+            $ref: '#/components/schemas/Bundle'
+          want:
+            $ref: '#/components/schemas/Bundle'
+      examples:
+        - payload:
+            action: offer
+            give:
+              timber: 2
+            want:
+              rock: 1
+    cancelOffer:
+      name: cancelOffer
+      title: Withdraw your offer
+      tags:
+        - name: trading
+      payload:
+        $ref: '#/components/schemas/Bare'
+      examples:
+        - payload:
+            action: cancelOffer
+    accept:
+      name: accept
+      title: Accept an offer
+      summary: Trades at once with the player whose turn it is; from anyone else, says yes.
+      tags:
+        - name: trading
+      payload:
+        $ref: '#/components/schemas/OfferAnswer'
+      examples:
+        - payload:
+            action: accept
+            offer: 3
+    reject:
+      name: reject
+      title: Reject an offer
+      tags:
+        - name: trading
+      payload:
+        $ref: '#/components/schemas/OfferAnswer'
+      examples:
+        - payload:
+            action: reject
+            offer: 3
+    trade:
+      name: trade
+      title: Complete a trade
+      summary: The player whose turn it is trades their offer with one of the players who accepted it.
+      tags:
+        - name: trading
+      payload:
+        type: object
+        required: [action, offer, player]
+        properties:
+          action:
+            const: trade
+          offer:
+            type: integer
+          player:
+            $ref: '#/components/schemas/Seat'
+      examples:
+        - payload:
+            action: trade
+            offer: 3
+            player: 2
+
+    # What the server sends.
+    joined:
+      name: joined
+      title: Seat taken
+      summary: The connection holds a seat. Its whole view follows, as `state`.
+      tags:
+        - name: server
+      payload:
+        type: object
+        required: [type, gameId, token, protocol]
+        properties:
+          type:
+            const: joined
+          gameId:
+            $ref: '#/components/schemas/GameId'
+          token:
+            description: The seat's secret. Keep it to come back to the seat; don't share it.
+            allOf:
+              - $ref: '#/components/schemas/Secret'
+          protocol:
+            description: The version of these messages.
+            type: integer
+            const: 1
+      examples:
+        - payload:
+            type: joined
+            gameId: a7k3m9pqrst
+            token: 0f3c2a9be41d7c5a8f6e0b1d2c3a4f5e
+            protocol: 1
+    state:
+      name: state
+      title: The whole view
+      summary: Your whole view of the game. Update numbers start again from it.
+      description: |
+        Sent when you take a seat, on `sync`, and when a seat is taken out of
+        the lobby, which moves the seats after it up one (`you` changes).
+        `event` is the move that brought it; one sent for a seat taken or for
+        `sync` has none.
+      tags:
+        - name: server
+      payload:
+        type: object
+        required: [type, seq, now, state]
+        properties:
+          type:
+            const: state
+          seq:
+            description: Always 0. The next update is 1.
+            type: integer
+            const: 0
+          now:
+            $ref: '#/components/schemas/Now'
+          event:
+            $ref: '#/components/schemas/UpdateEvent'
+          state:
+            $ref: '#/components/schemas/GameView'
+    update:
+      name: update
+      title: What changed
+      summary: The parts of your view that a change to the game changed.
+      description: |
+        Sent to every seated connection after every change, so the one that
+        made a move always hears back. `seq` is one more than the last one
+        received: if one is skipped, send `sync`. Without `changes`, nothing
+        your seat sees changed.
+      tags:
+        - name: server
+      payload:
+        type: object
+        required: [type, seq, now, event]
+        properties:
+          type:
+            const: update
+          seq:
+            type: integer
+            minimum: 1
+          now:
+            $ref: '#/components/schemas/Now'
+          event:
+            $ref: '#/components/schemas/UpdateEvent'
+          changes:
+            $ref: '#/components/schemas/Patch'
+      examples:
+        - name: roll
+          summary: Seat 1 rolled 3 and 5, and the dice and the log changed.
+          payload:
+            type: update
+            seq: 12
+            now: 1797000000000
+            event:
+              player: 1
+              action: roll
+            changes:
+              at:
+                rolled:
+                  set: [3, 5]
+                log:
+                  shift: 0
+                  push: ['Bo rolled 3 + 5 = 8.']
+    error:
+      name: error
+      title: A refusal
+      summary: The last message was refused, and nothing changed.
+      tags:
+        - name: server
+      payload:
+        type: object
+        required: [type, code, message]
+        properties:
+          type:
+            const: error
+          code:
+            $ref: '#/components/schemas/ErrorCode'
+          message:
+            description: Why, in words for a person. They may change.
+            type: string
+      examples:
+        - payload:
+            type: error
+            code: refused
+            message: Roll the dice first.
+        - payload:
+            type: error
+            code: nameTaken
+            message: Someone in this game already has that name. Choose another.
+
+  schemas:
+    # Small parts of messages.
+    Bare:
+      description: An action that carries nothing else.
+      type: object
+      required: [action]
+      properties:
+        action:
+          type: string
+    OfferAnswer:
+      type: object
+      required: [action, offer]
+      properties:
+        action:
+          enum: [accept, reject]
+        offer:
+          description: The offer's `id`.
+          type: integer
+    Ticket:
+      description: A ticket from `POST /queue`, once it says `go`.
+      type: string
+      pattern: '^[abcdefghjkmnpqrstuvwxyz23456789][0-9a-f]{32}$'
+    GameId:
+      description: A game's ID, as in its link.
+      type: string
+      pattern: '^[abcdefghjkmnpqrstuvwxyz23456789]{10,11}$'
+    Secret:
+      description: A seat token or rejoin code.
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+    Name:
+      description: |
+        A player's name. The server takes out control characters and `<` and
+        `>`, shortens spaces to one, and keeps the first 20 characters. What
+        is left must not be empty, and no one else in the game may have it in
+        any case.
+      type: string
+    Program:
+      description: The seat is played by a program. Send it with every `create` and `join`.
+      type: boolean
+    Seat:
+      description: A seat, from 0, as an index into `players`.
+      type: integer
+      minimum: 0
+      maximum: 3
+    TileIndex:
+      description: A tile, as an index into `tiles`.
+      type: integer
+      minimum: 0
+      maximum: 18
+    CornerIndex:
+      description: A corner, as an index into `corners`.
+      type: integer
+      minimum: 0
+    LinkIndex:
+      description: An edge between two corners, as an index into `links`.
+      type: integer
+      minimum: 0
+    Now:
+      description: The server's clock, in epoch milliseconds, to count offers down by.
+      type: integer
+    UpdateEvent:
+      description: |
+        What caused a change: who did what. `action` is the move's name, or
+        `join`, `leave` (a connection closed), `expire` (an offer ran out) or
+        `playAgain`. `player` is -1 when the server made the change.
+      type: object
+      required: [player, action]
+      properties:
+        player:
+          type: integer
+          minimum: -1
+        action:
+          type: string
+    ErrorCode:
+      description: |
+        What kind of refusal it is. Once given out, a code keeps its meaning;
+        new ones may come.
+
+        - `refused`: the rules don't allow that move now. The message says why.
+        - `malformed`: not a JSON object.
+        - `notSeated`: only `create` and `join` are answered before you have a seat.
+        - `nameMissing`: the name was empty once cleaned.
+        - `nameTaken`: another player in the game has the name.
+        - `gameStarted`: the game has left its lobby, so nobody new can sit down.
+        - `gameFull`: every seat is taken by a person.
+        - `gameGone`: the game has expired and been deleted, or never existed.
+        - `seatMoved`: another connection took your seat with its token.
+        - `rejoinGone`: the rejoin code was used already, or its player came back.
+        - `gameNotOver`: `playAgain` before the game has ended.
+        - `creatingTooFast`: your network has started too many games lately. Wait a minute.
+        - `creatingPaused`: the server is busy, so new games wait. Try again in a few minutes.
+        - `joiningPaused`: the server is busy, so new seats wait. Try again in a few minutes.
+        - `noNewGamesHere`: the game's server is winding down, so `playAgain` can't open a lobby there.
+        - `gameElsewhere`: the game is on another of the machine's processes. Take a ticket that names it (`&game=`).
+      type: string
+      enum:
+        - refused
+        - malformed
+        - notSeated
+        - nameMissing
+        - nameTaken
+        - gameStarted
+        - gameFull
+        - gameGone
+        - seatMoved
+        - rejoinGone
+        - gameNotOver
+        - creatingTooFast
+        - creatingPaused
+        - joiningPaused
+        - noNewGamesHere
+        - gameElsewhere
+    Patch:
+      description: |
+        How a value changed. A patch either replaces the value (`set`), or
+        patches some keys of an object, or indices of an array of the same
+        length, and drops others (`at`, `drop`), or takes `shift` items off the
+        front of a list of plain values and adds `push` to its end, as the log
+        grows. `applyPatch` in
+        [shared/patch.ts](https://github.com/xhci/hexagame.org/blob/main/shared/patch.ts)
+        applies one.
+      oneOf:
+        - type: object
+          required: [set]
+          properties:
+            set:
+              description: The new value.
+        - type: object
+          required: [at]
+          properties:
+            at:
+              type: object
+              additionalProperties:
+                $ref: '#/components/schemas/Patch'
+            drop:
+              type: array
+              items:
+                type: string
+        - type: object
+          required: [shift, push]
+          properties:
+            shift:
+              type: integer
+              minimum: 0
+            push:
+              type: array
+
+    # The game.
+    Resource:
+      type: string
+      enum: [clay, timber, fiber, grain, rock]
+    Hand:
+      description: How many cards of each resource.
+      type: object
+      required: [clay, timber, fiber, grain, rock]
+      properties:
+        clay:
+          $ref: '#/components/schemas/Count'
+        timber:
+          $ref: '#/components/schemas/Count'
+        fiber:
+          $ref: '#/components/schemas/Count'
+        grain:
+          $ref: '#/components/schemas/Count'
+        rock:
+          $ref: '#/components/schemas/Count'
+    Bundle:
+      description: Some cards. A resource left out is none.
+      type: object
+      additionalProperties: false
+      properties:
+        clay:
+          $ref: '#/components/schemas/Count'
+        timber:
+          $ref: '#/components/schemas/Count'
+        fiber:
+          $ref: '#/components/schemas/Count'
+        grain:
+          $ref: '#/components/schemas/Count'
+        rock:
+          $ref: '#/components/schemas/Count'
+    Count:
+      type: integer
+      minimum: 0
+    Terrain:
+      description: What a tile pays out. Barren land pays nothing.
+      type: string
+      enum: [clayHills, timberlands, fiberMeadows, grainFields, rockyHighlands, barrenLand]
+    NumberLayout:
+      description: Production numbers as on the standard board, or at random with no 6 or 8 side by side.
+      type: string
+      enum: [standard, random]
+    CardKind:
+      type: string
+      enum: [cavalry, seizure, freePaths, discovery, achievement]
+    Phase:
+      description: |
+        `lobby`: players join, and the board is empty. `setup`: each player
+        places two Outposts, each with a Path. `play`: turns, until someone
+        wins. `over`: someone won.
+      type: string
+      enum: [lobby, setup, play, over]
+    SeatOrNone:
+      oneOf:
+        - $ref: '#/components/schemas/Seat'
+        - type: 'null'
+    Tile:
+      description: |
+        A land tile. `q` and `r` say where it is among the hexagons, the middle
+        one at 0, 0 (axial coordinates). `die` is its production number, null
+        for barren land.
+      type: object
+      required: [q, r, terrain, die]
+      properties:
+        q:
+          type: integer
+        r:
+          type: integer
+        terrain:
+          $ref: '#/components/schemas/Terrain'
+        die:
+          oneOf:
+            - type: integer
+              minimum: 2
+              maximum: 12
+            - type: 'null'
+    Corner:
+      description: |
+        A point where tiles meet: where an Outpost or a Town stands. `x` and
+        `y` place it on a lattice where a tile's middle is at (3q, 2r + q).
+        `tiles` are the one, two or three tiles it touches. `owner` is the
+        seat whose piece stands here, a Town if `town`.
+      type: object
+      required: [x, y, tiles, owner, town]
+      properties:
+        x:
+          type: integer
+        y:
+          type: integer
+        tiles:
+          type: array
+          minItems: 1
+          maxItems: 3
+          items:
+            $ref: '#/components/schemas/TileIndex'
+        owner:
+          $ref: '#/components/schemas/SeatOrNone'
+        town:
+          type: boolean
+    Link:
+      description: An edge between corners `a` and `b`, `a` the lower. `owner` is the seat whose Path lies on it.
+      type: object
+      required: [a, b, owner]
+      properties:
+        a:
+          $ref: '#/components/schemas/CornerIndex'
+        b:
+          $ref: '#/components/schemas/CornerIndex'
+        owner:
+          $ref: '#/components/schemas/SeatOrNone'
+    TradingPost:
+      description: |
+        A Trading Post on two corners of the coast. An Outpost or Town on
+        either trades its `resource` with the supply 2 for 1, or any resource 3
+        for 1 if it has none.
+      type: object
+      required: [corners, resource]
+      properties:
+        corners:
+          type: array
+          minItems: 2
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/CornerIndex'
+        resource:
+          oneOf:
+            - $ref: '#/components/schemas/Resource'
+            - type: 'null'
+    ProgressCard:
+      description: A Progress Card in your hand. `bought` is the turn it was bought on; `revealed` once played or shown.
+      type: object
+      required: [kind, bought, revealed]
+      properties:
+        kind:
+          $ref: '#/components/schemas/CardKind'
+        bought:
+          type: integer
+        revealed:
+          type: boolean
+    Offer:
+      description: |
+        An open offer from seat `from`. `expiresAt` is when answers close, in
+        epoch milliseconds, absent once nobody is left to answer. `accepted`
+        and `rejected` list who has answered, in order; running out of time
+        counts as rejecting.
+      type: object
+      required: [id, from, give, want]
+      properties:
+        id:
+          type: integer
+        from:
+          $ref: '#/components/schemas/Seat'
+        give:
+          $ref: '#/components/schemas/Bundle'
+        want:
+          $ref: '#/components/schemas/Bundle'
+        expiresAt:
+          type: integer
+        accepted:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seat'
+        rejected:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seat'
+    OfferRecord:
+      description: An offer made in the last round, kept after it closes, so that what was asked already, and of whom, can be seen.
+      type: object
+      required: [id, turn, from, to, give, want]
+      properties:
+        id:
+          type: integer
+        turn:
+          type: integer
+        from:
+          $ref: '#/components/schemas/Seat'
+        to:
+          type: array
+          items:
+            $ref: '#/components/schemas/Seat'
+        give:
+          $ref: '#/components/schemas/Bundle'
+        want:
+          $ref: '#/components/schemas/Bundle'
+        traded:
+          type: boolean
+    Build:
+      description: A piece placed this turn, which can still be picked up. `paid` is false for a free Path.
+      type: object
+      required: [kind, index, paid]
+      properties:
+        kind:
+          type: string
+          enum: [path, outpost, town]
+        index:
+          description: Its edge, for a Path, or its corner.
+          type: integer
+        paid:
+          type: boolean
+    PlayerView:
+      description: What everyone is shown of one seat.
+      type: object
+      required:
+        - color
+        - colorChosen
+        - name
+        - connected
+        - bot
+        - program
+        - rejoin
+        - cards
+        - points
+        - pathway
+        - cavalry
+        - progressCount
+        - played
+      properties:
+        color:
+          type: integer
+          minimum: 0
+          maximum: 3
+        colorChosen:
+          description: False while the color is only the one the seat was given.
+          type: boolean
+        name:
+          type: string
+        connected:
+          description: Whether a connection holds the seat now. False while its player is away.
+          type: boolean
+        bot:
+          description: The server plays this seat. A person who joins a full lobby takes the last one.
+          type: boolean
+        program:
+          description: A program plays this seat, from outside, and said so when it joined.
+          type: boolean
+        rejoin:
+          description: While the player is away, the code that brings them back from any browser (`join` with `rejoin`); otherwise null.
+          oneOf:
+            - $ref: '#/components/schemas/Secret'
+            - type: 'null'
+        cards:
+          description: How many resource cards they hold.
+          type: integer
+        points:
+          description: Their Points, without Achievement Cards still hidden.
+          type: integer
+        pathway:
+          description: Their longest pathway, in Paths.
+          type: integer
+        cavalry:
+          description: Cavalry Cards played.
+          type: integer
+        progressCount:
+          description: Progress Cards in their hand, not played or shown.
+          type: integer
+        played:
+          description: The kinds of the Progress Cards they have played or shown.
+          type: array
+          items:
+            $ref: '#/components/schemas/CardKind'
+    GameView:
+      description: |
+        The game as your seat sees it. What everyone sees is the same for
+        everyone; `you`, `hand`, `progressCards`, `nextToken` and the private
+        lines of `log` are yours. The board (`tiles`, `corners`, `links`,
+        `posts`) is empty until the game starts, and never changes shape after.
+      type: object
+      required:
+        - id
+        - phase
+        - players
+        - tiles
+        - corners
+        - links
+        - posts
+        - supply
+        - deckCount
+        - raider
+        - turn
+        - firstPlayer
+        - setupStep
+        - setupCorner
+        - rolled
+        - mustRaid
+        - discards
+        - turnNumber
+        - actionPlayed
+        - freePaths
+        - offers
+        - nextOfferId
+        - pathwayHolder
+        - forceHolder
+        - winner
+        - log
+        - active
+        - you
+        - hand
+        - progressCards
+      properties:
+        id:
+          $ref: '#/components/schemas/GameId'
+        phase:
+          $ref: '#/components/schemas/Phase'
+        players:
+          type: array
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/PlayerView'
+        you:
+          $ref: '#/components/schemas/Seat'
+        active:
+          description: The seat whose move it is, in setup or in play; null in the lobby and once the game is over.
+          allOf:
+            - $ref: '#/components/schemas/SeatOrNone'
+        hand:
+          $ref: '#/components/schemas/Hand'
+        progressCards:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProgressCard'
+        nextToken:
+          description: If you opened `nextGame` with Play again, your seat's token there.
+          allOf:
+            - $ref: '#/components/schemas/Secret'
+        tiles:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tile'
+        corners:
+          type: array
+          items:
+            $ref: '#/components/schemas/Corner'
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/Link'
+        posts:
+          type: array
+          items:
+            $ref: '#/components/schemas/TradingPost'
+        numbers:
+          $ref: '#/components/schemas/NumberLayout'
+        supply:
+          description: The cards of each resource in nobody's hand.
+          allOf:
+            - $ref: '#/components/schemas/Hand'
+        deckCount:
+          description: Progress Cards left in the deck.
+          type: integer
+        raider:
+          description: The tile the Raider is on; null before the game starts.
+          oneOf:
+            - $ref: '#/components/schemas/TileIndex'
+            - type: 'null'
+        turn:
+          description: In play, the seat whose turn it is.
+          allOf:
+            - $ref: '#/components/schemas/Seat'
+        firstPlayer:
+          $ref: '#/components/schemas/Seat'
+        turnNumber:
+          description: Turns of play so far, this one included; 0 before the first.
+          type: integer
+        setupStep:
+          description: How many setup turns have ended. Each player has two.
+          type: integer
+        setupCorner:
+          description: In setup, the corner of the Outpost just placed, until its turn ends.
+          oneOf:
+            - $ref: '#/components/schemas/CornerIndex'
+            - type: 'null'
+        setupLink:
+          description: In setup, the Path beside `setupCorner`, until its turn ends.
+          oneOf:
+            - $ref: '#/components/schemas/LinkIndex'
+            - type: 'null'
+        rolled:
+          description: This turn's dice, or null until they are rolled.
+          oneOf:
+            - type: array
+              minItems: 2
+              maxItems: 2
+              items:
+                type: integer
+                minimum: 1
+                maximum: 6
+            - type: 'null'
+        mustRaid:
+          description: The player whose turn it is has the Raider to move.
+          type: boolean
+        discards:
+          description: For each seat, how many cards a 7 still has it give up.
+          type: array
+          items:
+            type: integer
+        actionPlayed:
+          description: An Action Card has been played this turn.
+          type: boolean
+        freePaths:
+          description: Free Paths still to place this turn.
+          type: integer
+        builds:
+          description: What the player whose turn it is has built that can still be picked up, oldest first.
+          type: array
+          items:
+            $ref: '#/components/schemas/Build'
+        beforeBuilds:
+          description: Who held Longest Pathway, and how many free Paths were left, before the first of `builds`.
+          oneOf:
+            - type: object
+              required: [pathwayHolder, freePaths]
+              properties:
+                pathwayHolder:
+                  $ref: '#/components/schemas/SeatOrNone'
+                freePaths:
+                  type: integer
+            - type: 'null'
+        offers:
+          description: The open offers, at most one from each seat.
+          type: array
+          items:
+            $ref: '#/components/schemas/Offer'
+        nextOfferId:
+          type: integer
+        recentOffers:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferRecord'
+        pathwayHolder:
+          description: Who holds Longest Pathway.
+          allOf:
+            - $ref: '#/components/schemas/SeatOrNone'
+        forceHolder:
+          description: Who holds Strongest Force.
+          allOf:
+            - $ref: '#/components/schemas/SeatOrNone'
+        winner:
+          $ref: '#/components/schemas/SeatOrNone'
+        log:
+          description: What has happened, oldest first, as you may read it. The last 100 lines.
+          type: array
+          items:
+            type: string
+        moves:
+          description: Moves made so far. If it ever goes down, the server lost the last few.
+          type: integer
+        turnStartMoves:
+          description: '`moves` when this turn began.'
+          type: integer
+        nextGame:
+          description: Once the game is over, the lobby someone opened from it with Play again, and their seat here.
+          type: object
+          required: [id, by]
+          properties:
+            id:
+              $ref: '#/components/schemas/GameId'
+            by:
+              $ref: '#/components/schemas/Seat'
+        botsSeated:
+          description: How many bots the lobby has seated, which names the next.
+          type: integer

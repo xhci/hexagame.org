@@ -1,0 +1,326 @@
+# The HTTP requests a client makes before and beside the WebSocket: the line
+# (backend/http.ts and backend/queue.ts), and the server's status. The game
+# itself is played over the WebSocket, in asyncapi.yaml. test/api-spec.test.ts
+# checks that this is valid OpenAPI; the page at /api/http.html shows it.
+openapi: 3.1.0
+info:
+  title: Hexagame HTTP
+  version: '1'
+  summary: The line for a seat, and the server's status.
+  description: |
+    Every WebSocket at `/ws` starts with a ticket from the line. When the
+    server has room, a ticket is let in at once. When it is busy, players
+    returning to a seat go first, then players joining a game, then new
+    games; each waits its turn by asking where it stands.
+
+    The game itself is played over the WebSocket: see the
+    [WebSocket reference](/api/), which also says how a program plays a game
+    from start to finish.
+
+    A request that comes from another site's page (an `Origin` header naming
+    another host) is refused with 403. A program sends no `Origin`, and is
+    let through.
+  license:
+    name: ISC
+    url: https://github.com/xhci/hexagame.org/blob/main/LICENSE
+servers:
+  - url: /
+    description: This server
+  - url: https://www.hexagame.org
+    description: The game everyone plays
+  - url: http://localhost:8787
+    description: A server of your own, from `npm run dev`
+tags:
+  - name: line
+    description: Tickets for a WebSocket.
+  - name: server
+    description: The server's state.
+externalDocs:
+  description: The source
+  url: https://github.com/xhci/hexagame.org
+
+paths:
+  /queue:
+    post:
+      tags: [line]
+      operationId: takeTicket
+      summary: Take a ticket
+      description: |
+        Takes a place in the line, for one WebSocket. The answer says either
+        that it is your turn (`go`), and how long the room is held for you, or
+        where you stand and when to ask again (`GET /queue/{ticket}`).
+
+        A `return` sends the seat it is for in the body: the seat's token, or
+        an away player's rejoin code. Only a seat that exists gets a ticket.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          description: What the socket is for. Each kind waits behind the one before it.
+          schema:
+            type: string
+            enum: [return, join, create]
+        - name: game
+          in: query
+          description: |
+            For `join` and `return`, the game the ticket is for. Send it: on a
+            machine that runs several game processes, it brings the request to
+            the one that holds the game.
+          schema:
+            $ref: '#/components/schemas/GameId'
+      requestBody:
+        description: For `kind=return` only.
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Return'
+            examples:
+              token:
+                summary: Back to your seat
+                value:
+                  gameId: a7k3m9pqrst
+                  token: 0f3c2a9be41d7c5a8f6e0b1d2c3a4f5e
+      responses:
+        '200':
+          description: A ticket, with the release of the page this server serves.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/LineStatus'
+                  - type: object
+                    properties:
+                      release:
+                        description: The release of the page this server serves. A page from another release reloads.
+                        type: string
+              examples:
+                go:
+                  summary: Room now
+                  value:
+                    ticket: a5d8c1e0f7b24a6c9d3e8f1a0b2c4d6e8
+                    go: true
+                    reservedForMs: 20000
+                    release: 3f387efdf1f7
+                waiting:
+                  summary: Wait in line
+                  value:
+                    ticket: a5d8c1e0f7b24a6c9d3e8f1a0b2c4d6e8
+                    position: 12
+                    checkAgainMs: 15000
+                    release: 3f387efdf1f7
+        '400':
+          $ref: '#/components/responses/BadKind'
+        '403':
+          $ref: '#/components/responses/OtherSite'
+        '409':
+          description: |
+            The game is held by another of the machine's processes, and the
+            request didn't name it. Send `game`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '410':
+          description: For a `return`, the seat isn't there. The token holds no seat in the game, or the rejoin code was spent.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooMany'
+        '502':
+          description: The process that holds the game isn't answering, which a restart ends in seconds. Try again.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The line is full. Try again in a few minutes.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /queue/{ticket}:
+    parameters:
+      - name: ticket
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Ticket'
+    get:
+      tags: [line]
+      operationId: checkTicket
+      summary: Ask where a ticket stands
+      description: |
+        Says where the ticket stands, and keeps it: a ticket nobody asks about
+        for 3 minutes is dropped. Once it says `go`, connect to
+        `/ws?ticket={ticket}` within `reservedForMs`. A ticket let in whose
+        holder doesn't ask in time keeps its place, and is let in again when
+        it next asks.
+      responses:
+        '200':
+          description: Where it stands.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LineStatus'
+        '403':
+          $ref: '#/components/responses/OtherSite'
+        '404':
+          description: No such ticket, or it was dropped or spent. Take another.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooMany'
+    delete:
+      tags: [line]
+      operationId: leaveLine
+      summary: Give a ticket up
+      responses:
+        '204':
+          description: Given up, or there was no such ticket.
+        '403':
+          $ref: '#/components/responses/OtherSite'
+        '429':
+          $ref: '#/components/responses/TooMany'
+  /ws:
+    get:
+      tags: [line]
+      operationId: connect
+      summary: Open the WebSocket
+      description: |
+        The upgrade to a WebSocket, with a ticket that says `go`. Without
+        one, or with one that was spent or ran out, the socket opens and
+        closes at once with code 1013: take a ticket. What goes over the
+        socket is in the [WebSocket reference](/api/).
+      parameters:
+        - name: ticket
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/Ticket'
+      responses:
+        '101':
+          description: Switching to the WebSocket.
+        '400':
+          description: Not a WebSocket upgrade.
+        '403':
+          description: The request came from another site's page.
+  /status:
+    get:
+      tags: [server]
+      operationId: status
+      summary: Whether new games and new seats are open
+      description: |
+        Whether a create or a join would be let in now, without waiting. While
+        either is paused, its tickets wait in line.
+      responses:
+        '200':
+          description: What is open.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [creating, joining]
+                properties:
+                  creating:
+                    type: boolean
+                  joining:
+                    type: boolean
+              example:
+                creating: true
+                joining: true
+  /healthz:
+    get:
+      tags: [server]
+      operationId: health
+      summary: Whether the server is up
+      responses:
+        '200':
+          description: It is.
+          content:
+            text/plain:
+              schema:
+                type: string
+                const: ok
+
+components:
+  schemas:
+    Ticket:
+      description: A place in the line, for one WebSocket.
+      type: string
+      pattern: '^[abcdefghjkmnpqrstuvwxyz23456789][0-9a-f]{32}$'
+    GameId:
+      description: A game's ID, as in its link.
+      type: string
+      pattern: '^[abcdefghjkmnpqrstuvwxyz23456789]{10,11}$'
+    Return:
+      description: The seat a `return` ticket is for, by its token or by an away player's rejoin code.
+      type: object
+      required: [gameId]
+      oneOf:
+        - required: [token]
+        - required: [rejoin]
+      properties:
+        gameId:
+          $ref: '#/components/schemas/GameId'
+        token:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        rejoin:
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+    LineStatus:
+      oneOf:
+        - title: Waiting
+          type: object
+          required: [ticket, position, checkAgainMs]
+          properties:
+            ticket:
+              $ref: '#/components/schemas/Ticket'
+            position:
+              description: Your place in line, 1 at the front.
+              type: integer
+              minimum: 1
+            checkAgainMs:
+              description: Ask again after this long. Sooner near the front, or when the line moves fast.
+              type: integer
+        - title: Your turn
+          type: object
+          required: [ticket, go, reservedForMs]
+          properties:
+            ticket:
+              $ref: '#/components/schemas/Ticket'
+            go:
+              const: true
+            reservedForMs:
+              description: Connect within this long, or the room goes to the next in line.
+              type: integer
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          description: What went wrong, in words for a person.
+          type: string
+  responses:
+    BadKind:
+      description: '`kind` is not `create`, `join` or `return`.'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    OtherSite:
+      description: The request came from another site's page.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooMany:
+      description: Too many requests or tickets from your network address. Wait a minute.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'

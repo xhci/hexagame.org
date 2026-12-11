@@ -604,7 +604,7 @@ test('non-admission errors still end the attempt', async () => {
   const page = browser('join');
   await page.submit();
   page.sockets[0].open();
-  page.sockets[0].receive({ type: 'error', message: 'This game is full.' });
+  page.sockets[0].receive({ type: 'error', code: 'gameFull', message: 'This game is full.' });
   await flush();
   assert.match(page.app.innerHTML, /This game is full/);
   assert.match(page.app.innerHTML, /Start a new game/);
@@ -621,7 +621,7 @@ test('old socket events cannot affect a replacement attempt', async () => {
   const current = page.sockets[1];
   current.open();
   old.open();
-  old.receive({ type: 'error', message: 'This game is full.' });
+  old.receive({ type: 'error', code: 'gameFull', message: 'This game is full.' });
   page.joined(old);
   old.close(1006);
   assert.equal(old.sent.length, 1);
@@ -809,7 +809,7 @@ test('an expired game takes every seat the browser and the tab held in it', asyn
   });
   await flush();
   page.sockets[0].open();
-  page.sockets[0].receive({ type: 'error', message: GAME_GONE });
+  page.sockets[0].receive({ type: 'error', code: 'gameGone', message: GAME_GONE });
   assert.match(page.app.innerHTML, /This game has expired/);
   assert.equal(page.tabStorage.size, 0);
   assert.equal(page.storage.has('hexagame:token:game'), false);
@@ -891,7 +891,7 @@ test('a rejoin link that fails where the browser holds a seat offers that seat b
   const game = browser('return', '#g=game&r=code', { browser: adaSeat });
   await flush();
   game.sockets[0].open();
-  game.sockets[0].receive({ type: 'error', message: REJOIN_GONE });
+  game.sockets[0].receive({ type: 'error', code: 'rejoinGone', message: REJOIN_GONE });
   assert.match(game.app.innerHTML, /rejoin link no longer works/);
   assert.match(game.app.innerHTML, /Back to the game as Ada/);
   assert.equal(game.storage.get('hexagame:token:game'), 'secret');
@@ -938,6 +938,38 @@ test('the lobby offers a tab for another player until the game is full', async (
     /class="same-device full"/,
     'its space is kept, so the start button stays where it was',
   );
+});
+
+test('a seat a program plays is marked as a bot, in the lobby and in the game, and as away while it is', async () => {
+  const page = browser('create');
+  await page.submit();
+  const socket = page.sockets[0];
+  socket.open();
+  page.joined(socket);
+  const game = newGame('game');
+  for (const name of ['Ada', 'Robo', 'Gone']) addPlayer(game, name, `token${name}`);
+  game.players[0].conn = 'ada';
+  game.players[1].conn = 'robo';
+  game.players[1].program = true;
+  game.players[2].program = true;
+  let seq = 0;
+  /** The tags after each player's name. */
+  const tags = (name: string, inGame: boolean) => {
+    socket.receive({ type: 'state', seq: ++seq, state: viewFor(game, 0) });
+    const after = inGame
+      ? new RegExp(`title="${name}">${name}</span>((?:<em>[^<]*</em>)*)`)
+      : new RegExp(`<span class="name">${name}((?: <em>[^<]*</em>)*)</span>`);
+    const [, found] = page.app.innerHTML.match(after) ?? assert.fail(`no ${name}`);
+    return [...found.matchAll(/<em>([^<]*)<\/em>/g)].map(m => m[1]);
+  };
+  assert.deepEqual(tags('Ada', false), ['you']);
+  assert.deepEqual(tags('Robo', false), ['bot']);
+  assert.deepEqual(tags('Gone', false), ['bot', 'away']);
+  assert.doesNotMatch(page.app.innerHTML, /data-act="removeBot"/, "only the server's own bots can be removed");
+
+  applyAction(game, 0, { action: 'start' }, seededDice(1));
+  assert.deepEqual(tags('Robo', true), ['bot']);
+  assert.deepEqual(tags('Gone', true), ['bot', 'away']);
 });
 
 test('the lobby boxes the seats a game needs to start, and says how many bots would fill them', async () => {
@@ -1178,7 +1210,7 @@ test('a refusal is scrolled to in its column only, and only when it is out of vi
   const game = startedGame('game');
   Object.assign(game, { phase: 'play', turn: 1 });
   table.show(game);
-  const refuse = () => table.socket.receive({ type: 'error', message: 'Refused.' });
+  const refuse = () => table.socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
 
   // A wide window: each column scrolls by itself.
   for (const selector of ['.public-sidebar', '.personal-sidebar', '.log']) table.scroll(selector, 300);
@@ -1259,7 +1291,7 @@ test('the player chosen for the Raider to steal from stays chosen when an update
   assert.ok(locked(), 'the list is locked while the move is on its way');
 
   // A move the server refuses leaves the choice as it was.
-  socket.receive({ type: 'error', message: 'Refused.' });
+  socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.equal(chosen(), '2', 'after a refusal');
   assert.ok(!locked(), 'the list can be changed again after a refusal');
   // Cancelled, the Raider's next tile starts from its first player again.
@@ -1871,10 +1903,10 @@ test('on a phone, what waits for the player and what the page has to say are on 
   assert.match(play({ mustRaid: true, discards: [4, 4, 4] }), /id="required-discard"/);
   assert.match(play({ mustRaid: true, discards: [0, 4, 0] }), /Waiting for discards/, 'while others discard');
   assert.match(play({ mustRaid: true }), /id="required-raider"/);
-  table.socket.receive({ type: 'error', message: 'Refused.' });
+  table.socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.match(sheets(), /id="required-raider".*class="notice">Refused\./s, 'a refusal, in the prompt it is about');
   assert.equal(play({}), '', 'nothing, once nothing waits');
-  table.socket.receive({ type: 'error', message: 'Refused.' });
+  table.socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.match(sheets(), /^<div class="notice" role="alert">Refused\.<\/div>$/, 'a refusal with no prompt to be in');
 
   // What the Raider took, then an offer to answer.
@@ -2032,7 +2064,7 @@ test('a double-click on the start button sends one start, and a refusal brings t
   await page.click('start');
   assert.equal(starts(), 1, 'the second click sends nothing');
 
-  socket.receive({ type: 'error', message: 'Refused.' });
+  socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.match(page.app.innerHTML, /data-act="start">Start game/, 'it can be tried again');
 });
 
@@ -2206,7 +2238,7 @@ test('a spent rejoin link ends with the server’s message, from the line or fro
   const game = browser('rejoin');
   await flush();
   game.sockets[0].open();
-  game.sockets[0].receive({ type: 'error', message: REJOIN_GONE });
+  game.sockets[0].receive({ type: 'error', code: 'rejoinGone', message: REJOIN_GONE });
   assert.match(game.app.innerHTML, /rejoin link no longer works/);
   assert.match(game.app.innerHTML, /Start a new game/);
   assert.equal(game.storage.size, 0, 'nothing is saved');
@@ -2470,7 +2502,11 @@ test('a join refused over the socket as out of date leaves a seat the browser ho
   const page = browser('join', '#g=game', { browser: [['hexagame:name', 'Ada']] });
   await page.submit();
   page.sockets[0].open();
-  page.sockets[0].receive({ type: 'error', message: 'This page is out of date. Reload it to carry on.' });
+  page.sockets[0].receive({
+    type: 'error',
+    code: 'gameElsewhere',
+    message: 'This page is out of date. Reload it to carry on.',
+  });
   assert.match(page.app.innerHTML, /This page is out of date\. Reload it to carry on\./);
   assert.doesNotMatch(page.app.innerHTML, /expired/);
 });
@@ -2685,7 +2721,7 @@ test('an expired game forgets that the browser shared its device in it', async (
   const page = browser('return', '#g=game', { browser: [...adaSeat, ['hexagame:shared:game', '1']] });
   await flush();
   page.sockets[0].open();
-  page.sockets[0].receive({ type: 'error', message: GAME_GONE });
+  page.sockets[0].receive({ type: 'error', code: 'gameGone', message: GAME_GONE });
   assert.equal(page.storage.has('hexagame:shared:game'), false);
 });
 
@@ -2980,7 +3016,7 @@ test('a click that builds draws the piece on its spot at once, and the board tak
   const edge = () => new RegExp(`<g class="([^"]*)" data-link="${free}">(.*?)</g>`).exec(html())!.slice(1);
   assert.match(edge()[0], /sending/);
   assert.match(edge()[1], /class="road"/);
-  table.socket.receive({ type: 'error', message: 'Refused.' });
+  table.socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.doesNotMatch(edge()[0], /sending/);
   assert.doesNotMatch(edge()[1], /class="road"/);
 });
@@ -3297,7 +3333,7 @@ test('an update missed while a move is on its way: the view the page asks for an
   await press('buyProgress');
   socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
   assert.equal(syncs(), 3);
-  socket.receive({ type: 'error', message: 'Refused.' });
+  socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.match(html(), /Refused\./);
   await press('supply', { rate: '4' });
   assert.deepEqual(moves(), ['buyProgress', 'buyProgress'], 'so no move goes out until it is in');
@@ -3399,7 +3435,7 @@ test('once Resource Seizure or Discovery is played, its choices and Cancel wait 
   assert.match(html(), /<select data-draft="seizure" disabled>/, 'the resource it takes can’t be changed');
   assert.match(html(), /<button data-act="cancelCard" disabled>Cancel</, 'nor can it be cancelled: it will be played');
   // A refusal gives them back.
-  table.socket.receive({ type: 'error', message: 'Refused.' });
+  table.socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.match(html(), /<select data-draft="seizure">/);
   assert.match(html(), /<button data-act="cancelCard">Cancel</);
 
@@ -3447,7 +3483,7 @@ test('an offer on its way keeps the form as sent, locked, until its answer: a re
   assert.deepEqual(list('Give timber'), { locked: true, chosen: '2' }, 'the form shows what is on its way');
   assert.deepEqual(list('Request clay'), { locked: true, chosen: '1' });
 
-  socket.receive({ type: 'error', message: 'Refused.' });
+  socket.receive({ type: 'error', code: 'refused', message: 'Refused.' });
   assert.deepEqual(list('Give timber'), { locked: false, chosen: '2' }, 'a refusal leaves the offer to be put right');
   assert.deepEqual(list('Request clay'), { locked: false, chosen: '1' });
 

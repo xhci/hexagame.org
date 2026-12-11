@@ -2970,6 +2970,9 @@ aside details.resource-picker {
 .source-link a:hover {
   color: inherit;
 }
+.source-link a + a {
+  margin-left: 18px;
+}
 
 /* Theme picker: in the page corner before a game starts. During play
    the client moves it into the table's settings cell: the bottom of the left

@@ -27,7 +27,10 @@ function seat(v: GameView, i: number): string {
     return `<li class="open-seat"><span class="dot"></span><span class="name">Open seat</span>${optional}</li>`;
   }
   const you = i === v.you ? ' <em>you</em>' : '';
-  const presence = p.bot ? ' <em>bot</em>' : p.connected ? '' : ' <em>away</em>';
+  // A program that joined from outside is a bot to the people here, but it
+  // can be away like a person, and only the server's own bots can be removed.
+  const program = p.program ? ' <em>bot</em>' : '';
+  const presence = p.bot ? ' <em>bot</em>' : program + (p.connected ? '' : ' <em>away</em>');
   // A Remove is for its bot, not its seat: another player's Remove can move
   // the bot up a seat while this one is on its way, and the button that says
   // so moves with it.

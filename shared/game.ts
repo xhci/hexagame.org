@@ -27,6 +27,8 @@
 //   Applying an action
 //   Views: what each player is sent
 
+import type { ErrorCode } from './protocol.ts';
+
 // --------------------------------------------- resources, costs and limits ---
 
 export const RESOURCES = ['clay', 'timber', 'fiber', 'grain', 'rock'] as const;
@@ -116,11 +118,21 @@ export const NAME_TAKEN = 'Someone in this game already has that name. Choose an
 /** A source of chance: each call gives a number from 0 up to, but not including, 1. */
 export type Rng = () => number;
 
-/** A move the rules refuse. Its message is written for the player who made it. */
-export class GameError extends Error {}
+/**
+ * A move the rules refuse. Its message is written for the player who made it;
+ * its code says what kind of refusal it is, for a program (shared/protocol.ts).
+ */
+export class GameError extends Error {
+  readonly code: ErrorCode;
 
-function fail(message: string): never {
-  throw new GameError(message);
+  constructor(message: string, code: ErrorCode = 'refused') {
+    super(message);
+    this.code = code;
+  }
+}
+
+function fail(message: string, code?: ErrorCode): never {
+  throw new GameError(message, code);
 }
 
 /** Shuffles `items` in place, and returns them. */
@@ -554,6 +566,11 @@ export interface Player {
    * people, and in games saved before bots.
    */
   bot?: boolean;
+  /**
+   * The seat is played by a program, as the connection in it said when it
+   * joined (shared/protocol.ts). Each join says it again: absent for a person.
+   */
+  program?: boolean;
 }
 
 /**
@@ -906,7 +923,7 @@ export function cleanName(raw: unknown): string {
     .trim();
   // By code point, so a character outside the basic plane is never cut in half.
   const name = [...visible].slice(0, 20).join('').trim();
-  return name || fail('Choose a name first.');
+  return name || fail('Choose a name first.', 'nameMissing');
 }
 
 /**
@@ -918,10 +935,15 @@ export function nameTaken(state: Pick<GameState, 'players'>, name: string): bool
   return state.players.some(p => p.name.toLowerCase() === key);
 }
 
-/** Why nobody new can take a seat in this game, or null if they can. A bot's seat counts as free to a person. */
-export function seatProblem(state: GameState): string | null {
-  if (state.phase !== 'lobby') return 'This game has already started.';
-  if (state.players.length >= MAX_PLAYERS && !state.players.some(p => p.bot)) return 'This game is full.';
+/**
+ * Why nobody new can take a seat in this game, as the error to throw, or null
+ * if they can. A bot's seat counts as free to a person.
+ */
+export function seatProblem(state: GameState): GameError | null {
+  if (state.phase !== 'lobby') return new GameError('This game has already started.', 'gameStarted');
+  if (state.players.length >= MAX_PLAYERS && !state.players.some(p => p.bot)) {
+    return new GameError('This game is full.', 'gameFull');
+  }
   return null;
 }
 
@@ -948,9 +970,9 @@ function lastBot(state: Pick<GameState, 'players'>): number {
 /** Seats a person, and returns their seat. Throws if the game has no seat for them or their name is taken. */
 export function addPlayer(state: GameState, name: string, token: string): number {
   const problem = seatProblem(state);
-  if (problem) fail(problem);
+  if (problem) throw problem;
   name = cleanName(name);
-  if (nameTaken(state, name)) fail(NAME_TAKEN);
+  if (nameTaken(state, name)) fail(NAME_TAKEN, 'nameTaken');
   if (state.players.length >= MAX_PLAYERS) {
     // A full lobby with a bot in it: the person takes the last bot's seat
     // where it is, so no other seat moves, and its color, which no bot
@@ -1916,6 +1938,8 @@ export interface PlayerView {
   connected: boolean;
   /** A seat the server plays: it is never connected and has no rejoin code. */
   bot: boolean;
+  /** A seat a program plays, from outside: it joined saying so. */
+  program: boolean;
   /** The code in the link that brings an away player back from any browser; null while they're here. */
   rejoin: string | null;
   /** How many resource cards they hold. */
@@ -1963,6 +1987,7 @@ export function sharedView(state: GameState): SharedView {
       name: p.name,
       connected: p.conn !== null,
       bot: !!p.bot,
+      program: !!p.program,
       rejoin: p.conn === null ? (p.rejoin ?? null) : null,
       cards: handSize(p.hand),
       points: points(state, i),

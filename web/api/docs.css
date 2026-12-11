@@ -1,0 +1,58 @@
+/* What the API's reference pages add to their viewers' own styles: a bar
+   across the top, in the game's colors, that links the pages together, and
+   the type the AsyncAPI viewer expects the page to set. */
+
+body {
+  margin: 0;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+/* Its descriptions mark code by its style alone, not with backticks around it. */
+#asyncapi code::before,
+#asyncapi code::after {
+  content: none;
+}
+
+.api-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 20px;
+  padding: 12px 24px;
+  background: #1f6f78;
+  color: #fff;
+  font:
+    14px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+}
+.api-bar a {
+  color: inherit;
+  text-underline-offset: 3px;
+}
+.api-bar a:not(:hover) {
+  text-decoration: none;
+}
+.api-bar a[aria-current='page'] {
+  font-weight: 600;
+  text-decoration: underline;
+}
+.api-bar .api-home {
+  margin-right: auto;
+  font-size: 16px;
+  font-weight: 700;
+}
+.api-noscript {
+  max-width: 40em;
+  margin: 40px auto;
+  padding: 0 24px;
+  font:
+    16px/1.5 system-ui,
+    sans-serif;
+}

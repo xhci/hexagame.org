@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The WebSocket reference, from asyncapi.yaml. It runs in a sandbox
+         (backend/headers.ts): its viewer needs what the game's pages never allow. -->
+    <title>Hexagame API · Playing over the WebSocket</title>
+    <meta
+      name="description"
+      content="How a program plays Hexagame: the WebSocket messages it sends and receives, with the rules, limits and error codes."
+    />
+    <link rel="canonical" href="https://www.hexagame.org/api/" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/api/asyncapi-react/default.min.css" />
+    <link rel="stylesheet" href="/api/docs.css" />
+  </head>
+  <body>
+    <nav class="api-bar" aria-label="API">
+      <a class="api-home" href="/">Hexagame</a>
+      <a href="/api/" aria-current="page">WebSocket</a>
+      <a href="/api/http.html">HTTP</a>
+      <a href="/api/asyncapi.yaml">asyncapi.yaml</a>
+      <a href="/api/openapi.yaml">openapi.yaml</a>
+    </nav>
+    <main id="asyncapi">
+      <noscript>
+        <p class="api-noscript">
+          This page needs JavaScript to show the reference. The description it shows is
+          <a href="/api/asyncapi.yaml">asyncapi.yaml</a>.
+        </p>
+      </noscript>
+    </main>
+    <script src="/api/asyncapi-react/without-parser.js"></script>
+    <script src="/api/asyncapi-document.js"></script>
+    <script src="/api/socket.js"></script>
+  </body>
+</html>

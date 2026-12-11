@@ -38,6 +38,20 @@ To try a game alone, add two bots in the lobby and start. To play against
 yourself, use the lobby's button that opens a tab for another player on this
 device.
 
+## Play it from a program
+
+A program can take a seat and play, over the same WebSocket the page uses.
+The reference is at [/api/](https://www.hexagame.org/api/): what a program
+sends and receives over the socket ([AsyncAPI](web/api/asyncapi.yaml)), and
+the HTTP requests for a ticket that come first ([OpenAPI](web/api/openapi.yaml)).
+A program says so when it takes a seat (`"program": true`), and the others at
+the game see it marked as a bot. Every refusal carries a code as well as its
+words, and the server says which version of the messages it speaks.
+
+Try a program against `npm run dev` first. `npm test` plays whole games
+through the server and checks every message, both ways, against the
+AsyncAPI description.
+
 ## Test it
 
 ```bash
@@ -74,6 +88,7 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `shared/game.ts`                             | The rules. Pure functions, used by the server and the page.                                                                                            |
 | `shared/patch.ts`                            | The difference between two views, made by the server and applied by the page.                                                                          |
+| `shared/protocol.ts`                         | The messages over the WebSocket, both ways, their error codes and their version.                                                                       |
 | `backend/server.ts`                          | The entry point: HTTP server, WebSocket server, cleanup timer.                                                                                         |
 | `backend/service.ts`                         | Message handling: create, join, act, broadcast. Plays the bots' moves.                                                                                 |
 | `backend/bot.ts`                             | How a bot chooses its next move, from its own seat's view.                                                                                             |
@@ -83,6 +98,7 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | `backend/process.ts`                         | Which of a machine's game processes this is, when it runs several.                                                                                     |
 | `web/`                                       | The page: TypeScript, no framework, an SVG board.                                                                                                      |
 | `web/src/main.ts`                            | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
+| `web/api/`                                   | The API's descriptions, and the pages at /api/ that show them.                                                                                         |
 | `test/`                                      | Tests of all of the above, run by Node's own test runner.                                                                                              |
 
 A client sends small actions (`{"action":"roll"}`) and never game state. It

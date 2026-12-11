@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=24"
   },
+  "scarfSettings": {
+    "enabled": false
+  },
   "scripts": {
     "test": "node --test test/*.test.ts",
     "test:browser": "npm run build && node --test test/browser/*.test.ts",
@@ -25,16 +28,22 @@
     "ws": "^8.23.1"
   },
   "devDependencies": {
+    "@asyncapi/parser": "^3.6.6",
+    "@asyncapi/react-component": "^3.3.0",
     "@eslint/js": "10.0.1",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
     "@types/node": "^24.19.4",
     "@types/ws": "^8.5.13",
+    "ajv": "^8.20.0",
     "esbuild": "^0.28.2",
     "eslint": "10.16.0",
     "eslint-config-prettier": "10.1.9",
     "globals": "17.15.0",
     "playwright": "1.65.2",
     "prettier": "3.10.2",
+    "swagger-ui-dist": "^5.36.0",
     "typescript": "^5.7.2",
-    "typescript-eslint": "8.74.0"
+    "typescript-eslint": "8.74.0",
+    "yaml": "^2.9.1"
   }
 }

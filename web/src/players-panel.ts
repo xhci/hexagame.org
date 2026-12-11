@@ -109,9 +109,10 @@ export function playersPanel(v: GameView, links = true): string {
   const rows = v.players.map((p, i) => {
     const active = v.active === i;
     const won = v.winner === i;
-    // A bot is never connected, and never away.
-    const presence = p.bot ? 'bot' : p.connected ? '' : 'away';
-    const tags = [i === v.you ? 'you' : '', won ? 'Winner' : '', presence].filter(Boolean);
+    // A bot is never connected, and never away. A program that joined from
+    // outside is a bot too, but it can be away like a person.
+    const presence = p.bot ? ['bot'] : [p.program ? 'bot' : '', p.connected ? '' : 'away'];
+    const tags = [i === v.you ? 'you' : '', won ? 'Winner' : '', ...presence].filter(Boolean);
     const mine = i === v.you ? hidden : 0;
     // Only the Achievements column of a finished game has the viewer's hidden cards to add.
     const stats = columns.map(c => stat(c, i, c.head === 'Achievements' ? secretPoints(mine) : '')).join('');

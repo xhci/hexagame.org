@@ -34,13 +34,11 @@ import {
   type NumberLayout,
   type Resource,
   GAME_GONE,
-  NAME_TAKEN,
-  REJOIN_GONE,
   RESOURCES,
-  SEAT_MOVED,
   emptyHand,
 } from '../../shared/game.ts';
-import { type Patch, applyPatch } from '../../shared/patch.ts';
+import { applyPatch } from '../../shared/patch.ts';
+import type { ServerMessage } from '../../shared/protocol.ts';
 import { releaseAction } from '../../shared/release.ts';
 // Inline rather than <img>, so style.css can color it for the theme.
 import logo from '../favicon.svg' with { type: 'text' };
@@ -183,14 +181,8 @@ const COVERED_NEWS_ORDER = ['.selection-panel', '.notice', '.trade-prompt', '.se
 /** The parts of the game's table that scroll by themselves, at one window size or another. */
 const SCROLLERS = ['.trade-prompt', '.sidebars', '.public-sidebar', '.personal-sidebar', '.log'];
 
-/** What the server sends over the socket (backend/service.ts). Any of it may carry the server's time. */
-type ServerMessage = { now?: number } & (
-  | { type: 'joined'; gameId: string; token: string }
-  // `event`: the move that brought it, as an update's. None on one asked for.
-  | { type: 'state'; seq: number; state: GameView; event?: { player: number; action: string } }
-  | { type: 'update'; seq: number; changes?: Patch; event?: { player: number; action: string } }
-  | { type: 'error'; message: string }
-);
+/** What the server sends over the socket (shared/protocol.ts). Any of it may carry the server's time. */
+type Received = { now?: number } & ServerMessage;
 
 // ---------------------------------------------- starting from the address ---
 
@@ -535,7 +527,7 @@ function joined(gameId: string, token: string): void {
  * Applies a numbered update to the view. False if it wasn't applied: a whole
  * view is on its way, or an update was missed and the whole view is asked for.
  */
-function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolean {
+function applyUpdate(update: Extract<Received, { type: 'update' }>): boolean {
   const { view, seq } = ui;
   if (seq === null) return false;
   if (!view || update.seq !== seq + 1) {
@@ -589,19 +581,20 @@ function gameGone(): void {
 }
 
 /**
- * The server refused something, in `reason`'s words. True if the page has
- * already been drawn for it: the game is gone, the seat has moved, or Play
- * again was refused.
+ * The server refused something: `code` says what kind of refusal, and
+ * `reason` says why in the player's words. True if the page has already been
+ * drawn for it: the game is gone, the seat has moved, or Play again was
+ * refused.
  */
-function refused(reason: string): boolean {
+function refused({ code, message: reason }: Extract<Received, { type: 'error' }>): boolean {
   // A refusal answers the move on its way. If the page is waiting for a whole
   // view, no other move goes out until it comes (canSend).
   settle();
-  if (reason === GAME_GONE) {
+  if (code === 'gameGone') {
     gameGone();
     return true;
   }
-  if (reason === SEAT_MOVED) {
+  if (code === 'seatMoved') {
     // Another tab took this seat with our token. Stop here: reconnecting
     // would take it back, and the two tabs would trade it for ever.
     ui.movedAway = true;
@@ -618,9 +611,9 @@ function refused(reason: string): boolean {
     render();
     return true;
   }
-  if (reason === REJOIN_GONE) refuseRejoin();
+  if (code === 'rejoinGone') refuseRejoin();
   // A taken name is put right on the join form; anything else before we have a game ends the attempt.
-  if (!ui.view && reason !== NAME_TAKEN) ui.fatal = reason;
+  if (!ui.view && code !== 'nameTaken') ui.fatal = reason;
   else ui.notice = reason;
   // A create or join refused before we have a game (a dead link, a full
   // lobby): don't hold a connection open for nothing.
@@ -631,7 +624,7 @@ function refused(reason: string): boolean {
   return false;
 }
 
-function serverSaid(message: ServerMessage): void {
+function serverSaid(message: Received): void {
   if (typeof message.now === 'number') ui.clockOffset = message.now - Date.now();
   if (message.type === 'joined') {
     joined(message.gameId, message.token);
@@ -653,7 +646,7 @@ function serverSaid(message: ServerMessage): void {
   } else if (message.type === 'update') {
     if (!applyUpdate(message)) return;
   } else if (message.type === 'error') {
-    if (refused(message.message)) return;
+    if (refused(message)) return;
   }
   // Another player's click opened the lobby just before ours: join theirs.
   if (ui.playAgainAsked && ui.view?.phase === 'over' && ui.view.nextGame) return joinNextGame();

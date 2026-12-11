@@ -22,6 +22,7 @@ import { SqliteStore } from '../backend/sqlite-store.ts';
 import { type GameView, NAME_TAKEN, newGame, type NumberLayout, OFFER_TTL_MS, viewFor } from '../shared/game.ts';
 import { GAME_IDLE, IDLE_GAME_MS, JOIN_TIMEOUT, PAGE_OUT_OF_DATE } from '../shared/admission.ts';
 import { applyPatch } from '../shared/patch.ts';
+import { ERROR_CODES, PROTOCOL_VERSION } from '../shared/protocol.ts';
 
 /**
  * A fake network: records what each connection received and, like the real
@@ -44,6 +45,9 @@ function harness(limits?: Limits, store = new SqliteStore(':memory:')) {
     (connection, payload) => {
       // Messages cross the wire as JSON.
       const message = JSON.parse(JSON.stringify(payload));
+      // What a program reads instead of the words, on every message of the kind.
+      if (message.type === 'error') assert.ok(ERROR_CODES.includes(message.code), `a code for "${message.message}"`);
+      if (message.type === 'joined') assert.equal(message.protocol, PROTOCOL_VERSION);
       if (!inbox.has(connection)) inbox.set(connection, []);
       inbox.get(connection)!.push(message);
       if (message.type === 'state') views.set(connection, { seq: message.seq, view: message.state });
@@ -203,6 +207,90 @@ test('bad input gets an error, not a crash', () => {
   assert.match(net.last('c1', 'error').message, /Join a game/);
   net.say('c1', { action: 'create', name: '   ' });
   assert.match(net.last('c1', 'error').message, /name/);
+});
+
+test('each kind of refusal has its own code, so a program need not read the words', () => {
+  const net = harness();
+  const code = (connection: string) => net.last(connection, 'error').code;
+  net.raw('c1', 'not json');
+  assert.equal(code('c1'), 'malformed');
+  net.say('c1', { action: 'roll' });
+  assert.equal(code('c1'), 'notSeated');
+  net.say('c1', { action: 'create', name: '   ' });
+  assert.equal(code('c1'), 'nameMissing');
+
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId, token } = net.last('c1', 'joined');
+  net.say('c1', { action: 'start' });
+  assert.equal(code('c1'), 'refused', 'the rules refuse it: too few players');
+  net.say('c1', { action: 'playAgain' });
+  assert.equal(code('c1'), 'gameNotOver');
+  net.say('c2', { action: 'join', gameId, name: 'ADA' });
+  assert.equal(code('c2'), 'nameTaken');
+  net.say('c2', { action: 'join', gameId: 'nope', name: 'Bo' });
+  assert.equal(code('c2'), 'gameGone');
+  net.say('c2', { action: 'join', gameId, rejoin: 'nope' });
+  assert.equal(code('c2'), 'rejoinGone');
+
+  for (const [connection, name] of [
+    ['c2', 'Bo'],
+    ['c3', 'Cy'],
+    ['c4', 'Dee'],
+  ]) {
+    net.say(connection, { action: 'join', gameId, name });
+  }
+  net.say('c5', { action: 'join', gameId, name: 'Eve' });
+  assert.equal(code('c5'), 'gameFull');
+  net.say('c1', { action: 'start' });
+  net.say('c5', { action: 'join', gameId, name: 'Eve' });
+  assert.equal(code('c5'), 'gameStarted');
+
+  net.say('c1b', { action: 'join', gameId, token });
+  assert.equal(code('c1'), 'seatMoved');
+});
+
+test('a program says so when it takes a seat, everyone is shown it, and a person who takes the seat back is a person', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId } = net.last('c1', 'joined');
+  net.say('p1', { action: 'join', gameId, name: 'Robo', program: true });
+  const { token } = net.last('p1', 'joined');
+  assert.deepEqual(
+    net.view('c1').players.map(p => p.program),
+    [false, true],
+  );
+  assert.equal(net.view('p1').players[1].program, true);
+  assert.equal(net.view('c1').players[1].bot, false, 'not a seat the server plays, which a newcomer could take');
+  // Only `true` says so.
+  net.say('c2', { action: 'join', gameId, name: 'Bo', program: 'yes' });
+  assert.equal(net.view('c1').players[2].program, false);
+
+  // The seat's token in a browser: a person has it now.
+  net.say('c9', { action: 'join', gameId, token });
+  assert.equal(net.view('c1').players[1].program, false);
+  // And the program again, which says so again.
+  net.say('p2', { action: 'join', gameId, token, program: true });
+  assert.equal(net.view('c1').players[1].program, true);
+  for (const c of ['c1', 'c2', 'p2']) assert.deepEqual(net.view(c), net.truth(c));
+});
+
+test('a program that creates a game, or plays again, is marked in the lobby it opens', () => {
+  const net = harness();
+  net.say('p1', { action: 'create', name: 'Robo', program: true });
+  const { gameId } = net.last('p1', 'joined');
+  assert.equal(net.view('p1').players[0].program, true);
+  net.say('c2', { action: 'join', gameId, name: 'Bo' });
+  net.say('c3', { action: 'join', gameId, name: 'Cy' });
+  net.say('p1', { action: 'start' });
+  const state = net.store.getGame(gameId, net.now())!;
+  state.phase = 'over';
+  state.winner = 0;
+  net.store.saveGame(state, net.now() + FINISHED_TTL_SECONDS);
+  net.say('p1', { action: 'sync' });
+
+  net.say('p1', { action: 'playAgain' });
+  assert.notEqual(net.view('p1').id, gameId);
+  assert.equal(net.view('p1').players[0].program, true);
 });
 
 test('games expire when idle and soon after they finish', () => {
@@ -913,7 +1001,7 @@ test("a process marks the games it makes, and never says another process's game 
     net.say(connection, message);
     assert.deepEqual(
       net.last(connection, 'error'),
-      { type: 'error', message: PAGE_OUT_OF_DATE },
+      { type: 'error', code: 'gameElsewhere', message: PAGE_OUT_OF_DATE },
       JSON.stringify(message),
     );
     assert.equal(net.service.isSeated(connection), false);

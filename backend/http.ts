@@ -195,5 +195,5 @@ async function serve(
     response.end(request.method === 'HEAD' ? undefined : body);
     return;
   }
-  serveAsset(request, response, path, dependencies.assets);
+  await serveAsset(request, response, path, dependencies.assets);
 }
