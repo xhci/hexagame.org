@@ -2,7 +2,7 @@
 
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, extname, join, relative, sep } from 'node:path';
 import { pageHeaders } from './headers.ts';
@@ -24,8 +24,8 @@ const TYPES: Record<string, string> = {
   '.xml': 'application/xml; charset=utf-8',
 };
 
-/** One copy of a file: its bytes, or, for a file kept on disk (ON_DISK), where it is and its size. */
-type Body = Buffer | { path: string; size: number };
+/** One copy of a file: its bytes, or, for a file kept on disk (ON_DISK), where it is. */
+type Body = Buffer | { path: string };
 
 export interface Asset {
   type: string;
@@ -71,7 +71,10 @@ export function loadSite(directory: string): Map<string, Asset> {
   const body = (name: string, onDisk: boolean): Body => {
     const path = join(directory, name);
     try {
-      return onDisk ? { path, size: statSync(path).size } : readFileSync(path);
+      if (!onDisk) return readFileSync(path);
+      // It must be there now, as a file held in memory must.
+      statSync(path);
+      return { path };
     } catch {
       throw new Error(`${directory} has no ${name}. ${stale}`);
     }
@@ -145,12 +148,15 @@ export async function serveAsset(
     body = asset.gzip;
     headers['content-encoding'] = 'gzip';
   }
-  headers['content-length'] = String(Buffer.isBuffer(body) ? body.length : body.size);
+  // A file on disk is measured and read now, not when the server started: a
+  // build since then may have rewritten it. One that can't be read now fails
+  // the request, before anything is sent.
   if (request.method === 'HEAD') {
+    headers['content-length'] = String(Buffer.isBuffer(body) ? body.length : (await stat(body.path)).size);
     response.writeHead(200, headers).end();
     return;
   }
-  // A file on disk that can't be read now fails the request, before anything is sent.
   const bytes = Buffer.isBuffer(body) ? body : await readFile(body.path);
+  headers['content-length'] = String(bytes.length);
   response.writeHead(200, headers).end(bytes);
 }

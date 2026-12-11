@@ -16,6 +16,24 @@ body {
 #asyncapi code::after {
   content: none;
 }
+/* It runs its badges together with nothing between them, so a row of them
+   (a field's allowed values, or a server's protocol and name on a phone)
+   can't wrap and pushes the page sideways. */
+#asyncapi .bg-orange-50,
+#asyncapi strong.rounded {
+  display: inline-block;
+}
+#asyncapi .bg-orange-50 {
+  margin: 0 4px 4px 0;
+}
+/* On a phone, a field deep in a schema has little room: let its patterns
+   break and its heading (name, type, Collapse all) wrap. */
+#asyncapi span.rounded.font-bold {
+  overflow-wrap: anywhere;
+}
+#asyncapi .flex.items-center.gap-2.w-full {
+  flex-wrap: wrap;
+}
 
 .api-bar {
   display: flex;

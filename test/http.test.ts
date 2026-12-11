@@ -217,11 +217,15 @@ test('the API reference is served from its folder, its page in a sandbox, and it
   assert.equal(head.body.length, 0);
   assert.equal((await f.send('/api/asyncapi.yaml', 'GET', { 'if-none-match': yaml.headers.etag! })).status, 304);
 
-  // Read from disk each time it is asked for, so a file that has gone fails
+  // Read from disk each time it is asked for, so a build under a running
+  // server is served whole, at its new length, and a file that has gone fails
   // that request, and nothing else.
-  const same = Buffer.from('asyncapi: 3.0.0\n');
-  writeFileSync(join(f.directory, 'api/asyncapi.yaml'), same);
-  assert.deepEqual((await f.send('/api/asyncapi.yaml')).body, same);
+  const longer = Buffer.from('asyncapi: 3.1.0\ninfo:\n  title: Hexagame API\n');
+  writeFileSync(join(f.directory, 'api/asyncapi.yaml'), longer);
+  const rebuilt = await f.send('/api/asyncapi.yaml');
+  assert.deepEqual(rebuilt.body, longer);
+  assert.equal(rebuilt.headers['content-length'], String(longer.length));
+  assert.equal((await f.send('/api/asyncapi.yaml', 'HEAD')).headers['content-length'], String(longer.length));
   rmSync(join(f.directory, 'api/asyncapi.yaml'));
   assert.equal((await f.send('/api/asyncapi.yaml')).status, 500);
   assert.equal(f.errors.length, 1);
