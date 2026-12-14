@@ -1146,10 +1146,14 @@ aside section.row button {
   color: inherit;
   font-weight: 700;
 }
+/* "Trade with" and the name stay on one line. A long name is cut short
+   there: the row has it in full beside the button. */
 .offer-answers button {
   flex: none;
   max-width: 60%;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .offer-actions {
   display: flex;
@@ -3224,6 +3228,8 @@ aside details.resource-picker {
    when the turn is the player's. */
 .phone .dock-bar {
   display: grid;
+  /* No wider than the screen, whatever is in it: a long name in the turn is cut short there. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 6px 6px max(6px, env(safe-area-inset-bottom));
   border-top: 2px solid var(--line);

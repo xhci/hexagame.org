@@ -1674,6 +1674,25 @@ test('a name is cut to 20 characters without splitting one', () => {
   assert.equal(cleanName('a'.repeat(19) + ' b'), 'a'.repeat(19), 'no space left at the end');
 });
 
+test('a letter of a name keeps three marks at most', () => {
+  // Strokes through a letter: they join none, and the plain form leaves them in the order they came.
+  const kept = '\u0336\u0337\u0338';
+  const marks = kept + kept;
+  assert.equal(cleanName(`Z${marks}a${marks}`), `Z${kept}a${kept}`, 'a pile is cut down');
+  assert.equal([...cleanName(`Z${marks.repeat(10)}`)].length, 4, 'however many came');
+  assert.equal(
+    cleanName('e\u0301\u0302\u0303\u0304\u0305'),
+    '\u00E9\u0302\u0303\u0304',
+    'an accent that is part of its letter is not counted',
+  );
+  assert.equal(cleanName('\u0E17\u0E35\u0E48'), '\u0E17\u0E35\u0E48', 'Thai vowel and tone marks');
+  assert.equal(
+    cleanName('\u0921\u093C\u094B\u0902'),
+    '\u0921\u093C\u094B\u0902',
+    'Devanagari nukta, vowel and anusvara',
+  );
+});
+
 test('two players in a game cannot have the same name', () => {
   const s = newGame('names');
   addPlayer(s, 'Ada', 't0');
