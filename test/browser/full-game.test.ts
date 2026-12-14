@@ -22,6 +22,7 @@ import {
   type GameView,
   type PieceKind,
   CARD_NAMES,
+  NAME_MAX,
   PIECE_LIMITS,
   RESOURCES,
   WIN_POINTS,
@@ -35,10 +36,11 @@ import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './game.
 
 /**
  * A desktop, a window too narrow for the left column, and a phone: the
- * stylesheet's three layouts.
+ * stylesheet's three layouts. Ada's name is as long as a name can be, and
+ * wide, so every page shows one that its narrowest places have no room for.
  */
 const SEATS = [
-  { name: 'Ada', viewport: { width: 1280, height: 800 } },
+  { name: `Ada ${'W'.repeat(NAME_MAX - 4)}`, viewport: { width: 1280, height: 800 } },
   { name: 'Ben', viewport: { width: 900, height: 700 } },
   { name: 'Cy', viewport: { width: 390, height: 844 } },
 ];

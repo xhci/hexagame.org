@@ -885,9 +885,18 @@ function log(state: GameState, line: string, recipient?: number): void {
 
 // ------------------------------------------------------------- the lobby ---
 
+/** The most characters a name has. The name form stops at as many. */
+export const NAME_MAX = 20;
+
+/** The most accents and other marks that follow one letter of a name, after any that are part of the letter (é). */
+const NAME_MARKS_MAX = 3;
+
+/** Marks past the most a letter carries, after those it keeps. */
+const EXTRA_MARKS = new RegExp(`(\\p{M}{${NAME_MARKS_MAX}})\\p{M}+`, 'gu');
+
 /**
- * A name as it will be shown: at most 20 characters, with nothing in it that
- * can't be seen or that changes how the text around it reads.
+ * A name as it will be shown: at most NAME_MAX characters, with nothing in it
+ * that can't be seen or that changes how the text around it reads.
  *
  * Names appear in the log and in trade offers beside other players', so one
  * must not be able to pass for another or for a line of the log. Compatibility
@@ -895,17 +904,20 @@ function log(state: GameState, line: string, recipient?: number): void {
  * (NFKC). Control and format characters go, and so does everything else that
  * draws nothing: direction overrides, zero-width characters, the Hangul
  * filler. That also takes the joiners out of some emoji sequences, which then
- * show as their parts.
+ * show as their parts. A letter keeps its first few marks, as many as
+ * ordinary writing puts on one, and loses the rest: a pile of them is drawn
+ * over the lines above and below.
  */
 export function cleanName(raw: unknown): string {
   // Anything but a string counts as no name: `String` throws on some values JSON can carry.
   const visible = (typeof raw === 'string' ? raw : '')
     .normalize('NFKC')
     .replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\p{Zl}\p{Zp}<>]/gu, '')
+    .replace(EXTRA_MARKS, '$1')
     .replace(/\s+/g, ' ')
     .trim();
   // By code point, so a character outside the basic plane is never cut in half.
-  const name = [...visible].slice(0, 20).join('').trim();
+  const name = [...visible].slice(0, NAME_MAX).join('').trim();
   return name || fail('Choose a name first.');
 }
 

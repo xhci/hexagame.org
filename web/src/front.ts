@@ -9,6 +9,7 @@ import {
   FINISHED_TTL_SECONDS,
   IDLE_TTL_SECONDS,
   MAX_PLAYERS,
+  NAME_MAX,
   SEAT_MOVED,
   WIN_POINTS,
 } from '../../shared/game.ts';
@@ -92,7 +93,7 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
   const notice = ui.notice && !status ? `<div class="notice">${esc(ui.notice)}</div>` : '';
   return (
     `<form class="card" data-form="${act}"><label>Your name` +
-    `<input name="name" maxlength="20" required autofocus value="${esc(load(formNameKey, seatStore()))}"></label>` +
+    `<input name="name" maxlength="${NAME_MAX}" required autofocus value="${esc(load(formNameKey, seatStore()))}"></label>` +
     `<button class="primary" ${disabled ? 'disabled' : ''}>${button}</button>` +
     under +
     leave +
