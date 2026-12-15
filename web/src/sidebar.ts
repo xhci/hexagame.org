@@ -22,7 +22,7 @@ import { promptNeedsYou } from './prompts.ts';
 import { referenceCards } from './reference-cards.ts';
 import { moveButton } from './sending.ts';
 import { type Spot, draft, ui } from './state.ts';
-import { tradeAmountLimit, tradeProblem, tradeShortfall, tradingOpen } from './trade.ts';
+import { tradeAmountLimit, tradeListLocked, tradeProblem, tradeShortfall, tradingOpen } from './trade.ts';
 
 // ------------------------------------------------------ resources, pieces ---
 
@@ -205,12 +205,15 @@ const optionColors = (r: Resource) => `style="background-color:${RESOURCE_COLOR[
  * One row of the offer form: for each resource, a list of how many to give or
  * to ask for. While the offer is on its way, they show what it asks and can't
  * be changed: the form keeps it until its answer, for a refusal to leave it.
+ * A list with nothing to choose can't be opened either (`tradeListLocked`).
  */
 function bundleInputs(v: GameView, side: 'give' | 'want'): string {
-  const locked = ui.pending?.message.action === 'offer' ? ' disabled' : '';
+  const sending = ui.pending?.message.action === 'offer';
   return RESOURCES.map(r => {
     const value = draft[side][r];
     const limit = tradeAmountLimit(v, side, r, draft.give, draft.want);
+    const empty = tradeListLocked(v, side, r, draft.give, draft.want);
+    const locked = sending || empty ? ' disabled' : '';
     const options = Array.from(
       { length: limit + 1 },
       (_, n) => `<option ${optionColors(r)} value="${n}" ${n === value ? 'selected' : ''}>${n}</option>`,
@@ -218,7 +221,7 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
     // A number chosen earlier that can no longer be had stays, marked, until the player changes it.
     const stale = value > limit ? `<option value="${value}" selected disabled>${value} (unavailable)</option>` : '';
     return (
-      `<label class="qty" style="--c:${RESOURCE_COLOR[r]}">` +
+      `<label class="qty${empty ? ' empty' : ''}" style="--c:${RESOURCE_COLOR[r]}">` +
       `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}" data-draft="${side}" data-resource="${r}"${locked}>` +
       `${options}${stale}</select></label>`
     );

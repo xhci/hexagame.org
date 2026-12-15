@@ -2166,6 +2166,12 @@ aside .chips {
   border-bottom: 3px solid var(--c);
   background-color: var(--chip);
 }
+/* A list with nothing to choose: the resource is on the other side of the
+   offer, or the player holds none to give. Dimmed as a button that can't be
+   pressed is. Not the lists of an offer on its way, which are as they were. */
+.trade-grid .empty select {
+  opacity: 0.45;
+}
 
 /* Keep resource counts and names aligned, including the longer timber label. */
 .chip b {

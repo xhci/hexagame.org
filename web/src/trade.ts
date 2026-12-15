@@ -44,6 +44,24 @@ export function tradeAmountLimit(
 }
 
 /**
+ * Whether a list of the offer form has nothing to choose, so the page shows it
+ * as one that can't be opened: the player is giving the resource and can't ask
+ * for it too, is asking for it and can't give it too, or holds none to give.
+ * Never a list that shows a number picked earlier, which is there to take out.
+ */
+export function tradeListLocked(
+  v: Pick<GameView, 'hand'>,
+  side: 'give' | 'want',
+  resource: Resource,
+  give: Hand,
+  want: Hand,
+): boolean {
+  const [own, other] = side === 'give' ? [give, want] : [want, give];
+  if (own[resource]) return false;
+  return !!other[resource] || (side === 'give' && !v.hand[resource]);
+}
+
+/**
  * Whether the form's problem is one of cards that aren't there: the player no
  * longer holds what it offers, or it asks for more than any hand it could be
  * paid from holds. The page shows such a note in red.

@@ -389,6 +389,11 @@ function shown(page: Page) {
         document.querySelectorAll<HTMLSelectElement>('select[data-draft="want"]'),
         list => list.options.length - 1,
       ),
+      // The resources the offer form won't let the player give.
+      locked: Array.from(
+        document.querySelectorAll<HTMLSelectElement>('select[data-draft="give"]'),
+        list => list.disabled,
+      ),
       // A refusal, a lost connection, moves the server lost, a page from another release.
       trouble: texts('.notice, .conn, .lost-moves'),
       // Nothing on the page is wider than the window.
@@ -414,6 +419,8 @@ async function checkPages(): Promise<void> {
         outposts: view.corners.filter(corner => corner.owner !== null).length,
         paths: view.links.filter(link => link.owner !== null).length,
         wanted: view.phase === 'play' ? RESOURCES.map(() => mostWanted(view)) : [],
+        // With nothing chosen in the form, the ones the player has none of.
+        locked: view.phase === 'play' ? RESOURCES.map(resource => !view.hand[resource]) : [],
         trouble: [],
         overflows: false,
       },
@@ -523,15 +530,19 @@ const table: Table = {
     }),
 
   async offer(player, give, want) {
-    // The other players each have a list of their own form open as the offer reaches their page.
+    // The other players each have a list of their own form open as the offer reaches their page:
+    // one that asks, since a list that gives what its player has none of can't be opened.
     const lists = seats
       .filter((_, other) => other !== player)
-      .map(seat => seat.page.getByLabel(`Give ${give}`, { exact: true }));
+      .map(seat => seat.page.getByLabel(`Request ${give}`, { exact: true }));
     const before: string[] = [];
     for (const list of lists) before.push(await hold(list));
     await move(player, 'the offer', async page => {
       await choose(page.getByLabel(`Give ${give}`, { exact: true }), '1');
       await choose(page.getByLabel(`Request ${want}`, { exact: true }), '1');
+      // What is on one side of the offer can't be chosen on the other.
+      assert.ok(await page.getByLabel(`Request ${give}`, { exact: true }).isDisabled());
+      assert.ok(await page.getByLabel(`Give ${want}`, { exact: true }).isDisabled());
       await button(page, 'Post offer').click();
     });
     for (const [i, list] of lists.entries()) await checkHeld(list, before[i], 'once another player’s offer came');
