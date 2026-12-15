@@ -316,6 +316,21 @@ p {
   color: var(--muted);
   font-size: 13px;
 }
+/* The invite link is what a new lobby is for, so it stands out from the
+   fields around it: heavier and a little taller, with a filled button. */
+.lobby .invite .link,
+.lobby .invite button {
+  min-height: 40px;
+  padding-block: 9px;
+}
+.lobby .invite .link {
+  border-width: 1.5px;
+  border-color: var(--dash);
+  font-weight: 600;
+}
+.lobby .invite button {
+  padding-inline: 14px;
+}
 .lobby .players li {
   min-height: 32px;
   padding: 4px 0;

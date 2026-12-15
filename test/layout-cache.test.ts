@@ -94,10 +94,10 @@ test('with room to spare, an idle game stays cached until it expires', () => {
   const net = harness(3);
   const a = net.start('a');
   const lastWrite = net.now();
-  net.advance(5 * 60 * 60);
+  net.advance(IDLE_TTL_SECONDS - 60 * 60);
   const b = net.start('b');
   net.store.deleteExpired(net.now());
-  assert.equal(net.store.hasCachedLayout(a.gameId), true, 'five idle hours do not evict a game');
+  assert.equal(net.store.hasCachedLayout(a.gameId), true, 'idle hours short of its expiry do not evict a game');
 
   net.advance(lastWrite + IDLE_TTL_SECONDS - 1 - net.now());
   net.store.deleteExpired(net.now());
@@ -105,7 +105,7 @@ test('with room to spare, an idle game stays cached until it expires', () => {
   net.say(a.conns[0], { action: 'sync' });
   assert.equal(net.last(a.conns[0], 'state').state.id, a.gameId);
 
-  // Six hours after its last write the game is refused, and the sweep drops it.
+  // IDLE_TTL_SECONDS after its last write the game is refused, and the sweep drops it.
   net.advance(1);
   net.say(a.conns[0], { action: 'sync' });
   assert.match(net.last(a.conns[0], 'error').message, /no longer exists/);
