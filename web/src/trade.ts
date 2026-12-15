@@ -65,6 +65,32 @@ export function tradeListLock(
   return side === 'give' ? `You’re asking for ${resource}.` : `You’re giving ${resource}.`;
 }
 
+const NO_CARDS_TO_ASK_FOR = 'No one you can trade with has any cards.';
+const TOO_MANY_ASKED = 'No one you can trade with has that many cards.';
+
+/**
+ * Why the number a list of the offer form shows can't be had any more, or ''
+ * if it can: the player holds fewer of the resource than it gives, or no hand
+ * it could be paid from holds as many cards as it asks for. The number stays
+ * in the form, marked, for the player to change; the list says this of it.
+ */
+export function tradeNumberProblem(
+  v: Pick<GameView, 'hand' | 'players' | 'turn' | 'you'>,
+  side: 'give' | 'want',
+  resource: Resource,
+  give: Hand,
+  want: Hand,
+): string {
+  if (side === 'want') {
+    const most = mostWanted(v);
+    if (want[resource] <= most) return '';
+    return most ? TOO_MANY_ASKED : NO_CARDS_TO_ASK_FOR;
+  }
+  const held = v.hand[resource];
+  if (give[resource] <= held) return '';
+  return held ? `You have only ${held} ${resource}.` : `You have no ${resource}.`;
+}
+
 /**
  * Whether the form's problem is one of cards that aren't there: the player no
  * longer holds what it offers, or it asks for more than any hand it could be
@@ -85,11 +111,10 @@ export function tradeProblem(v: GameView, give: Hand, want: Hand): string {
   if (!hasResources(v.hand, give)) return 'You no longer have all the resources offered.';
   if (!handSize(v.hand)) return 'You have no cards to give.';
   const most = mostWanted(v);
-  const none = 'No one you can trade with has any cards.';
-  if (askedTooMuch(v, want)) return most ? 'No one you can trade with has that many cards.' : none;
+  if (askedTooMuch(v, want)) return most ? TOO_MANY_ASKED : NO_CARDS_TO_ASK_FOR;
   if (RESOURCES.some(r => give[r] && want[r])) return 'Give and receive different resource types.';
   // Said before the form is called empty: there is nothing to pick while nobody could pay.
-  if (!most) return none;
+  if (!most) return NO_CARDS_TO_ASK_FOR;
   if (!RESOURCES.some(r => give[r]) || !RESOURCES.some(r => want[r])) {
     return 'Pick what you’ll give and what you want.';
   }

@@ -9,6 +9,7 @@ import {
   offersMoved,
   tradeAmountLimit,
   tradeListLock,
+  tradeNumberProblem,
   tradeProblem,
   tradeShortfall,
 } from '../web/src/trade.ts';
@@ -119,6 +120,33 @@ test('a list with nothing to choose is locked and says why, but never one that s
   s.players[2].hand.rock = 0;
   assert.equal(tradeAmountLimit(viewFor(s, 0), 'want', 'rock', give, emptyHand()), 0);
   assert.equal(tradeListLock(viewFor(s, 0), 'want', 'rock', give, emptyHand()), '');
+});
+
+test('a number that can’t be had any more says why, and no other does', () => {
+  const s = fixture();
+  s.turn = 0;
+  const give = { ...emptyHand(), clay: 3 };
+  const want = { ...emptyHand(), timber: 2, rock: 4 };
+  const why = (side: 'give' | 'want', resource: 'clay' | 'timber' | 'rock') =>
+    tradeNumberProblem(viewFor(s, 0), side, resource, give, want);
+  assert.deepEqual([why('give', 'clay'), why('want', 'timber'), why('want', 'rock')], ['', '', '']);
+  // A spends a clay, then the rest.
+  s.players[0].hand.clay = 2;
+  assert.equal(why('give', 'clay'), 'You have only 2 clay.');
+  s.players[0].hand.clay = 0;
+  assert.equal(why('give', 'clay'), 'You have no clay.');
+  // C spends a card: no hand holds the 4 asked of rock, and one still holds the 2 asked of timber.
+  s.players[2].hand.rock = 3;
+  assert.deepEqual(
+    [why('want', 'timber'), why('want', 'rock')],
+    ['', 'No one you can trade with has that many cards.'],
+  );
+  s.players[1].hand.timber = 0;
+  s.players[2].hand.rock = 0;
+  assert.equal(why('want', 'timber'), 'No one you can trade with has any cards.');
+  // A list that shows 0 has nothing to say of its number.
+  assert.equal(tradeNumberProblem(viewFor(s, 0), 'want', 'grain', give, want), '');
+  assert.equal(tradeNumberProblem(viewFor(s, 0), 'give', 'grain', give, want), '');
 });
 
 test('a player with no cards is told so, not asked to pick what to give', () => {

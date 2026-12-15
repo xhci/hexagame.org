@@ -22,7 +22,14 @@ import { promptNeedsYou } from './prompts.ts';
 import { referenceCards } from './reference-cards.ts';
 import { moveButton } from './sending.ts';
 import { type Spot, draft, ui } from './state.ts';
-import { tradeAmountLimit, tradeListLock, tradeProblem, tradeShortfall, tradingOpen } from './trade.ts';
+import {
+  tradeAmountLimit,
+  tradeListLock,
+  tradeNumberProblem,
+  tradeProblem,
+  tradeShortfall,
+  tradingOpen,
+} from './trade.ts';
 
 // ------------------------------------------------------ resources, pieces ---
 
@@ -208,6 +215,8 @@ const optionColors = (r: Resource) => `style="background-color:${RESOURCE_COLOR[
  * A list with nothing to choose can't be opened either, and says why to a
  * pointer over it and to a screen reader (`tradeListLock`). The list that has
  * the focus stays open until the page is drawn without it (`ui.heldList`).
+ * A number that can't be had any more stays, crossed and in the error colors,
+ * and its list says why the same way (`tradeNumberProblem`).
  */
 function bundleInputs(v: GameView, side: 'give' | 'want'): string {
   const sending = ui.pending?.message.action === 'offer';
@@ -216,15 +225,19 @@ function bundleInputs(v: GameView, side: 'give' | 'want'): string {
     const limit = tradeAmountLimit(v, side, r, draft.give, draft.want);
     const why = ui.heldList === `${side} ${r}` ? '' : tradeListLock(v, side, r, draft.give, draft.want);
     const locked = sending || why ? ' disabled' : '';
-    const hint = why ? ` title="${why}"` : '';
+    const past = tradeNumberProblem(v, side, r, draft.give, draft.want);
+    const hint = why || past ? ` title="${why || past}"` : '';
     const options = Array.from(
       { length: limit + 1 },
       (_, n) => `<option ${optionColors(r)} value="${n}" ${n === value ? 'selected' : ''}>${n}</option>`,
     ).join('');
     // A number chosen earlier that can no longer be had stays, marked, until the player changes it.
-    const stale = value > limit ? `<option value="${value}" selected disabled>${value} (unavailable)</option>` : '';
+    // The closed list has room for the number and no more, so the stylesheet marks it (`.past`).
+    const stale = past
+      ? `<option value="${value}" selected disabled aria-label="${value}, unavailable">${value}</option>`
+      : '';
     return (
-      `<label class="qty${why ? ' empty' : ''}"${hint} style="--c:${RESOURCE_COLOR[r]}">` +
+      `<label class="qty${why ? ' empty' : ''}${past ? ' past' : ''}"${hint} style="--c:${RESOURCE_COLOR[r]}">` +
       `<select aria-label="${side === 'give' ? 'Give' : 'Request'} ${r}"${hint} data-draft="${side}" data-resource="${r}"${locked}>` +
       `${options}${stale}</select></label>`
     );

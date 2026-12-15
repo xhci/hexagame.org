@@ -31,7 +31,14 @@ import {
 } from '../../shared/game.ts';
 import { applyPatch } from '../../shared/patch.ts';
 import { movedSpots } from '../../web/src/recent-pieces.ts';
-import { mostWanted, offerShortfalls, offersMoved, tradeProblem, tradeShortfall } from '../../web/src/trade.ts';
+import {
+  mostWanted,
+  offerShortfalls,
+  offersMoved,
+  tradeNumberProblem,
+  tradeProblem,
+  tradeShortfall,
+} from '../../web/src/trade.ts';
 import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './game.ts';
 
 /**
@@ -358,7 +365,7 @@ async function checkWanted(seat: Seat, list: Locator, most: number): Promise<voi
   await checkHeld(list, String(most), 'once the hands it is limited by changed');
   assert.deepEqual(
     await list.evaluate((element: HTMLSelectElement) => Array.from(element.options, option => option.text)),
-    [...Array.from({ length: now + 1 }, (_, n) => String(n)), ...(most > now ? [`${most} (unavailable)`] : [])],
+    [...Array.from({ length: now + 1 }, (_, n) => String(n)), ...(most > now ? [String(most)] : [])],
     `what ${seat.name}'s page lets them ask for after ${moves} moves`,
   );
   const asked = { ...emptyHand(), clay: most };
@@ -369,6 +376,9 @@ async function checkWanted(seat: Seat, list: Locator, most: number): Promise<voi
   );
   if (most > now) {
     assert.ok(await button(seat.page, /^(Post|Replace your) offer$/).isDisabled());
+    // The list shows the number crossed out, and says why.
+    assert.equal(await list.evaluate(element => getComputedStyle(element).textDecorationLine), 'line-through');
+    assert.equal(await list.getAttribute('title'), tradeNumberProblem(view, 'want', 'clay', emptyHand(), asked));
     pastWanted++;
   }
 }

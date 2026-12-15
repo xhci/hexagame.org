@@ -2172,6 +2172,17 @@ aside .chips {
 .trade-grid .empty select {
   opacity: 0.45;
 }
+/* A list that shows a number its cards are gone for: crossed out, in the
+   error colors of the note under the form. A list is too narrow for a word
+   beside the number. Its resource's color stays under it. */
+.trade-grid .past select {
+  border-color: var(--error-ink);
+  border-bottom-color: var(--c);
+  background-color: var(--error-bg);
+  color: var(--error-ink);
+  font-weight: 600;
+  text-decoration: line-through;
+}
 
 /* Keep resource counts and names aligned, including the longer timber label. */
 .chip b {
