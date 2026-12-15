@@ -63,6 +63,12 @@ export const ui = {
   selected: null as Spot | null,
   /** The move that is on its way to the server. Another waits for its answer. */
   pending: null as PendingMove | null,
+  /**
+   * The list of the offer form that has the focus as the page is drawn, as
+   * 'give clay', or '' if none has. It stays one that can be opened even with
+   * nothing left to choose, so it isn't shut under the player choosing from it.
+   */
+  heldList: '',
   /** The Action Card whose choices are open: Resource Seizure's resource, or Resource Discovery's two. */
   selectedCard: null as number | null,
   discoveryChoices: ['', ''] as [Resource | '', Resource | ''],

@@ -44,21 +44,25 @@ export function tradeAmountLimit(
 }
 
 /**
- * Whether a list of the offer form has nothing to choose, so the page shows it
- * as one that can't be opened: the player is giving the resource and can't ask
- * for it too, is asking for it and can't give it too, or holds none to give.
- * Never a list that shows a number picked earlier, which is there to take out.
+ * Why a list of the offer form has nothing to choose, or '' if it has. The
+ * page shows such a list as one that can't be opened, and says this of it: the
+ * player holds none of the resource to give, is asking for it and can't give it
+ * too, or is giving it and can't ask for it too. Never a list that shows a
+ * number picked earlier, which is there to take out.
  */
-export function tradeListLocked(
+export function tradeListLock(
   v: Pick<GameView, 'hand'>,
   side: 'give' | 'want',
   resource: Resource,
   give: Hand,
   want: Hand,
-): boolean {
+): string {
   const [own, other] = side === 'give' ? [give, want] : [want, give];
-  if (own[resource]) return false;
-  return !!other[resource] || (side === 'give' && !v.hand[resource]);
+  if (own[resource]) return '';
+  // Before the other side: taking the resource out of that would not open this list.
+  if (side === 'give' && !v.hand[resource]) return `You have no ${resource}.`;
+  if (!other[resource]) return '';
+  return side === 'give' ? `You’re asking for ${resource}.` : `You’re giving ${resource}.`;
 }
 
 /**
@@ -79,6 +83,7 @@ function askedTooMuch(v: GameView, want: Hand): boolean {
 export function tradeProblem(v: GameView, give: Hand, want: Hand): string {
   if (!tradingOpen(v)) return 'Trading is available during the Action Phase.';
   if (!hasResources(v.hand, give)) return 'You no longer have all the resources offered.';
+  if (!handSize(v.hand)) return 'You have no cards to give.';
   const most = mostWanted(v);
   const none = 'No one you can trade with has any cards.';
   if (askedTooMuch(v, want)) return most ? 'No one you can trade with has that many cards.' : none;

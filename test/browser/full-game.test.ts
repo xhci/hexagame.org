@@ -343,6 +343,9 @@ async function lowOnScreen(pressed: Locator): Promise<void> {
 /** How many times a page has shown a number its player asked for that no hand could pay any more. */
 let pastWanted = 0;
 
+/** How many times a player has taken out a number they offered once the last of its cards was gone. */
+let heldEmptied = 0;
+
 /**
  * Checks a list of the offer form from which a player chose to ask for `most`,
  * once the hands they could trade with have changed. It is the list it was. It
@@ -389,10 +392,12 @@ function shown(page: Page) {
         document.querySelectorAll<HTMLSelectElement>('select[data-draft="want"]'),
         list => list.options.length - 1,
       ),
-      // The resources the offer form won't let the player give.
+      // The resources the offer form won't let the player give. A list that has
+      // the focus stays one that can be opened until the page is drawn without
+      // it, so one with nothing left to choose counts.
       locked: Array.from(
         document.querySelectorAll<HTMLSelectElement>('select[data-draft="give"]'),
-        list => list.disabled,
+        list => list.disabled || (list === document.activeElement && list.options.length === 1),
       ),
       // A refusal, a lost connection, moves the server lost, a page from another release.
       trouble: texts('.notice, .conn, .lost-moves'),
@@ -499,6 +504,12 @@ const table: Table = {
     const list = asking.page.getByLabel('Request clay', { exact: true });
     const most = mostWanted(asking.view!);
     await choose(list, String(most));
+    // The builder is offering all it holds of a resource the building takes.
+    const spent = step.do === 'upgrade' ? 'grain' : 'clay';
+    const offered = seats[player].page.getByLabel(`Give ${spent}`, { exact: true });
+    // None to offer when a Progress Card pays for the Path.
+    const had = seats[player].view!.hand[spent];
+    if (had) await choose(offered, String(had));
     await move(player, `the ${step.do}`, async page => {
       // A click builds. One on an Outpost built this turn opens its panel instead,
       // to choose between a Town and picking it up.
@@ -510,6 +521,12 @@ const table: Table = {
     if (asking.view!.phase !== 'play') return;
     await checkWanted(asking, list, most);
     await choose(list, '0');
+    // The builder takes that number out. With none of the resource left the
+    // list has nothing to choose, and is still not shut under its player.
+    if (!had) return;
+    await choose(offered, '0');
+    assert.ok(!(await offered.isDisabled()), 'the list its player has just chosen from');
+    if (!seats[player].view!.hand[spent]) heldEmptied++;
   },
 
   pickUp: (player, step) =>
@@ -531,10 +548,10 @@ const table: Table = {
 
   async offer(player, give, want) {
     // The other players each have a list of their own form open as the offer reaches their page:
-    // one that asks, since a list that gives what its player has none of can't be opened.
+    // one that gives, or one that asks where its player has none to give, since that list can't be opened.
     const lists = seats
       .filter((_, other) => other !== player)
-      .map(seat => seat.page.getByLabel(`Request ${give}`, { exact: true }));
+      .map(seat => seat.page.getByLabel(`${seat.view!.hand[give] ? 'Give' : 'Request'} ${give}`, { exact: true }));
     const before: string[] = [];
     for (const list of lists) before.push(await hold(list));
     await move(player, 'the offer', async page => {
@@ -683,6 +700,7 @@ test('three players in three browsers play a whole game against the built server
     );
     assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
     assert.ok(pastWanted > 0, 'no page showed a number past what could be asked for, so none was checked');
+    assert.ok(heldEmptied > 0, 'no player emptied a list for a resource they had run out of, so none was checked');
     assert.ok(raidListHeld, 'no player chose another than the first to steal from, so no such list was held');
     assert.deepEqual(pageErrors, [], 'a page logged an error');
     assert.deepEqual(refusals, [], 'the server refused a move');

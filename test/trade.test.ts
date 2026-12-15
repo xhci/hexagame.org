@@ -8,7 +8,7 @@ import {
   offerShortfalls,
   offersMoved,
   tradeAmountLimit,
-  tradeListLocked,
+  tradeListLock,
   tradeProblem,
   tradeShortfall,
 } from '../web/src/trade.ts';
@@ -87,37 +87,54 @@ test('an offer that asks for more than any hand holds can’t be posted, and say
   assert.deepEqual([problem(), red()], ['', false]);
 });
 
-test('a list with nothing to choose is locked, but never one that shows a number', () => {
+test('a list with nothing to choose is locked and says why, but never one that shows a number', () => {
   const s = fixture();
   s.players[0].hand.grain = 1;
   const v = viewFor(s, 0);
   const give = { ...emptyHand(), clay: 2 };
-  const want = { ...emptyHand(), timber: 1 };
-  const locked = (side: 'give' | 'want') =>
-    (['clay', 'timber', 'fiber', 'grain', 'rock'] as const).filter(r => tradeListLocked(v, side, r, give, want));
+  const want = { ...emptyHand(), timber: 1, grain: 1 };
+  const kinds = ['clay', 'timber', 'fiber', 'grain', 'rock'] as const;
+  const locks = (side: 'give' | 'want', given = give, wanted = want) =>
+    kinds.map(r => tradeListLock(v, side, r, given, wanted));
   // What is given can't be asked for too.
-  assert.deepEqual(locked('want'), ['clay']);
-  // What is asked for can't be given too, nor what the player has none of.
-  assert.deepEqual(locked('give'), ['timber', 'fiber', 'rock']);
+  assert.deepEqual(locks('want'), ['You’re giving clay.', '', '', '', '']);
+  // What is asked for can't be given too, nor what the player has none of: said first, since it holds either way.
+  assert.deepEqual(locks('give'), [
+    '',
+    'You have no timber.',
+    'You have no fiber.',
+    'You’re asking for grain.',
+    'You have no rock.',
+  ]);
   // With the form empty, only the lists of what the player has none of.
-  assert.deepEqual(
-    (['give', 'want'] as const).map(side =>
-      (['clay', 'timber', 'fiber', 'grain', 'rock'] as const).filter(r =>
-        tradeListLocked(v, side, r, emptyHand(), emptyHand()),
-      ),
-    ),
-    [['timber', 'fiber', 'rock'], []],
-  );
+  assert.deepEqual(locks('give', emptyHand(), emptyHand()).map(Boolean), [false, true, true, false, true]);
+  assert.deepEqual(locks('want', emptyHand(), emptyHand()), ['', '', '', '', '']);
   // The cards offered are gone: the list still opens, to take its number out.
   const spent = viewFor({ ...s, players: s.players.map((p, i) => (i ? p : { ...p, hand: emptyHand() })) }, 0);
   assert.equal(tradeAmountLimit(spent, 'give', 'clay', give, want), 0);
-  assert.equal(tradeListLocked(spent, 'give', 'clay', give, want), false);
-  assert.equal(tradeListLocked(spent, 'give', 'grain', give, want), true);
+  assert.equal(tradeListLock(spent, 'give', 'clay', give, want), '');
+  assert.equal(tradeListLock(spent, 'give', 'fiber', give, want), 'You have no fiber.');
   // Nobody having cards to ask for is said under the form; the lists that ask stay open.
   s.players[1].hand.timber = 0;
   s.players[2].hand.rock = 0;
   assert.equal(tradeAmountLimit(viewFor(s, 0), 'want', 'rock', give, emptyHand()), 0);
-  assert.equal(tradeListLocked(viewFor(s, 0), 'want', 'rock', give, emptyHand()), false);
+  assert.equal(tradeListLock(viewFor(s, 0), 'want', 'rock', give, emptyHand()), '');
+});
+
+test('a player with no cards is told so, not asked to pick what to give', () => {
+  const s = fixture();
+  s.turn = 0;
+  s.players[0].hand = emptyHand();
+  const v = viewFor(s, 0);
+  const want = { ...emptyHand(), rock: 1 };
+  assert.equal(tradeProblem(v, emptyHand(), emptyHand()), 'You have no cards to give.');
+  assert.equal(tradeProblem(v, emptyHand(), want), 'You have no cards to give.');
+  assert.equal(tradeShortfall(v, emptyHand(), want), false, 'in grey: nothing in the form is missing');
+  // A number left in the form from before the cards went is still the first thing to put right.
+  assert.match(tradeProblem(v, { ...emptyHand(), clay: 1 }, want), /no longer/);
+  // With a card to give, the form asks for both sides as before.
+  s.players[0].hand.clay = 1;
+  assert.match(tradeProblem(viewFor(s, 0), emptyHand(), emptyHand()), /Pick what/);
 });
 
 test('offers still require owned resources and different resource types', () => {
