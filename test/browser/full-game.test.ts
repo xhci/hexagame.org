@@ -31,7 +31,14 @@ import {
 } from '../../shared/game.ts';
 import { applyPatch } from '../../shared/patch.ts';
 import { movedSpots } from '../../web/src/recent-pieces.ts';
-import { mostWanted, offerShortfalls, offersMoved, tradeProblem, tradeShortfall } from '../../web/src/trade.ts';
+import {
+  mostWanted,
+  offerShortfalls,
+  offersMoved,
+  tradeNumberProblem,
+  tradeProblem,
+  tradeShortfall,
+} from '../../web/src/trade.ts';
 import { type Played, type Table, PLAYERS, SEED, STEPS, playGame } from './game.ts';
 
 /**
@@ -343,6 +350,9 @@ async function lowOnScreen(pressed: Locator): Promise<void> {
 /** How many times a page has shown a number its player asked for that no hand could pay any more. */
 let pastWanted = 0;
 
+/** How many times a player has taken out a number they offered once the last of its cards was gone. */
+let heldEmptied = 0;
+
 /**
  * Checks a list of the offer form from which a player chose to ask for `most`,
  * once the hands they could trade with have changed. It is the list it was. It
@@ -355,7 +365,7 @@ async function checkWanted(seat: Seat, list: Locator, most: number): Promise<voi
   await checkHeld(list, String(most), 'once the hands it is limited by changed');
   assert.deepEqual(
     await list.evaluate((element: HTMLSelectElement) => Array.from(element.options, option => option.text)),
-    [...Array.from({ length: now + 1 }, (_, n) => String(n)), ...(most > now ? [`${most} (unavailable)`] : [])],
+    [...Array.from({ length: now + 1 }, (_, n) => String(n)), ...(most > now ? [String(most)] : [])],
     `what ${seat.name}'s page lets them ask for after ${moves} moves`,
   );
   const asked = { ...emptyHand(), clay: most };
@@ -366,6 +376,9 @@ async function checkWanted(seat: Seat, list: Locator, most: number): Promise<voi
   );
   if (most > now) {
     assert.ok(await button(seat.page, /^(Post|Replace your) offer$/).isDisabled());
+    // The list shows the number crossed out, and says why.
+    assert.equal(await list.evaluate(element => getComputedStyle(element).textDecorationLine), 'line-through');
+    assert.equal(await list.getAttribute('title'), tradeNumberProblem(view, 'want', 'clay', emptyHand(), asked));
     pastWanted++;
   }
 }
@@ -388,6 +401,13 @@ function shown(page: Page) {
       wanted: Array.from(
         document.querySelectorAll<HTMLSelectElement>('select[data-draft="want"]'),
         list => list.options.length - 1,
+      ),
+      // The resources the offer form won't let the player give. A list that has
+      // the focus stays one that can be opened until the page is drawn without
+      // it, so one with nothing left to choose counts.
+      locked: Array.from(
+        document.querySelectorAll<HTMLSelectElement>('select[data-draft="give"]'),
+        list => list.disabled || (list === document.activeElement && list.options.length === 1),
       ),
       // A refusal, a lost connection, moves the server lost, a page from another release.
       trouble: texts('.notice, .conn, .lost-moves'),
@@ -414,6 +434,8 @@ async function checkPages(): Promise<void> {
         outposts: view.corners.filter(corner => corner.owner !== null).length,
         paths: view.links.filter(link => link.owner !== null).length,
         wanted: view.phase === 'play' ? RESOURCES.map(() => mostWanted(view)) : [],
+        // With nothing chosen in the form, the ones the player has none of.
+        locked: view.phase === 'play' ? RESOURCES.map(resource => !view.hand[resource]) : [],
         trouble: [],
         overflows: false,
       },
@@ -492,6 +514,12 @@ const table: Table = {
     const list = asking.page.getByLabel('Request clay', { exact: true });
     const most = mostWanted(asking.view!);
     await choose(list, String(most));
+    // The builder is offering all it holds of a resource the building takes.
+    const spent = step.do === 'upgrade' ? 'grain' : 'clay';
+    const offered = seats[player].page.getByLabel(`Give ${spent}`, { exact: true });
+    // None to offer when a Progress Card pays for the Path.
+    const had = seats[player].view!.hand[spent];
+    if (had) await choose(offered, String(had));
     await move(player, `the ${step.do}`, async page => {
       // A click builds. One on an Outpost built this turn opens its panel instead,
       // to choose between a Town and picking it up.
@@ -503,6 +531,12 @@ const table: Table = {
     if (asking.view!.phase !== 'play') return;
     await checkWanted(asking, list, most);
     await choose(list, '0');
+    // The builder takes that number out. With none of the resource left the
+    // list has nothing to choose, and is still not shut under its player.
+    if (!had) return;
+    await choose(offered, '0');
+    assert.ok(!(await offered.isDisabled()), 'the list its player has just chosen from');
+    if (!seats[player].view!.hand[spent]) heldEmptied++;
   },
 
   pickUp: (player, step) =>
@@ -523,15 +557,19 @@ const table: Table = {
     }),
 
   async offer(player, give, want) {
-    // The other players each have a list of their own form open as the offer reaches their page.
+    // The other players each have a list of their own form open as the offer reaches their page:
+    // one that gives, or one that asks where its player has none to give, since that list can't be opened.
     const lists = seats
       .filter((_, other) => other !== player)
-      .map(seat => seat.page.getByLabel(`Give ${give}`, { exact: true }));
+      .map(seat => seat.page.getByLabel(`${seat.view!.hand[give] ? 'Give' : 'Request'} ${give}`, { exact: true }));
     const before: string[] = [];
     for (const list of lists) before.push(await hold(list));
     await move(player, 'the offer', async page => {
       await choose(page.getByLabel(`Give ${give}`, { exact: true }), '1');
       await choose(page.getByLabel(`Request ${want}`, { exact: true }), '1');
+      // What is on one side of the offer can't be chosen on the other.
+      assert.ok(await page.getByLabel(`Request ${give}`, { exact: true }).isDisabled());
+      assert.ok(await page.getByLabel(`Give ${want}`, { exact: true }).isDisabled());
       await button(page, 'Post offer').click();
     });
     for (const [i, list] of lists.entries()) await checkHeld(list, before[i], 'once another player’s offer came');
@@ -672,6 +710,7 @@ test('three players in three browsers play a whole game against the built server
     );
     assert.ok(redNotes > 0, 'no page showed a red note, so none was checked');
     assert.ok(pastWanted > 0, 'no page showed a number past what could be asked for, so none was checked');
+    assert.ok(heldEmptied > 0, 'no player emptied a list for a resource they had run out of, so none was checked');
     assert.ok(raidListHeld, 'no player chose another than the first to steal from, so no such list was held');
     assert.deepEqual(pageErrors, [], 'a page logged an error');
     assert.deepEqual(refusals, [], 'the server refused a move');

@@ -8,6 +8,8 @@ import {
   offerShortfalls,
   offersMoved,
   tradeAmountLimit,
+  tradeListLock,
+  tradeNumberProblem,
   tradeProblem,
   tradeShortfall,
 } from '../web/src/trade.ts';
@@ -84,6 +86,83 @@ test('an offer that asks for more than any hand holds can’t be posted, and say
   assert.match(problem(), /that many cards/);
   want.rock = 0;
   assert.deepEqual([problem(), red()], ['', false]);
+});
+
+test('a list with nothing to choose is locked and says why, but never one that shows a number', () => {
+  const s = fixture();
+  s.players[0].hand.grain = 1;
+  const v = viewFor(s, 0);
+  const give = { ...emptyHand(), clay: 2 };
+  const want = { ...emptyHand(), timber: 1, grain: 1 };
+  const kinds = ['clay', 'timber', 'fiber', 'grain', 'rock'] as const;
+  const locks = (side: 'give' | 'want', given = give, wanted = want) =>
+    kinds.map(r => tradeListLock(v, side, r, given, wanted));
+  // What is given can't be asked for too.
+  assert.deepEqual(locks('want'), ['You’re giving clay.', '', '', '', '']);
+  // What is asked for can't be given too, nor what the player has none of: said first, since it holds either way.
+  assert.deepEqual(locks('give'), [
+    '',
+    'You have no timber.',
+    'You have no fiber.',
+    'You’re asking for grain.',
+    'You have no rock.',
+  ]);
+  // With the form empty, only the lists of what the player has none of.
+  assert.deepEqual(locks('give', emptyHand(), emptyHand()).map(Boolean), [false, true, true, false, true]);
+  assert.deepEqual(locks('want', emptyHand(), emptyHand()), ['', '', '', '', '']);
+  // The cards offered are gone: the list still opens, to take its number out.
+  const spent = viewFor({ ...s, players: s.players.map((p, i) => (i ? p : { ...p, hand: emptyHand() })) }, 0);
+  assert.equal(tradeAmountLimit(spent, 'give', 'clay', give, want), 0);
+  assert.equal(tradeListLock(spent, 'give', 'clay', give, want), '');
+  assert.equal(tradeListLock(spent, 'give', 'fiber', give, want), 'You have no fiber.');
+  // Nobody having cards to ask for is said under the form; the lists that ask stay open.
+  s.players[1].hand.timber = 0;
+  s.players[2].hand.rock = 0;
+  assert.equal(tradeAmountLimit(viewFor(s, 0), 'want', 'rock', give, emptyHand()), 0);
+  assert.equal(tradeListLock(viewFor(s, 0), 'want', 'rock', give, emptyHand()), '');
+});
+
+test('a number that can’t be had any more says why, and no other does', () => {
+  const s = fixture();
+  s.turn = 0;
+  const give = { ...emptyHand(), clay: 3 };
+  const want = { ...emptyHand(), timber: 2, rock: 4 };
+  const why = (side: 'give' | 'want', resource: 'clay' | 'timber' | 'rock') =>
+    tradeNumberProblem(viewFor(s, 0), side, resource, give, want);
+  assert.deepEqual([why('give', 'clay'), why('want', 'timber'), why('want', 'rock')], ['', '', '']);
+  // A spends a clay, then the rest.
+  s.players[0].hand.clay = 2;
+  assert.equal(why('give', 'clay'), 'You have only 2 clay.');
+  s.players[0].hand.clay = 0;
+  assert.equal(why('give', 'clay'), 'You have no clay.');
+  // C spends a card: no hand holds the 4 asked of rock, and one still holds the 2 asked of timber.
+  s.players[2].hand.rock = 3;
+  assert.deepEqual(
+    [why('want', 'timber'), why('want', 'rock')],
+    ['', 'No one you can trade with has that many cards.'],
+  );
+  s.players[1].hand.timber = 0;
+  s.players[2].hand.rock = 0;
+  assert.equal(why('want', 'timber'), 'No one you can trade with has any cards.');
+  // A list that shows 0 has nothing to say of its number.
+  assert.equal(tradeNumberProblem(viewFor(s, 0), 'want', 'grain', give, want), '');
+  assert.equal(tradeNumberProblem(viewFor(s, 0), 'give', 'grain', give, want), '');
+});
+
+test('a player with no cards is told so, not asked to pick what to give', () => {
+  const s = fixture();
+  s.turn = 0;
+  s.players[0].hand = emptyHand();
+  const v = viewFor(s, 0);
+  const want = { ...emptyHand(), rock: 1 };
+  assert.equal(tradeProblem(v, emptyHand(), emptyHand()), 'You have no cards to give.');
+  assert.equal(tradeProblem(v, emptyHand(), want), 'You have no cards to give.');
+  assert.equal(tradeShortfall(v, emptyHand(), want), false, 'in grey: nothing in the form is missing');
+  // A number left in the form from before the cards went is still the first thing to put right.
+  assert.match(tradeProblem(v, { ...emptyHand(), clay: 1 }, want), /no longer/);
+  // With a card to give, the form asks for both sides as before.
+  s.players[0].hand.clay = 1;
+  assert.match(tradeProblem(viewFor(s, 0), emptyHand(), emptyHand()), /Pick what/);
 });
 
 test('offers still require owned resources and different resource types', () => {

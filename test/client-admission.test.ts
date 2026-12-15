@@ -3460,6 +3460,70 @@ test('an offer on its way keeps the form as sent, locked, until its answer: a re
   assert.deepEqual(list('Request clay'), { locked: false, chosen: '0' });
 });
 
+test('a list of the offer form with nothing to choose can’t be opened, and says why', async () => {
+  const game = adasTurn();
+  game.players[0].hand.rock = 0;
+  game.players[1].hand.clay = 3;
+  const table = await tablePage();
+  const { page } = table;
+  /** One of the form's lists: whether it can be opened, and what it says of itself if not. */
+  const list = (label: string) => {
+    const [, attributes] = new RegExp(`<select aria-label="${label}"([^>]*)>`).exec(page.app.innerHTML)!;
+    return { locked: attributes.includes(' disabled'), why: /title="([^"]*)"/.exec(attributes)?.[1] ?? '' };
+  };
+  table.show(game);
+  assert.deepEqual(list('Give rock'), { locked: true, why: 'You have no rock.' });
+  assert.deepEqual(list('Give timber'), { locked: false, why: '' });
+  assert.deepEqual(list('Request timber'), { locked: false, why: '' });
+  page.choose({ draft: 'give', resource: 'timber' }, '2');
+  assert.deepEqual(list('Request timber'), { locked: true, why: 'You’re giving timber.' });
+  page.choose({ draft: 'want', resource: 'clay' }, '1');
+  assert.deepEqual(list('Give clay'), { locked: true, why: 'You’re asking for clay.' });
+  page.choose({ draft: 'give', resource: 'timber' }, '0');
+  assert.deepEqual(list('Request timber'), { locked: false, why: '' });
+});
+
+test('a number whose cards are gone stays in its list, marked, and the list says why', async () => {
+  const game = adasTurn();
+  game.players[1].hand.clay = 3;
+  const table = await tablePage();
+  const { page } = table;
+  /** One of the form's lists: whether it is marked, what it says of itself, and the number it shows. */
+  const list = (label: string) => {
+    const [, classes, attributes, options] = new RegExp(
+      `<label class="([^"]*)"[^>]*><select aria-label="${label}"([^>]*)>(.*?)</select>`,
+    ).exec(page.app.innerHTML)!;
+    return {
+      marked: / past$/.test(classes) && !attributes.includes(' disabled'),
+      why: /title="([^"]*)"/.exec(attributes)?.[1] ?? '',
+      shown: /<option [^>]*selected[^>]*>([^<]*)</.exec(options)![1],
+    };
+  };
+  table.show(game);
+  page.choose({ draft: 'give', resource: 'timber' }, '2');
+  page.choose({ draft: 'want', resource: 'clay' }, '3');
+  assert.deepEqual(list('Give timber'), { marked: false, why: '', shown: '2' });
+  assert.deepEqual(list('Request clay'), { marked: false, why: '', shown: '3' });
+
+  // Ada is left one timber, and the only hand with cards is left two.
+  game.players[0].hand.timber = 1;
+  game.players[1].hand.clay = 2;
+  table.show(game);
+  assert.deepEqual(list('Give timber'), { marked: true, why: 'You have only 1 timber.', shown: '2' });
+  assert.deepEqual(list('Request clay'), {
+    marked: true,
+    why: 'No one you can trade with has that many cards.',
+    shown: '3',
+  });
+  assert.match(page.app.innerHTML, /data-act="offer" disabled>/);
+
+  page.choose({ draft: 'give', resource: 'timber' }, '1');
+  page.choose({ draft: 'want', resource: 'clay' }, '2');
+  assert.deepEqual(list('Give timber'), { marked: false, why: '', shown: '1' });
+  assert.deepEqual(list('Request clay'), { marked: false, why: '', shown: '2' });
+  assert.match(page.app.innerHTML, /data-act="offer">/);
+});
+
 test('an offer whose answer is lost with its connection stays in the form until the view back says it was posted', async () => {
   const game = adasTurn();
   game.players[1].hand.clay = 3;

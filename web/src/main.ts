@@ -1021,6 +1021,7 @@ function render(): void {
   const focused = document.activeElement as HTMLElement | null;
   const { draft: form, resource } = focused?.dataset ?? {};
   const focusKey = form ? `[data-draft="${form}"]${resource ? `[data-resource="${resource}"]` : ''}` : '';
+  ui.heldList = (form === 'give' || form === 'want') && resource ? `${form} ${resource}` : '';
   // The landing page re-renders when the connection or /status changes; keep what's been typed.
   const nameInput = app.querySelector<HTMLInputElement>('input[name="name"]');
   const typedName = nameInput?.value;
