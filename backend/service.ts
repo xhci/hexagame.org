@@ -162,7 +162,7 @@ const secret = () => randomBytes(16).toString('hex');
 /**
  * A new game's ID: the mark of the process that makes it, then 10 random
  * characters from an unambiguous alphabet (about 49 bits, unguessable enough
- * for a link that lives a few hours).
+ * for a link that lives a few days).
  */
 function newGameId(mark: string): string {
   return mark + Array.from(randomBytes(GAME_ID_RANDOM), b => PROCESS_MARKS[b % PROCESS_MARKS.length]).join('');
@@ -270,7 +270,7 @@ export class GameService {
   /** `create`: opens a new lobby with the sender in its first seat. */
   private create(connectionId: string, message: Message, now: number): void {
     const name = cleanName(message.name);
-    // Every game is kept for hours, so a network gets only so many.
+    // Every game is kept for days, so a network gets only so many.
     // Before canCreate, so a refusal here doesn't spend a pass from the line.
     if (!this.hasCreateBudget(connectionId)) throw new GameError(CREATING_TOO_FAST);
     // After validating: asking may spend a pass from the line.

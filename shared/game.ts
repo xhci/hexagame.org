@@ -79,7 +79,7 @@ export const COLOR_COUNT = MAX_PLAYERS;
 /** A player trade offer is withdrawn automatically this long after it is posted. */
 export const OFFER_TTL_MS = 60_000;
 /** A game is deleted this long after its last move... */
-export const IDLE_TTL_SECONDS = 6 * 60 * 60;
+export const IDLE_TTL_SECONDS = 48 * 60 * 60;
 /** ...or this long after someone wins. */
 export const FINISHED_TTL_SECONDS = 15 * 60;
 /** The log keeps this many lines, the latest. */

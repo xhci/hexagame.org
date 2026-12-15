@@ -232,7 +232,7 @@ export const TICKET_BURST = envLimit('TICKET_BURST', MAX_CONNECTIONS_PER_ADDRESS
 export const MESSAGES_PER_SECOND = envLimit('MESSAGES_PER_SECOND', 10);
 export const MESSAGE_BURST = envLimit('MESSAGE_BURST', 40);
 /**
- * New games one address may start. Each is kept for hours (IDLE_TTL_SECONDS),
+ * New games one address may start. Each is kept for two days (IDLE_TTL_SECONDS),
  * so without this one socket could fill the disk. A burst of 30 covers a
  * classroom starting at once; after that, one every 6 seconds.
  */

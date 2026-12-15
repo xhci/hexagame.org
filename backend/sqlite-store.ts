@@ -186,7 +186,7 @@ function rename(object: Record<string, unknown>, names: Record<string, string>):
  * sets: chain, patrol and special, then Connection, and path for a run of
  * them. Every game saved under either has `freeConnections`, which tells an
  * old game, and each rename acts only on a key that is there. Its log lines
- * take the current words too. A game is deleted 6 hours after its last save
+ * take the current words too. A game is deleted 48 hours after its last save
  * (IDLE_TTL_SECONDS), so this can go once every game has been saved by a
  * release that writes the current names.
  */

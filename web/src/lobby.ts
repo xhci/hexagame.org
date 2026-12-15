@@ -6,6 +6,7 @@ import {
   type GameView,
   type NumberLayout,
   BOT_PEOPLE_LIMIT,
+  IDLE_TTL_SECONDS,
   MAX_PLAYERS,
   MIN_PLAYERS,
   botProblem,
@@ -143,9 +144,9 @@ export function lobbyCard(v: GameView): string {
   return (
     '<div class="card lobby"><h2>Waiting for players</h2>' +
     '<section><h3>Invite players</h3>' +
-    `<div class="row"><input class="link" readonly value="${esc(inviteLink())}" aria-label="Invite link">` +
-    '<button data-act="copy">Copy</button></div>' +
-    '<p class="hint">The link stops working when the game ends, or after a few hours unused.</p>' +
+    `<div class="row invite"><input class="link" readonly value="${esc(inviteLink())}" aria-label="Invite link">` +
+    '<button class="primary" data-act="copy">Copy link</button></div>' +
+    `<p class="hint">The link stops working when the game ends, or after ${IDLE_TTL_SECONDS / 3600} hours unused.</p>` +
     // The other way to invite, for someone here. A full lobby hides it but
     // keeps its space: the start button must not jump up to where a color was.
     `<div class="same-device${room ? '' : ' full'}"><p class="hint">More than one person on this device?</p>` +

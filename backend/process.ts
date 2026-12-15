@@ -20,7 +20,7 @@ export const PROCESS_MARKS = 'abcdefghjkmnpqrstuvwxyz23456789';
 export const MAX_PROCESSES = PROCESS_MARKS.length;
 /**
  * The random characters of a game ID, after its mark: about 49 bits,
- * unguessable enough for a link that lives a few hours.
+ * unguessable enough for a link that lives a few days.
  */
 export const GAME_ID_RANDOM = 10;
 /** The hex digits of a ticket for the line, after its mark. */
