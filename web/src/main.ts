@@ -35,6 +35,8 @@ import {
   type Resource,
   GAME_GONE,
   NAME_TAKEN,
+  NOT_PLAYING,
+  PLAYER_HERE,
   REJOIN_GONE,
   RESOURCES,
   SEAT_MOVED,
@@ -182,6 +184,14 @@ const RESUME_MS = 60_000;
 const COVERED_NEWS_ORDER = ['.selection-panel', '.notice', '.trade-prompt', '.setup-prompt', '.resource-loss'] as const;
 /** The parts of the game's table that scroll by themselves, at one window size or another. */
 const SCROLLERS = ['.trade-prompt', '.sidebars', '.public-sidebar', '.personal-sidebar', '.log'];
+
+/**
+ * The refusals of a join that leave its form on the page, for another name:
+ * one that is taken in a lobby, and in a game that has started, where a name
+ * returns its player to their seat, one that nobody plays under or whose
+ * player is there.
+ */
+const ASKS_ANOTHER_NAME = [NAME_TAKEN, NOT_PLAYING, PLAYER_HERE];
 
 /** What the server sends over the socket (backend/service.ts). Any of it may carry the server's time. */
 type ServerMessage = { now?: number } & (
@@ -488,9 +498,21 @@ function attemptFailed(intent: ConnectionIntent, error: Error): void {
     // Only a 410 says the seat or link is gone; any other refusal leaves the
     // link standing, so it doesn't offer the browser's other seat.
     const gone = error instanceof QueueRequestError && error.status === 410;
+    // Its words say when the game went with it.
+    if (gone && error.message === GAME_GONE) return gameGone();
     if (gone && 'token' in intent.message) {
-      forget(tokenKey(intent.message.gameId), seatStore());
-      forget(nameKey(intent.message.gameId), seatStore());
+      // The game is there, and the seat is another browser's now: its player
+      // came back there. The form takes the page's place, with the server's
+      // words under it, and the player's name brings them back here.
+      const store = seatStore();
+      const name = load(nameKey(intent.message.gameId), store);
+      forget(tokenKey(intent.message.gameId), store);
+      forget(nameKey(intent.message.gameId), store);
+      if (name) save(formNameKey, name, store);
+      ui.view = null;
+      pollStatus();
+      render();
+      return;
     }
     if (gone && 'rejoin' in intent.message) refuseRejoin();
     ui.view = null;
@@ -619,8 +641,8 @@ function refused(reason: string): boolean {
     return true;
   }
   if (reason === REJOIN_GONE) refuseRejoin();
-  // A taken name is put right on the join form; anything else before we have a game ends the attempt.
-  if (!ui.view && reason !== NAME_TAKEN) ui.fatal = reason;
+  // A name the game can't seat is put right on the join form; anything else before we have a game ends the attempt.
+  if (!ui.view && !ASKS_ANOTHER_NAME.includes(reason)) ui.fatal = reason;
   else ui.notice = reason;
   // A create or join refused before we have a game (a dead link, a full
   // lobby): don't hold a connection open for nothing.
@@ -784,7 +806,7 @@ function joinNextGame(): void {
   render();
 }
 
-/** Saves the seat's player's name, for offering the seat by name after a spent rejoin link. */
+/** Saves the seat's player's name (storage.ts, nameKey). */
 function rememberName(next: GameView): void {
   const name = next.players[next.you].name;
   if (load(nameKey(next.id), seatStore()) !== name) save(nameKey(next.id), name, seatStore());

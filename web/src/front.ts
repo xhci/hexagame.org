@@ -161,11 +161,16 @@ export function landingPage(connection: ConnectionClient): string {
   );
 }
 
-/** What an invite link opens: the form that joins its game. */
+/**
+ * What a game's link opens in a browser that holds no seat in it: the form
+ * that joins the game. It is also the way back for a player whose browser
+ * has lost their seat, by the name they played under, so the hint says so.
+ */
 export function invitePage(connection: ConnectionClient): string {
+  const hint = 'No sign-up needed. Already playing? Enter the name you played under to get your seat back.';
   return (
     '<p class="lede">You’ve been invited to a game.</p>' +
-    nameForm(connection, 'join', 'Join game', 'No sign-up needed.') +
+    nameForm(connection, 'join', 'Join game', hint) +
     sampleBoard()
   );
 }

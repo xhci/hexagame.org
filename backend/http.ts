@@ -2,7 +2,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LINE_KINDS, PAGE_OUT_OF_DATE, type LineKind } from '../shared/admission.ts';
-import { REJOIN_GONE } from '../shared/game.ts';
+import { GAME_GONE, REJOIN_GONE, SEAT_GONE } from '../shared/game.ts';
 import { clientAddress, requestUrl, sameOrigin, type AddressRateLimit } from './connections.ts';
 import { MAX_REQUEST_BODY_BYTES } from './limits.ts';
 import { isTicket } from './process.ts';
@@ -14,6 +14,8 @@ export interface HttpDependencies {
   queue: Pick<AdmissionQueue, 'enter' | 'check' | 'leave'>;
   queueRequests: Pick<AddressRateLimit, 'take'>;
   ticketRequests: Pick<AddressRateLimit, 'has' | 'take'>;
+  /** Whether the game exists and has not expired. Asked only of a return that was refused, to say why. */
+  hasGame: (gameId: string) => boolean;
   holdsSeat: (gameId: string, token: string) => boolean;
   /** Whether `rejoin` is the rejoin code of a player who is away from the game. */
   canRejoin: (gameId: string, rejoin: string) => boolean;
@@ -98,7 +100,8 @@ async function handleQueue(
   url: URL,
   dependencies: HttpDependencies,
 ): Promise<void> {
-  const { queue, queueRequests, ticketRequests, holdsSeat, canRejoin, release, elsewhere = () => false } = dependencies;
+  const { queue, queueRequests, ticketRequests, hasGame, holdsSeat, canRejoin, release } = dependencies;
+  const { elsewhere = () => false } = dependencies;
   const address = clientAddress(request);
   const tooMany = () =>
     json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
@@ -135,7 +138,11 @@ async function handleQueue(
       if (token ? !holdsSeat(gameId, token) : !canRejoin(gameId, rejoin)) {
         ticketRequests.take(address);
         // 410, not 403: a client forgets its seat only when it is really gone.
-        return json(response, 410, { error: token ? 'You don’t hold a seat in that game.' : REJOIN_GONE });
+        // Its words say which is gone. With the game, the page has nothing
+        // to offer. With only the seat, taken back from another browser,
+        // the page asks for the player's name, which brings them back.
+        const error = !hasGame(gameId) ? GAME_GONE : token ? SEAT_GONE : REJOIN_GONE;
+        return json(response, 410, { error });
       }
       seat = token ? `${gameId}:${token}` : `${gameId}:rejoin:${rejoin}`;
     }

@@ -41,7 +41,11 @@ export const tokenKey = (id: string) => `hexagame:token:${id}`;
 export const movesKey = (id: string) => `hexagame:moves:${id}`;
 /** Marks a tab that keeps its own seat, so a reload looks in sessionStorage. */
 export const tabKey = (id: string) => `hexagame:tab:${id}`;
-/** The name of the player whose seat is saved, for offering that seat by name after a spent rejoin link. */
+/**
+ * The name of the player whose seat is saved, for offering that seat by name
+ * after a spent rejoin link, and for the form that returns the player by name
+ * once another browser holds the seat.
+ */
 export const nameKey = (id: string) => `hexagame:name:${id}`;
 /**
  * One-time codes the lobby's button issued for tabs it opened, space-separated,

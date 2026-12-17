@@ -21,6 +21,7 @@ import {
   type Action,
   type GameState,
   type NumberLayout,
+  type Player,
   type Rng,
   FINISHED_TTL_SECONDS,
   GAME_GONE,
@@ -28,6 +29,8 @@ import {
   GameError,
   IDLE_TTL_SECONDS,
   NAME_TAKEN,
+  NOT_PLAYING,
+  PLAYER_HERE,
   REJOIN_GONE,
   SEAT_MOVED,
   addPlayer,
@@ -39,6 +42,7 @@ import {
   newGame,
   nextOfferExpiry,
   privateView,
+  seatNamed,
   seatProblem,
   sharedView,
   viewFor,
@@ -84,6 +88,8 @@ export {
   IDLE_TTL_SECONDS,
   JOINING_PAUSED,
   NO_NEW_GAMES_HERE,
+  NOT_PLAYING,
+  PLAYER_HERE,
   REJOIN_GONE,
   SEAT_MOVED,
 };
@@ -110,8 +116,9 @@ export interface Limits {
    */
   canCreateFromGame?: (connectionId: string) => boolean;
   /**
-   * Whether this connection may take a new seat in a game now. Returning to
-   * a seat you hold is always allowed.
+   * Whether this connection may take a new seat in a game now, or return to
+   * one on the word of a name. Returning to a seat you hold, with its token
+   * or a rejoin link, is always allowed.
    */
   canTakeNewSeat?: (connectionId: string) => boolean;
   /** Which of the machine's game processes this is (backend/process.ts). Defaults to the only one. */
@@ -158,6 +165,17 @@ export interface UpdateEvent {
 
 /** A seat token or rejoin code: 128 random bits. */
 const secret = () => randomBytes(16).toString('hex');
+
+/**
+ * Gives a seat a new token and returns it, for a player who comes back
+ * without the old one. The browser they left can no longer take the seat
+ * back, nor may the one that has it now take the seat in the lobby this
+ * player opened from here.
+ */
+function newToken(player: Player): string {
+  delete player.nextToken;
+  return (player.token = secret());
+}
 
 /**
  * A new game's ID: the mark of the process that makes it, then 10 random
@@ -352,7 +370,9 @@ export class GameService {
   /**
    * `join`: seats the sender in a game. A token brings a player back to the
    * seat it belongs to, and a rejoin code to the seat of a player who is
-   * away; anyone else takes a new seat under the name they give.
+   * away. Anyone else gives a name. That of a player who is away brings
+   * them back to their seat, from a browser that has lost its token; any
+   * other takes a new seat, while the game is still a lobby.
    */
   private join(connectionId: string, message: Message, now: number): void {
     // Not `String(...)`: that throws on some values JSON can carry.
@@ -381,14 +401,8 @@ export class GameService {
         // A new token, so the browser the player left can't take the
         // seat back, unless this is that browser: holding the token
         // shows it, and it keeps the token its other tabs look for.
-        if (heldToken && heldToken === game.players[player].token) {
-          seatToken = heldToken;
-        } else {
-          seatToken = game.players[player].token = secret();
-          // Nor may the link's opener take the seat in the lobby this
-          // player opened from here.
-          delete game.players[player].nextToken;
-        }
+        const same = heldToken && heldToken === game.players[player].token;
+        seatToken = same ? heldToken : newToken(game.players[player]);
       } else if (player < 0 && held?.gameId === gameId) {
         // Already seated here: it keeps that seat. Otherwise one
         // connection could fill a lobby by joining under new names.
@@ -396,15 +410,35 @@ export class GameService {
         seatToken = game.players[player].token;
       } else if (player < 0) {
         const name = cleanName(message.name);
-        const problem = seatProblem(game);
-        if (problem) throw new GameError(problem);
-        if (nameTaken(game, name)) throw new GameError(NAME_TAKEN);
-        // Returning players get the last of the room; newcomers wait.
-        // Asked last, once the seat can be taken: asking may spend a pass from the line.
-        if (!this.canTakeNewSeat(connectionId)) throw new GameError(JOINING_PAUSED);
-        seatToken = secret();
-        player = addPlayer(game, name, seatToken);
-        added = true;
+        const named = seatNamed(game, name);
+        if (named >= 0 && game.players[named].conn === null) {
+          // The name of a player who is away brings them back from a
+          // browser without their token: another device, or one whose
+          // storage was cleared. Whoever has the game's link and the name
+          // gets the seat, as whoever has a rejoin link does, and like a
+          // link it never takes a seat from a player who is here. In a
+          // lobby too: there a player sent off to choose another name
+          // would leave a seat nobody is in, which the game then waits on.
+          //
+          // A name is no proof of a seat, so this connection waits its
+          // turn as a newcomer does. Asked last, as for a new seat.
+          if (!this.canTakeNewSeat(connectionId)) throw new GameError(JOINING_PAUSED);
+          player = named;
+          // A new token, as for a rejoin link opened in another browser.
+          seatToken = newToken(game.players[player]);
+        } else {
+          // Nobody new sits down once a game has started.
+          if (game.phase !== 'lobby') throw new GameError(named >= 0 ? PLAYER_HERE : NOT_PLAYING);
+          const problem = seatProblem(game);
+          if (problem) throw new GameError(problem);
+          if (nameTaken(game, name)) throw new GameError(NAME_TAKEN);
+          // Returning players get the last of the room; newcomers wait.
+          // Asked last, once the seat can be taken: asking may spend a pass from the line.
+          if (!this.canTakeNewSeat(connectionId)) throw new GameError(JOINING_PAUSED);
+          seatToken = secret();
+          player = addPlayer(game, name, seatToken);
+          added = true;
+        }
       }
       // A link copied during one absence doesn't work in the next.
       game.players[player].rejoin = secret();
@@ -618,6 +652,11 @@ export class GameService {
       seat.player = player;
       this.synced.delete(connectionId);
     }
+  }
+
+  /** Whether game `gameId` exists and has not expired, for telling a seat that is gone from a game that is. */
+  hasGame(gameId: string, now: number): boolean {
+    return !!this.store.getGame(gameId, now);
   }
 
   /** Whether `token` holds a seat in game `gameId`, for players asking to wait in line to return to it. */
