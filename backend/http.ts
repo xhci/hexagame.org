@@ -12,6 +12,7 @@ import { serveAsset, type Asset } from './static-site.ts';
 export interface HttpDependencies {
   assets: ReadonlyMap<string, Asset>;
   queue: Pick<AdmissionQueue, 'enter' | 'check' | 'leave'>;
+  /** Requests to the line, and questions about a game (GET /status?game=), from one address. */
   queueRequests: Pick<AddressRateLimit, 'take'>;
   ticketRequests: Pick<AddressRateLimit, 'has' | 'take'>;
   /** Whether the game exists and has not expired. Asked only of a return that was refused, to say why. */
@@ -62,6 +63,11 @@ function json(response: ServerResponse, status: number, value: unknown): void {
     .end(JSON.stringify(value));
 }
 
+/** Turns away a request from an address that has made too many lately. */
+function tooMany(response: ServerResponse): void {
+  json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
+}
+
 /** Reads a small JSON request body, or null if it's missing, too big or not JSON. */
 async function readJson(
   request: IncomingMessage,
@@ -108,16 +114,14 @@ async function handleQueue(
   const { queue, queueRequests, ticketRequests, hasGame, holdsSeat, canRejoin, release } = dependencies;
   const { elsewhere = () => false } = dependencies;
   const address = clientAddress(request);
-  const tooMany = () =>
-    json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
-  if (!queueRequests.take(address)) return tooMany();
+  if (!queueRequests.take(address)) return tooMany(response);
   const ticket = url.pathname.slice('/queue/'.length);
   if (url.pathname === '/queue' && request.method === 'POST') {
     const kind = url.searchParams.get('kind') as LineKind;
     if (!LINE_KINDS.includes(kind)) return json(response, 400, { error: 'kind must be create, join or return' });
     // Only a ticket given out, or a seat check that fails, spends the budget:
     // a refusal from the line mustn't slow a shared address coming back.
-    if (!ticketRequests.has(address)) return tooMany();
+    if (!ticketRequests.has(address)) return tooMany(response);
     // Returns go to the front of the line and hold room while they wait, so
     // only someone who holds a seat may take one, and a seat gets one ticket.
     let seat: string | undefined;
@@ -205,8 +209,17 @@ async function serve(
     // game, and is also told whether it has started and who is away from
     // it: a player back without their seat chooses themselves from those.
     // Whoever has the link learns those names, as they would by joining.
+    //
+    // That answer reads the game, and says whether there is one, so the
+    // question counts against the address's requests to the line, whatever
+    // the answer. Without a limit, anyone could test made-up IDs as fast as
+    // the server answers, to find a game and take an away player's seat.
+    // Only a GET of a game this process holds asks; a HEAD has no answer.
     const named = url.searchParams.get('game');
-    const game = named && !dependencies.elsewhere?.(named) ? dependencies.awaySeats(named) : null;
+    const asked = named && request.method === 'GET' && !dependencies.elsewhere?.(named) ? named : null;
+    // The page keeps what it last heard until a later question gets through.
+    if (asked && !dependencies.queueRequests.take(clientAddress(request))) return tooMany(response);
+    const game = asked ? dependencies.awaySeats(asked) : null;
     const body = JSON.stringify(game ? { ...dependencies.status(), game } : dependencies.status());
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);

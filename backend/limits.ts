@@ -32,7 +32,7 @@
 //   MAX_CONNECTIONS_PER_ADDRESS  open WebSockets allowed from one client address (default 50)
 //   MAX_TICKETS_PER_ADDRESS      places in the waiting line allowed from one client address (default 20)
 //   MAX_RATE_LIMITED_ADDRESSES   client addresses each rate limit remembers (default 10000)
-//   QUEUE_REQUESTS_PER_SECOND    requests to the line from one address
+//   QUEUE_REQUESTS_PER_SECOND    requests to the line, and questions about a game, from one address
 //                                (default half of MAX_TICKETS_PER_ADDRESS: 10)
 //   QUEUE_REQUEST_BURST          and how many at once (default 5 times MAX_TICKETS_PER_ADDRESS: 100)
 //   TICKETS_PER_MINUTE           tickets one address may take (default MAX_TICKETS_PER_ADDRESS: 20)
@@ -203,15 +203,19 @@ export const MAX_RATE_LIMITED_ADDRESSES = envLimit('MAX_RATE_LIMITED_ADDRESSES',
 // ----------------------------------------------------------------- rates ---
 
 /**
- * Requests to the line (/queue) one address may make. These are plain HTTP,
- * so the per-socket message limit doesn't cover them. They scale with the
- * per-address limits unless they are set themselves, so raising those for
- * a load test raises these too.
+ * Requests to the line (/queue) one address may make, counted together with
+ * the questions a game's link asks about its game (GET /status?game=). These
+ * are plain HTTP, so the per-socket message limit doesn't cover them. They
+ * scale with the per-address limits unless they are set themselves, so
+ * raising those for a load test raises these too.
  *
  * Any request: an address's tickets each ask about their place every 12
  * seconds at the soonest, so a full share of 20 makes under 2 requests a
- * second. 10 a second with bursts of 100 leaves room for everyone arriving
- * at once and still stops a flood.
+ * second, and a link to a game that has started asks about it every 6
+ * seconds at the soonest. 10 a second with bursts of 100 leaves room for
+ * everyone arriving at once and still stops a flood. It also keeps anyone
+ * from testing made-up game IDs faster than that: an answer about a game
+ * says whether it exists.
  *
  * Taking a ticket: as many at once as the address may have connections, so
  * all of them can come back after a restart, then one every 3 seconds. A

@@ -112,6 +112,8 @@ function browser(
   let queueError = 'Queue request refused.';
   /** What the server says of the page's game when asked what it is pausing, if it says anything. */
   let gameSeats: AwaySeats | undefined;
+  /** The HTTP status of the answer to that question. */
+  let statusHttpStatus = 200;
   /** Whether requests for a place in line go unanswered, as on a stalled connection. */
   let queueStalled = false;
   /** Every page drawn, in turn, for what showed only for a moment. */
@@ -224,7 +226,7 @@ function browser(
       requests.push(url);
       bodies.push(init?.body as string | undefined);
       const asksStatus = url === '/status' || url.startsWith('/status?');
-      const status = asksStatus ? 200 : queueHttpStatus;
+      const status = asksStatus ? statusHttpStatus : queueHttpStatus;
       if (!asksStatus && queueStalled) return new Promise(() => {});
       if (status === 0) throw new TypeError('Load failed'); // Safari's wording for an unreachable server
       // As the server does: only the answer to taking a ticket says the release.
@@ -234,11 +236,11 @@ function browser(
         ok: status === 200,
         status,
         json: async () =>
-          asksStatus
-            ? { creating: true, joining: true, ...(gameSeats && { game: gameSeats }) }
-            : status === 200
-              ? taken
-              : { error: queueError },
+          status !== 200
+            ? { error: queueError }
+            : asksStatus
+              ? { creating: true, joining: true, ...(gameSeats && { game: gameSeats }) }
+              : taken,
       };
     },
   });
@@ -282,6 +284,10 @@ function browser(
      */
     seats(started: boolean, ...away: string[]) {
       gameSeats = { started, away: away.map((name, color) => ({ name, color })) };
+    },
+    /** Answers the question of what is paused, and about the page's game, with this HTTP status. */
+    answerStatus(status: number) {
+      statusHttpStatus = status;
     },
     /** Presses the button for one of the players who are away, to return as them. */
     returnAs(name: string) {
@@ -864,6 +870,31 @@ test('the link of a game that has started offers the seats of the players who ar
   full.later(8000);
   assert.equal(await full.step(), 8000, 'sooner than an invite asks what is paused');
   assert.deepEqual(awayButtons(full.app.innerHTML), ['Ada']);
+});
+
+test('a question about its game turned away for asking too often leaves the page as it was until one gets through', async () => {
+  const page = browser('join');
+  page.seats(true, 'Ada', 'Bo');
+  page.look('back');
+  await flush();
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Ada', 'Bo']);
+  const shown = page.app.innerHTML;
+  const asked = () => page.requests.filter(url => url === '/status?game=game').length;
+  const before = asked();
+
+  // The network has asked too often: the answer is a refusal, which the page doesn't take for
+  // a game nobody is away from, or one that isn't there.
+  page.answerStatus(429);
+  page.seats(true, 'Bo');
+  page.later(8000);
+  await page.step();
+  assert.equal(asked(), before + 1, 'it asked again');
+  assert.equal(page.app.innerHTML, shown, 'and nothing on the page moved');
+
+  page.answerStatus(200);
+  page.later(8000);
+  await page.step();
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Bo'], 'the next answer that gets through is shown');
 });
 
 test('a join that finds its game started gives way to the seats of the players who are away', async () => {
