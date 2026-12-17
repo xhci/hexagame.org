@@ -14,6 +14,8 @@ import {
   IDLE_TTL_SECONDS,
   JOINING_PAUSED,
   NO_NEW_GAMES_HERE,
+  NOT_PLAYING,
+  PLAYER_HERE,
   REJOIN_GONE,
   SEAT_MOVED,
   type Limits,
@@ -168,7 +170,7 @@ test('create, join by link, and start', () => {
   assert.equal(net.view('c1').moves, moves);
 
   net.say('c3', { action: 'join', gameId, name: 'Cy' });
-  assert.match(net.last('c3', 'error').message, /started/);
+  assert.equal(net.last('c3', 'error').message, NOT_PLAYING, 'nobody new sits down once it has started');
   net.say('c4', { action: 'join', gameId: 'nope', name: 'Cy' });
   assert.match(net.last('c4', 'error').message, /no longer exists/);
 });
@@ -498,6 +500,9 @@ test('a pass from the line is asked for only once the create or join can go ahea
   assert.equal(net.service.holdsSeat(gameId, 'not-a-real-token', net.now()), false);
   assert.equal(net.service.holdsSeat(gameId, '', net.now()), false);
   assert.equal(net.service.holdsSeat('nope', token, net.now()), false);
+  assert.equal(net.service.hasGame(gameId, net.now()), true);
+  assert.equal(net.service.hasGame('nope', net.now()), false);
+  assert.equal(net.service.hasGame(gameId, net.now() + IDLE_TTL_SECONDS), false, 'nor is one that has expired there');
 });
 
 test('after a restart, players who have not come back are away and get nothing', () => {
@@ -891,6 +896,132 @@ test('a rejoin link never takes the seat of a player who is back, and a returnin
   assert.equal(net.service.canRejoin('nope', code, net.now()), false);
 });
 
+test('a player whose browser lost its token returns to a started game by the name they played under', () => {
+  const { net, gameId, token } = gameWithBoAway();
+  const { players, log, moves } = net.view('c1');
+
+  // From the game's plain link, in a browser that holds nothing: a name is all it can give.
+  net.say('phone', { action: 'join', gameId, name: ' bo\u200B ' });
+  const joined = net.last('phone', 'joined');
+  assert.equal(net.last('phone', 'state').state.you, 1, 'the name, cleaned and whatever its case, has Bo’s seat');
+  assert.notEqual(joined.token, token, 'under a new token, as a rejoin link gives');
+  assert.equal(net.service.holdsSeat(gameId, token, net.now()), false, 'the browser Bo left can’t take it back');
+  assert.equal(net.service.holdsSeat(gameId, joined.token, net.now()), true);
+  assert.deepEqual(net.view('phone'), net.truth('phone'));
+
+  // To the others Bo is back, and nothing else has changed: no seat, no line of the log, no move.
+  assert.deepEqual(net.view('c1').players, [players[0], { ...players[1], connected: true, rejoin: null }, players[2]]);
+  assert.deepEqual(net.view('c1').log, log);
+  assert.equal(net.view('c1').moves, moves);
+  assert.deepEqual(net.view('c1'), net.truth('c1'));
+
+  // The seat is Bo's to play from there, and to come back to with the new token.
+  net.drop('phone');
+  net.say('phone2', { action: 'join', gameId, token: joined.token });
+  assert.equal(net.last('phone2', 'state').state.you, 1);
+});
+
+test('a name returns nobody to a seat whose player is there, to a bot’s seat, or to one nobody has', () => {
+  const { net, gameId } = gameWithBoAway();
+  const game = () => net.store.getGame(gameId, net.now())!;
+
+  // Ada is in the game: whoever gives her name is not her.
+  const heard = net.count('c1');
+  net.say('other', { action: 'join', gameId, name: 'Ada' });
+  assert.equal(net.last('other', 'error').message, PLAYER_HERE);
+  assert.equal(net.service.isSeated('other'), false);
+  assert.equal(game().players[0].conn, 'c1', 'Ada keeps the seat');
+  assert.equal(net.count('c1'), heard, 'and hears nothing of it');
+
+  // Nobody plays under this name, and nobody new sits down in a game that has started.
+  net.say('other', { action: 'join', gameId, name: 'Di' });
+  assert.equal(net.last('other', 'error').message, NOT_PLAYING);
+  net.say('other', { action: 'join', gameId, name: '' });
+  assert.equal(net.last('other', 'error').message, 'Choose a name first.');
+  assert.equal(net.service.isSeated('other'), false);
+  assert.equal(game().players.length, 3);
+  assert.equal(game().players[1].conn, null, 'Bo is still away');
+
+  // A bot is never away, and its seat is the server's.
+  const bots = harness();
+  bots.say('c1', { action: 'create', name: 'Ada' });
+  const lobby = bots.last('c1', 'joined').gameId;
+  bots.say('c1', { action: 'addBot' });
+  bots.say('c1', { action: 'addBot' });
+  const bot = bots.view('c1').players[1];
+  assert.equal(bot.bot, true);
+  bots.say('c1', { action: 'start' });
+  bots.say('other', { action: 'join', gameId: lobby, name: bot.name });
+  assert.equal(bots.last('other', 'error').message, NOT_PLAYING);
+  assert.equal(bots.service.isSeated('other'), false);
+});
+
+test('in a lobby too a name returns its player while they are away, and is only taken while they are there', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId } = net.last('c1', 'joined');
+  for (const [i, name] of ['Bo', 'Cy', 'Di'].entries()) net.say(`c${i + 2}`, { action: 'join', gameId, name });
+  const { token } = net.last('c2', 'joined');
+  const { color } = net.view('c1').players[1];
+
+  // Bo is there: the name is taken, and with the lobby full there is no seat under another.
+  net.say('phone', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.last('phone', 'error').message, 'This game is full.');
+
+  // Bo opened the link where it was sent, then again in a browser of their own. Under another
+  // name Bo would leave a seat nobody is in, for the game to wait on once it starts.
+  net.drop('c2');
+  net.say('phone', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.last('phone', 'state').state.you, 1, 'the seat Bo had, though the lobby is full');
+  assert.deepEqual(
+    net.view('c1').players.map(p => [p.name, p.connected]),
+    [
+      ['Ada', true],
+      ['Bo', true],
+      ['Cy', true],
+      ['Di', true],
+    ],
+  );
+  assert.equal(net.view('c1').players[1].color, color);
+  assert.equal(net.service.holdsSeat(gameId, token, net.now()), false);
+  assert.deepEqual(net.view('c1'), net.truth('c1'));
+
+  // With room in the lobby, the name of a player who is there is taken, as ever.
+  const roomy = harness();
+  roomy.say('c1', { action: 'create', name: 'Ada' });
+  const lobby = roomy.last('c1', 'joined').gameId;
+  roomy.say('c2', { action: 'join', gameId: lobby, name: 'Ada' });
+  assert.equal(roomy.last('c2', 'error').message, NAME_TAKEN);
+  roomy.say('c2', { action: 'join', gameId: lobby, name: 'Ada L' });
+  assert.equal(roomy.last('c2', 'state').state.you, 1);
+});
+
+test('a return by name waits its turn as a newcomer does, and is asked for its pass only once the seat can be had', () => {
+  let newSeats = false;
+  let asked = 0;
+  const net = harness({ canTakeNewSeat: () => (asked++, newSeats) });
+  // A game from before the server got busy, with Bo away from it.
+  const { net: quiet, gameId, token } = gameWithBoAway();
+  net.store.insertGame(quiet.store.getGame(gameId, quiet.now())!, net.now() + 3600);
+
+  for (const name of ['Di', '', 'Bo']) net.say('phone', { action: 'join', gameId, name });
+  assert.equal(net.last('phone', 'error').message, JOINING_PAUSED);
+  assert.equal(asked, 1, 'a name that returns nobody uses up no pass');
+  assert.equal(net.service.isSeated('phone'), false);
+  assert.equal(net.service.holdsSeat(gameId, token, net.now()), true, 'and the seat keeps its token');
+
+  // The browser that holds the seat's token never waits.
+  net.say('c2', { action: 'join', gameId, token });
+  assert.equal(net.last('c2', 'state').state.you, 1);
+  assert.equal(asked, 1);
+  net.drop('c2');
+
+  newSeats = true;
+  net.say('phone', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.last('phone', 'state').state.you, 1);
+  assert.equal(asked, 2);
+});
+
 // ---- several game processes on one machine ----
 
 test("a process marks the games it makes, and never says another process's game is gone", () => {
@@ -1066,6 +1197,24 @@ test('a page that missed the answer to its Play again gets its lobby seat back f
   assert.equal(net.view('c9').nextToken, undefined);
   assert.equal(net.store.getGame(gameId, net.now())!.players[0].nextToken, undefined);
   assert.equal(net.view('c1c').players[0].connected, true, 'Ada keeps her seat in the lobby');
+});
+
+test('a name returns a player to a finished game too, without the key to the lobby they opened from it', () => {
+  const net = harness();
+  const gameId = finishedGame(net);
+  net.say('c1', { action: 'playAgain' });
+  const lobbyId = net.last('c1', 'joined').gameId;
+  assert.ok(net.store.getGame(gameId, net.now())!.players[0].nextToken);
+
+  // Ada is in the lobby, and so away from the finished game. Whoever gives her name there may
+  // not be her.
+  net.say('c9', { action: 'join', gameId, name: 'Ada' });
+  assert.equal(net.view('c9').you, 0);
+  assert.equal(net.view('c9').phase, 'over');
+  assert.deepEqual(net.view('c9').nextGame, { id: lobbyId, by: 0 });
+  assert.equal(net.view('c9').nextToken, undefined);
+  assert.equal(net.store.getGame(gameId, net.now())!.players[0].nextToken, undefined);
+  assert.equal(net.view('c1').players[0].connected, true, 'Ada keeps her seat in the lobby');
 });
 
 test('two Play again clicks at once open one lobby', () => {

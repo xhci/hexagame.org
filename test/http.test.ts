@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { gzipSync, brotliCompressSync } from 'node:zlib';
 import { createHttpHandler, type HttpDependencies } from '../backend/http.ts';
 import { loadSite, siteRelease } from '../backend/static-site.ts';
+import { GAME_GONE, SEAT_GONE } from '../shared/game.ts';
 
 async function fixture(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'hexagame-http-'));
@@ -51,6 +52,7 @@ async function fixture(t: TestContext) {
         return true;
       },
     },
+    hasGame: gameId => gameId === 'game',
     holdsSeat: (gameId, token) => gameId === 'game' && token === 'secret',
     canRejoin: (gameId, rejoin) => gameId === 'game' && rejoin === 'code',
     status: () => ({ creating: false, joining: true }),
@@ -142,7 +144,9 @@ test('static routes preserve compression, conditional caching, HEAD, and securit
 test('queue routes validate returns, poll and release tickets, and enforce origin and rate limits', async t => {
   const f = await fixture(t);
   assert.equal((await f.send('/queue?kind=invalid', 'POST')).status, 400);
-  assert.equal((await f.send('/queue?kind=return', 'POST', {}, '{}')).status, 410, 'a seat that is gone');
+  const noGame = await f.send('/queue?kind=return', 'POST', {}, '{}');
+  assert.equal(noGame.status, 410, 'a seat that is gone');
+  assert.equal(JSON.parse(noGame.body.toString()).error, GAME_GONE, 'with its game');
   assert.equal(f.ticketsTaken(), 1, 'a failed seat check spends from the ticket budget');
   const entered = await f.send(
     '/queue?kind=return',
@@ -164,6 +168,18 @@ test('queue routes validate returns, poll and release tickets, and enforce origi
   assert.equal(spent.status, 410);
   assert.match(JSON.parse(spent.body.toString()).error, /rejoin link no longer works/);
   assert.equal(f.ticketsTaken(), 4, 'a spent code spends from the budget like a failed seat check');
+  // Each refusal says what is gone: the page offers a way back only into a game that is there.
+  const refusals = [
+    [{ gameId: 'game', token: 'stale' }, SEAT_GONE],
+    [{ gameId: 'expired', token: 'secret' }, GAME_GONE],
+    [{ gameId: 'expired', rejoin: 'code' }, GAME_GONE],
+  ] as const;
+  for (const [body, error] of refusals) {
+    const refused = await f.send('/queue?kind=return', 'POST', {}, JSON.stringify(body));
+    assert.equal(refused.status, 410);
+    assert.equal(JSON.parse(refused.body.toString()).error, error);
+  }
+  assert.equal(f.ticketsTaken(), 7);
   f.entered.length = 0;
   assert.equal(JSON.parse(entered.body.toString()).ticket, f.ticket);
   const admitted = await f.send(`/queue/${f.ticket}`);
@@ -171,10 +187,10 @@ test('queue routes validate returns, poll and release tickets, and enforce origi
   assert.equal((await f.send(`/queue/a${'b'.repeat(32)}`)).status, 404);
   assert.equal((await f.send(`/queue/${f.ticket}`, 'DELETE')).status, 204);
   assert.deepEqual(f.deleted, [f.ticket]);
-  assert.equal(f.ticketsTaken(), 4, 'so does a ticket given out');
+  assert.equal(f.ticketsTaken(), 7, 'so does a ticket given out');
   f.dependencies.queue.enter = () => 'too-many-from-address';
   assert.equal((await f.send('/queue?kind=create', 'POST')).status, 429);
-  assert.equal(f.ticketsTaken(), 4, 'a refusal from the line does not');
+  assert.equal(f.ticketsTaken(), 7, 'a refusal from the line does not');
   assert.equal((await f.send('/queue?kind=create', 'POST', { origin: 'https://another.example' })).status, 403);
   f.pauseRequests();
   assert.equal((await f.send('/queue?kind=create', 'POST')).status, 429);

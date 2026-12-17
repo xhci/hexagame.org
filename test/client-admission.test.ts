@@ -7,8 +7,12 @@ import { TRY_AGAIN_LATER, GAME_IDLE, JOIN_TIMEOUT, type LineStatus } from '../sh
 import {
   GAME_GONE,
   MAX_PLAYERS,
+  NAME_TAKEN,
+  NOT_PLAYING,
+  PLAYER_HERE,
   REJOIN_GONE,
   RESOURCES,
+  SEAT_GONE,
   addPlayer,
   applyAction,
   cornerOpen,
@@ -103,6 +107,8 @@ function browser(
     reloads = 0;
   let queueStatus: LineStatus = { ticket: 'ticket', go: true, reservedForMs: 20_000 };
   let queueHttpStatus = 200;
+  /** What a refusal of a queue request says. */
+  let queueError = 'Queue request refused.';
   /** Whether requests for a place in line go unanswered, as on a stalled connection. */
   let queueStalled = false;
   /** Every page drawn, in turn, for what showed only for a moment. */
@@ -225,7 +231,7 @@ function browser(
         ok: status === 200,
         status,
         json: async () =>
-          asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: 'Queue request refused.' },
+          asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: queueError },
       };
     },
   });
@@ -255,9 +261,13 @@ function browser(
     waitInLine() {
       queueStatus = { ticket: 'ticket', position: 1, checkAgainMs: 15_000 };
     },
-    /** Answers queue requests with this HTTP status, or fails them as unreachable with 0. */
-    failQueue(status: number) {
+    /**
+     * Answers queue requests with this HTTP status, or fails them as
+     * unreachable with 0. A refusal says `error`.
+     */
+    failQueue(status: number, error = 'Queue request refused.') {
       queueHttpStatus = status;
+      queueError = error;
     },
     /** Leaves requests for a place in line unanswered from here on. */
     stallQueue() {
@@ -334,8 +344,9 @@ function browser(
       await flush();
       return time - started;
     },
-    async submit() {
-      listeners.get('submit')!({ preventDefault() {}, target: { dataset: { form: kind } } });
+    /** Sends the name form the page shows: its own kind's, unless the page has come to show another. */
+    async submit(form: string = kind) {
+      listeners.get('submit')!({ preventDefault() {}, target: { dataset: { form } } });
       await flush();
     },
     /** Clicks a `data-act` button and returns it, to be clicked again. */
@@ -706,6 +717,96 @@ test('a seat the server no longer holds is forgotten', async () => {
   assert.equal(page.storage.has('hexagame:name:game'), false, 'nor is its player’s name kept');
 });
 
+/** The browser holds Ada's seat in the game. */
+const adaSeat: [string, string][] = [
+  ['hexagame:token:game', 'secret'],
+  ['hexagame:name:game', 'Ada'],
+];
+
+test('a seat that another browser has taken back gives way to the form, which returns its player by name', async () => {
+  const page = browser('return', '#g=game', { browser: adaSeat });
+  await flush();
+  page.sockets[0].open();
+  page.joined(page.sockets[0]);
+  assert.match(page.app.innerHTML, /Waiting for players/);
+  // The connection drops, and by the time the page asks to come back its player has returned
+  // from another browser: this one's token is no longer the seat's.
+  page.sockets[0].close(1006);
+  page.failQueue(410, SEAT_GONE);
+  await page.step();
+  assert.equal(page.storage.has('hexagame:token:game'), false, 'the token is no use, and is forgotten');
+  assert.match(page.app.innerHTML, /data-form="join"/, 'the form takes the game’s place');
+  assert.match(page.app.innerHTML, /no longer holds your seat/, 'with the server’s words');
+  assert.match(page.app.innerHTML, /name="name"[^>]* value="Ada"/, 'and the name the seat was played under');
+  assert.doesNotMatch(page.app.innerHTML, /Start a new game|Waiting for players/);
+
+  // The name brings the player back here, as it would from a browser that never held the seat.
+  page.failQueue(200);
+  await page.submit('join');
+  assert.equal(page.requests.at(-1), ticketFor('join'));
+  page.sockets[1].open();
+  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', name: 'Ada' }]);
+  page.joined(page.sockets[1], 'new', 'Ada');
+  assert.equal(page.storage.get('hexagame:token:game'), 'new');
+  assert.match(page.app.innerHTML, /Waiting for players/);
+});
+
+test('a page that comes back to a game that has expired says so, whatever it came back with', async () => {
+  /** Loads a page whose first try to come back is cut short, and whose second is told the game is gone. */
+  const comeBack = async (...page: Parameters<typeof browser>) => {
+    const loaded = browser(...page);
+    await flush();
+    loaded.sockets[0].close(1006);
+    loaded.failQueue(410, GAME_GONE);
+    await loaded.step();
+    assert.equal(loaded.sockets.length, 1, 'no second socket');
+    return loaded;
+  };
+  const seat = await comeBack('return', '#g=game', { browser: adaSeat });
+  assert.match(seat.app.innerHTML, /This game has expired/);
+  assert.doesNotMatch(seat.app.innerHTML, /data-form/, 'there is nothing to give a name to');
+  assert.equal(seat.storage.has('hexagame:token:game'), false);
+  assert.equal(seat.storage.has('hexagame:name:game'), false);
+
+  const link = await comeBack('rejoin');
+  assert.match(link.app.innerHTML, /This game no longer exists/);
+  assert.match(link.app.innerHTML, /Start a new game/);
+  assert.doesNotMatch(link.app.innerHTML, /rejoin link no longer works|data-form/);
+
+  // The link's game is gone, and the seat the browser held in it with it.
+  const both = await comeBack('return', '#g=game&r=code', { browser: adaSeat });
+  assert.match(both.app.innerHTML, /This game has expired/);
+  assert.doesNotMatch(both.app.innerHTML, /returnHere/);
+  assert.equal(both.storage.has('hexagame:token:game'), false);
+});
+
+test('a name that a started game can’t seat leaves the form on the page for another, as a taken one does', async () => {
+  for (const [refusal, words] of [
+    [NOT_PLAYING, /already started. If you were playing in it, enter the name you played under/],
+    [PLAYER_HERE, /in the game right now/],
+    [NAME_TAKEN, /already has that name/],
+  ] as const) {
+    const page = browser('join');
+    assert.match(page.app.innerHTML, /Already playing\? Enter the name you played under/, 'the form says so up front');
+    await page.submit();
+    page.sockets[0].open();
+    assert.deepEqual(page.sockets[0].sent, [{ action: 'join', gameId: 'game', name: 'Ada' }]);
+    page.sockets[0].receive({ type: 'error', message: refusal });
+    assert.match(page.app.innerHTML, words);
+    assert.match(page.app.innerHTML, /data-form="join"/);
+    assert.match(page.app.innerHTML, />Join game</, 'the form can be sent again');
+    assert.doesNotMatch(page.app.innerHTML, /Start a new game/, 'the attempt is not at an end');
+    assert.equal(page.sockets[0].readyState, 3, 'no connection is held open for nothing');
+    // The name of a player who is away brings them back to their seat.
+    await page.submit();
+    page.sockets[1].open();
+    page.joined(page.sockets[1], 'back', 'Ada');
+    assert.equal(page.storage.get('hexagame:token:game'), 'back');
+    assert.equal(page.storage.get('hexagame:name:game'), 'Ada');
+    assert.doesNotMatch(page.app.innerHTML, /data-form/);
+  }
+});
+
 test('a rejoin link from another browser returns through the line, then keeps the new token', async () => {
   const page = browser('rejoin');
   assert.doesNotMatch(page.app.innerHTML, /Join game/, 'no name form: the link names the seat');
@@ -722,12 +823,6 @@ test('a rejoin link from another browser returns through the line, then keeps th
   await page.retry();
   assert.deepEqual(JSON.parse(page.bodies.at(-1)!), { gameId: 'game', token: 'secret' });
 });
-
-/** The browser holds Ada's seat in the game. */
-const adaSeat: [string, string][] = [
-  ['hexagame:token:game', 'secret'],
-  ['hexagame:name:game', 'Ada'],
-];
 
 test('a rejoin link where the browser holds another seat takes the linked seat, kept to this tab', async () => {
   const page = browser('return', '#g=game&r=code', { browser: adaSeat });

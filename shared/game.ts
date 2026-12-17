@@ -112,6 +112,27 @@ export const REJOIN_GONE =
 export const GAME_NOT_OVER = 'The game is not over yet.';
 /** Sent when a `join` is refused because another player in the game has the name. The form asks for another. */
 export const NAME_TAKEN = 'Someone in this game already has that name. Choose another.';
+/**
+ * Sent when a `join` gives a name nobody plays under in a game that has
+ * started. Nobody new sits down in one, so the form asks again: the name of
+ * a player who is away returns them to their seat.
+ */
+export const NOT_PLAYING =
+  'This game has already started. If you were playing in it, enter the name you played under to return to your seat.';
+/**
+ * Sent when a `join` gives the name of a player who is in a started game
+ * right now. The seat stays theirs. In a lobby the name is only taken.
+ */
+export const PLAYER_HERE =
+  'That player is in the game right now, in another browser or tab. A seat can be returned to only while its player is away.';
+/**
+ * Sent to a browser that asks to return with a seat token the game no longer
+ * knows: its player has since come back from another browser, which holds
+ * the seat now. The form asks for their name, which returns them from here.
+ */
+export const SEAT_GONE =
+  'This browser no longer holds your seat in this game: it was returned to from another browser. ' +
+  'To play here instead, enter the name you played under.';
 
 /** A source of chance: each call gives a number from 0 up to, but not including, 1. */
 export type Rng = () => number;
@@ -928,6 +949,15 @@ export function cleanName(raw: unknown): string {
 export function nameTaken(state: Pick<GameState, 'players'>, name: string): boolean {
   const key = name.toLowerCase();
   return state.players.some(p => p.name.toLowerCase() === key);
+}
+
+/**
+ * The seat of the person who plays under this (cleaned) name, told apart as
+ * `nameTaken` tells names apart, or -1 if nobody does. A bot's seat is nobody's.
+ */
+export function seatNamed(state: Pick<GameState, 'players'>, name: string): number {
+  const key = name.toLowerCase();
+  return state.players.findIndex(p => !p.bot && p.name.toLowerCase() === key);
 }
 
 /** Why nobody new can take a seat in this game, or null if they can. A bot's seat counts as free to a person. */

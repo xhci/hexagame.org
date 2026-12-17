@@ -215,6 +215,7 @@ const http = createServer(
     queue,
     queueRequests,
     ticketRequests,
+    hasGame: gameId => service.hasGame(gameId, now()),
     holdsSeat: (gameId, token) => service.holdsSeat(gameId, token, now()),
     canRejoin: (gameId, rejoin) => service.canRejoin(gameId, rejoin, now()),
     elsewhere: gameId => elsewhere(processes, gameId),

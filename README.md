@@ -92,7 +92,11 @@ saves a move as what it changed.
 
 A game's ID is in its share link. Joining returns a secret seat token that
 the browser keeps, so a reload or a dropped connection puts you back in your
-seat. Games survive a server restart.
+seat. A browser without the token (another device, or one whose storage was
+cleared) gets its player back from the same link by the name they played
+under, while that player is away; the others at the table can also send them
+a rejoin link. Either way the seat gets a new token, and the browser the
+player left no longer holds it. Games survive a server restart.
 
 A button or a spot on the board shows that its move is on its way as soon as
 it is pressed, and no other move goes out until the server has answered it.
