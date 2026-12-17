@@ -113,26 +113,27 @@ export const GAME_NOT_OVER = 'The game is not over yet.';
 /** Sent when a `join` is refused because another player in the game has the name. The form asks for another. */
 export const NAME_TAKEN = 'Someone in this game already has that name. Choose another.';
 /**
- * Sent when a `join` gives a name nobody plays under in a game that has
- * started. Nobody new sits down in one, so the form asks again: the name of
- * a player who is away returns them to their seat.
+ * Sent when a `join` asks for a new seat in a game that has started. Nobody
+ * new sits down in one: the page offers the seats of the players who are
+ * away instead, for one of them coming back.
  */
-export const NOT_PLAYING =
-  'This game has already started. If you were playing in it, enter the name you played under to return to your seat.';
+export const GAME_STARTED = 'This game has already started.';
+/** Sent when a `join` asks to return as a player the game doesn't have. */
+export const NOT_PLAYING = 'Nobody in this game plays under that name.';
 /**
- * Sent when a `join` gives the name of a player who is in a started game
- * right now. The seat stays theirs. In a lobby the name is only taken.
+ * Sent when a `join` asks to return as a player who is in the game right
+ * now. The seat stays theirs.
  */
 export const PLAYER_HERE =
   'That player is in the game right now, in another browser or tab. A seat can be returned to only while its player is away.';
 /**
  * Sent to a browser that asks to return with a seat token the game no longer
  * knows: its player has since come back from another browser, which holds
- * the seat now. The form asks for their name, which returns them from here.
+ * the seat now. The page offers the seats of the players who are away.
  */
 export const SEAT_GONE =
   'This browser no longer holds your seat in this game: it was returned to from another browser. ' +
-  'To play here instead, enter the name you played under.';
+  'You can return to it here once it is away there.';
 
 /** A source of chance: each call gives a number from 0 up to, but not including, 1. */
 export type Rng = () => number;
@@ -952,7 +953,7 @@ export function nameTaken(state: Pick<GameState, 'players'>, name: string): bool
 }
 
 /**
- * The seat of the person who plays under this (cleaned) name, told apart as
+ * The seat of the person who plays under this name, told apart as
  * `nameTaken` tells names apart, or -1 if nobody does. A bot's seat is nobody's.
  */
 export function seatNamed(state: Pick<GameState, 'players'>, name: string): number {
@@ -960,9 +961,25 @@ export function seatNamed(state: Pick<GameState, 'players'>, name: string): numb
   return state.players.findIndex(p => !p.bot && p.name.toLowerCase() === key);
 }
 
+/**
+ * What a game's link is told of the game before anyone joins from it:
+ * whether it has started, and the people who are away from it, by name and
+ * color. One of them who has come back in a browser without their seat
+ * chooses themselves from these.
+ */
+export interface AwaySeats {
+  started: boolean;
+  away: { name: string; color: number }[];
+}
+
+export function awaySeats(state: Pick<GameState, 'phase' | 'players'>): AwaySeats {
+  const away = state.players.filter(p => !p.bot && p.conn === null).map(({ name, color }) => ({ name, color }));
+  return { started: state.phase !== 'lobby', away };
+}
+
 /** Why nobody new can take a seat in this game, or null if they can. A bot's seat counts as free to a person. */
 export function seatProblem(state: GameState): string | null {
-  if (state.phase !== 'lobby') return 'This game has already started.';
+  if (state.phase !== 'lobby') return GAME_STARTED;
   if (state.players.length >= MAX_PLAYERS && !state.players.some(p => p.bot)) return 'This game is full.';
   return null;
 }

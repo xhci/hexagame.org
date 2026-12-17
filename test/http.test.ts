@@ -56,6 +56,7 @@ async function fixture(t: TestContext) {
     holdsSeat: (gameId, token) => gameId === 'game' && token === 'secret',
     canRejoin: (gameId, rejoin) => gameId === 'game' && rejoin === 'code',
     status: () => ({ creating: false, joining: true }),
+    awaySeats: gameId => (gameId === 'game' ? { started: true, away: [{ name: 'Bo', color: 1 }] } : null),
     onError: error => {
       errors.push(error);
     },
@@ -244,6 +245,12 @@ test("a request that names its game is answered as one that doesn't: this server
   const f = await fixture(t);
   const body = (response: { body: Buffer }) => JSON.parse(response.body.toString());
   assert.deepEqual(body(await f.send('/status?game=k7m2p9xwtz')), body(await f.send('/status')));
+  // Of a game it has, it also says whether it has started and who is away, for its link to offer their seats.
+  assert.deepEqual(body(await f.send('/status?game=game')), {
+    creating: false,
+    joining: true,
+    game: { started: true, away: [{ name: 'Bo', color: 1 }] },
+  });
   const joined = await f.send('/queue?kind=join&game=k7m2p9xwtz', 'POST');
   assert.equal(joined.status, 200);
   assert.deepEqual(f.entered.at(-1), ['join', '127.0.0.1', undefined]);
@@ -332,6 +339,10 @@ test("a request about another process's game is told to try again or to reload, 
   // A join that names no game can't be told apart, and a new game is for no game yet.
   assert.equal((await post('/queue?kind=join')).status, 200);
   assert.equal((await post(`/queue?kind=create&game=${theirs}`)).status, 200);
-  // /status is advice about this process, whoever asks.
-  assert.equal((await f.send(`/status?game=${theirs}`)).status, 200);
+  // /status is advice about this process, whoever asks, and says nothing of a game that isn't its own.
+  f.dependencies.awaySeats = () => ({ started: true, away: [] });
+  const advice = await f.send(`/status?game=${theirs}`);
+  assert.equal(advice.status, 200);
+  assert.equal('game' in JSON.parse(advice.body.toString()), false);
+  assert.equal('game' in JSON.parse((await f.send(`/status?game=${ours}`)).body.toString()), true);
 });

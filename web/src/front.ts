@@ -5,6 +5,7 @@
 
 import { IDLE_GAME_MS, LINE_CHECK_FAR_MS } from '../../shared/admission.ts';
 import {
+  type AwaySeats,
   type GameView,
   FINISHED_TTL_SECONDS,
   IDLE_TTL_SECONDS,
@@ -16,6 +17,7 @@ import {
 import { boardSvg } from './board-svg.ts';
 import type { ConnectionClient } from './connection.ts';
 import { esc } from './html.ts';
+import { PLAYER_COLORS } from './palette.ts';
 import { FALLBACK_SEED, sampleView } from './sample-board.ts';
 import { seatStore, ui } from './state.ts';
 import { formNameKey, load, nameKey, tokenKey } from './storage.ts';
@@ -60,7 +62,6 @@ function waitText(connection: ConnectionClient): string {
  * shown while the form has no status to report.
  */
 function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: string, hint: string): string {
-  const inLine = !!connection.line?.position;
   let status = '';
   let disabled = false;
   if (connection.busy) {
@@ -81,14 +82,6 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
     : hint
       ? `<p class="form-hint">${hint}</p>`
       : '';
-  // Only for a wait: a quick attempt is over before the button could be read,
-  // and it would make the form grow and shrink back, moving everything under
-  // it. Not once the socket is open: a submission sent on it may still be acted on.
-  const phase = connection.phase;
-  const canLeave = connection.waited && (phase === 'waiting' || phase === 'retrying' || phase === 'connecting');
-  const leave = canLeave
-    ? `<button type="button" data-act="leaveLine">${inLine ? 'Leave the line' : 'Cancel'}</button>`
-    : '';
   // A refusal the status line already explains isn't repeated as a notice.
   const notice = ui.notice && !status ? `<div class="notice">${esc(ui.notice)}</div>` : '';
   return (
@@ -96,9 +89,75 @@ function nameForm(connection: ConnectionClient, act: 'create' | 'join', button: 
     `<input name="name" maxlength="${NAME_MAX}" required autofocus value="${esc(load(formNameKey, seatStore()))}"></label>` +
     `<button class="primary" ${disabled ? 'disabled' : ''}>${button}</button>` +
     under +
-    leave +
+    leaveButton(connection) +
     notice +
     '</form>'
+  );
+}
+
+/**
+ * The button that gives up an attempt to get in, or '' while there is none
+ * to give up. Only for a wait: a quick attempt is over before the button
+ * could be read, and it would make the form grow and shrink back, moving
+ * everything under it. Not once the socket is open: a submission sent on it
+ * may still be acted on.
+ */
+function leaveButton(connection: ConnectionClient): string {
+  const phase = connection.phase;
+  const canLeave = connection.waited && (phase === 'waiting' || phase === 'retrying' || phase === 'connecting');
+  if (!canLeave) return '';
+  return `<button type="button" data-act="leaveLine">${connection.line?.position ? 'Leave the line' : 'Cancel'}</button>`;
+}
+
+// ------------------------------------------------- the seats to return to ---
+
+/**
+ * A button for each player who is away from the game, by name and color. A
+ * player who has come back in a browser without their seat presses their own
+ * (main.ts, returnAs).
+ */
+function awayButtons(connection: ConnectionClient, away: AwaySeats['away']): string {
+  const disabled = connection.busy ? ' disabled' : '';
+  const buttons = away.map(
+    ({ name, color }) =>
+      `<button type="button" class="return-as" data-act="returnAs" data-name="${esc(name)}"${disabled}>` +
+      `<span class="dot" style="background:${PLAYER_COLORS[color] ?? 'transparent'}"></span>` +
+      `<span class="name">${esc(name)}</span></button>`,
+  );
+  return `<div class="return-choices">${buttons.join('')}</div>`;
+}
+
+/**
+ * Under a lobby's name form, while any of its players is away: their seats,
+ * for one of them back without their own. The form over it says how an
+ * attempt is going.
+ */
+function returnToLobby(connection: ConnectionClient, away: AwaySeats['away']): string {
+  if (!away.length) return '';
+  return (
+    '<div class="card return-card"><p class="return-what">Already in this game? Return to your seat as:</p>' +
+    `${awayButtons(connection, away)}</div>`
+  );
+}
+
+/**
+ * What the link of a game that has started shows: nobody new sits down in
+ * it, so there is no name form, only the seats of the players who are away.
+ */
+function returnToGame(connection: ConnectionClient, away: AwaySeats['away']): string {
+  const what = away.length
+    ? 'If you were playing in it, choose your player to return to your seat.'
+    : 'Every player is in it right now, and a seat can be returned to only while its player is away. ' +
+      'If yours is open in another browser or tab, close it there. It will appear here.';
+  const status = connection.busy ? waitText(connection) || 'Connecting to the server…' : '';
+  // What went wrong comes first: it may be why the player's own seat isn't among those offered.
+  const notice = ui.notice && !status ? `<div class="notice">${esc(ui.notice)}</div>` : '';
+  return (
+    `<div class="card return-card">${notice}<p class="return-what">${what}</p>` +
+    (away.length ? awayButtons(connection, away) : '') +
+    (status ? `<p class="form-status" role="status">${esc(status)}</p>` : '') +
+    leaveButton(connection) +
+    `<a class="button" href="${location.pathname}">Start a new game</a></div>`
   );
 }
 
@@ -162,15 +221,20 @@ export function landingPage(connection: ConnectionClient): string {
 }
 
 /**
- * What a game's link opens in a browser that holds no seat in it: the form
- * that joins the game. It is also the way back for a player whose browser
- * has lost their seat, by the name they played under, so the hint says so.
+ * What a game's link opens in a browser that holds no seat in it. For a
+ * lobby, the form that joins the game. A player back without their seat
+ * finds it under the form, among those of the players who are away, and once
+ * the game has started those seats are all the page offers.
  */
 export function invitePage(connection: ConnectionClient): string {
-  const hint = 'No sign-up needed. Already playing? Enter the name you played under to get your seat back.';
+  const away = ui.seats?.away ?? [];
+  if (ui.seats?.started) {
+    return '<p class="lede">This game has already started.</p>' + returnToGame(connection, away) + sampleBoard();
+  }
   return (
     '<p class="lede">You’ve been invited to a game.</p>' +
-    nameForm(connection, 'join', 'Join game', hint) +
+    nameForm(connection, 'join', 'Join game', 'No sign-up needed.') +
+    returnToLobby(connection, away) +
     sampleBoard()
   );
 }

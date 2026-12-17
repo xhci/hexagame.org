@@ -2,7 +2,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LINE_KINDS, PAGE_OUT_OF_DATE, type LineKind } from '../shared/admission.ts';
-import { GAME_GONE, REJOIN_GONE, SEAT_GONE } from '../shared/game.ts';
+import { type AwaySeats, GAME_GONE, REJOIN_GONE, SEAT_GONE } from '../shared/game.ts';
 import { clientAddress, requestUrl, sameOrigin, type AddressRateLimit } from './connections.ts';
 import { MAX_REQUEST_BODY_BYTES } from './limits.ts';
 import { isTicket } from './process.ts';
@@ -26,6 +26,11 @@ export interface HttpDependencies {
    */
   elsewhere?: (gameId: string) => boolean;
   status: () => { creating: boolean; joining: boolean };
+  /**
+   * Whether a game has started and who is away from it, for /status asked
+   * from the game's link. Null if this server has no such game.
+   */
+  awaySeats: (gameId: string) => AwaySeats | null;
   /**
    * The release of the page this server serves, sent with every ticket so a
    * page from another release can reload itself. Undefined if the site
@@ -140,7 +145,7 @@ async function handleQueue(
         // 410, not 403: a client forgets its seat only when it is really gone.
         // Its words say which is gone. With the game, the page has nothing
         // to offer. With only the seat, taken back from another browser,
-        // the page asks for the player's name, which brings them back.
+        // the page offers the seats of the players who are away.
         const error = !hasGame(gameId) ? GAME_GONE : token ? SEAT_GONE : REJOIN_GONE;
         return json(response, 410, { error });
       }
@@ -196,8 +201,13 @@ async function serve(
   if (path === '/status') {
     // The landing page and invite links ask before offering "Create game" or
     // "Join game", without opening a WebSocket. Paused also while anyone is in
-    // line for it, so newcomers queue behind them.
-    const body = JSON.stringify(dependencies.status());
+    // line for it, so newcomers queue behind them. A game's link names its
+    // game, and is also told whether it has started and who is away from
+    // it: a player back without their seat chooses themselves from those.
+    // Whoever has the link learns those names, as they would by joining.
+    const named = url.searchParams.get('game');
+    const game = named && !dependencies.elsewhere?.(named) ? dependencies.awaySeats(named) : null;
+    const body = JSON.stringify(game ? { ...dependencies.status(), game } : dependencies.status());
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);
     return;
