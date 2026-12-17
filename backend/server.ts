@@ -223,6 +223,7 @@ const http = createServer(
       creating: creating.open && queue.hasPriority('create'),
       joining: joining.open && queue.hasPriority('join'),
     }),
+    awaySeats: gameId => service.awaySeats(gameId, now()),
     release: siteRelease(assets),
     onError: error => console.error(error),
   }),

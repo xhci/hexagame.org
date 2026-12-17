@@ -2968,6 +2968,40 @@ aside details.resource-picker {
   text-wrap: balance;
 }
 
+/* The seats of the players who are away, at a game's link: a button for
+   each, as tall as the form's, with the player's color before their name. A
+   lobby has them in a card of their own under the name form. */
+.return-card {
+  margin-top: 12px;
+}
+.lede + .return-card {
+  margin-top: 0;
+}
+.return-what {
+  margin: 0;
+  font-size: 14px;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
+.lede + .return-card .return-what {
+  font-size: 16px;
+  color: inherit;
+}
+.return-choices {
+  display: grid;
+  gap: 8px;
+}
+.return-as {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: 16px;
+  text-align: left;
+}
+
 /* Getting back into a game: what the page is doing, at the form's 16px,
    centered over the form's status line when there is a wait to explain. */
 .rejoining-what {

@@ -2,7 +2,7 @@
 
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { LINE_KINDS, PAGE_OUT_OF_DATE, type LineKind } from '../shared/admission.ts';
-import { GAME_GONE, REJOIN_GONE, SEAT_GONE } from '../shared/game.ts';
+import { type AwaySeats, GAME_GONE, REJOIN_GONE, SEAT_GONE } from '../shared/game.ts';
 import { clientAddress, requestUrl, sameOrigin, type AddressRateLimit } from './connections.ts';
 import { MAX_REQUEST_BODY_BYTES } from './limits.ts';
 import { isTicket } from './process.ts';
@@ -12,6 +12,7 @@ import { serveAsset, type Asset } from './static-site.ts';
 export interface HttpDependencies {
   assets: ReadonlyMap<string, Asset>;
   queue: Pick<AdmissionQueue, 'enter' | 'check' | 'leave'>;
+  /** Requests to the line, and questions about a game (GET /status?game=), from one address. */
   queueRequests: Pick<AddressRateLimit, 'take'>;
   ticketRequests: Pick<AddressRateLimit, 'has' | 'take'>;
   /** Whether the game exists and has not expired. Asked only of a return that was refused, to say why. */
@@ -26,6 +27,11 @@ export interface HttpDependencies {
    */
   elsewhere?: (gameId: string) => boolean;
   status: () => { creating: boolean; joining: boolean };
+  /**
+   * Whether a game has started and who is away from it, for /status asked
+   * from the game's link. Null if this server has no such game.
+   */
+  awaySeats: (gameId: string) => AwaySeats | null;
   /**
    * The release of the page this server serves, sent with every ticket so a
    * page from another release can reload itself. Undefined if the site
@@ -55,6 +61,11 @@ function json(response: ServerResponse, status: number, value: unknown): void {
       'x-content-type-options': 'nosniff',
     })
     .end(JSON.stringify(value));
+}
+
+/** Turns away a request from an address that has made too many lately. */
+function tooMany(response: ServerResponse): void {
+  json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
 }
 
 /** Reads a small JSON request body, or null if it's missing, too big or not JSON. */
@@ -103,16 +114,14 @@ async function handleQueue(
   const { queue, queueRequests, ticketRequests, hasGame, holdsSeat, canRejoin, release } = dependencies;
   const { elsewhere = () => false } = dependencies;
   const address = clientAddress(request);
-  const tooMany = () =>
-    json(response, 429, { error: 'Too many requests from your network. Wait a minute and try again.' });
-  if (!queueRequests.take(address)) return tooMany();
+  if (!queueRequests.take(address)) return tooMany(response);
   const ticket = url.pathname.slice('/queue/'.length);
   if (url.pathname === '/queue' && request.method === 'POST') {
     const kind = url.searchParams.get('kind') as LineKind;
     if (!LINE_KINDS.includes(kind)) return json(response, 400, { error: 'kind must be create, join or return' });
     // Only a ticket given out, or a seat check that fails, spends the budget:
     // a refusal from the line mustn't slow a shared address coming back.
-    if (!ticketRequests.has(address)) return tooMany();
+    if (!ticketRequests.has(address)) return tooMany(response);
     // Returns go to the front of the line and hold room while they wait, so
     // only someone who holds a seat may take one, and a seat gets one ticket.
     let seat: string | undefined;
@@ -140,7 +149,7 @@ async function handleQueue(
         // 410, not 403: a client forgets its seat only when it is really gone.
         // Its words say which is gone. With the game, the page has nothing
         // to offer. With only the seat, taken back from another browser,
-        // the page asks for the player's name, which brings them back.
+        // the page offers the seats of the players who are away.
         const error = !hasGame(gameId) ? GAME_GONE : token ? SEAT_GONE : REJOIN_GONE;
         return json(response, 410, { error });
       }
@@ -196,8 +205,22 @@ async function serve(
   if (path === '/status') {
     // The landing page and invite links ask before offering "Create game" or
     // "Join game", without opening a WebSocket. Paused also while anyone is in
-    // line for it, so newcomers queue behind them.
-    const body = JSON.stringify(dependencies.status());
+    // line for it, so newcomers queue behind them. A game's link names its
+    // game, and is also told whether it has started and who is away from
+    // it: a player back without their seat chooses themselves from those.
+    // Whoever has the link learns those names, as they would by joining.
+    //
+    // That answer reads the game, and says whether there is one, so the
+    // question counts against the address's requests to the line, whatever
+    // the answer. Without a limit, anyone could test made-up IDs as fast as
+    // the server answers, to find a game and take an away player's seat.
+    // Only a GET of a game this process holds asks; a HEAD has no answer.
+    const named = url.searchParams.get('game');
+    const asked = named && request.method === 'GET' && !dependencies.elsewhere?.(named) ? named : null;
+    // The page keeps what it last heard until a later question gets through.
+    if (asked && !dependencies.queueRequests.take(clientAddress(request))) return tooMany(response);
+    const game = asked ? dependencies.awaySeats(asked) : null;
+    const body = JSON.stringify(game ? { ...dependencies.status(), game } : dependencies.status());
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);
     return;

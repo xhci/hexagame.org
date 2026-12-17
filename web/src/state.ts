@@ -2,7 +2,7 @@
 // changes while the page is open, in one object. main.ts changes it, as the
 // server and the player say; the files that draw the page only read it.
 
-import type { GameView, Resource } from '../../shared/game.ts';
+import type { AwaySeats, GameView, Resource } from '../../shared/game.ts';
 import type { ConnectionIntent } from './connection.ts';
 import type { RecentPiece } from './recent-pieces.ts';
 import { emptyHand } from '../../shared/game.ts';
@@ -164,7 +164,14 @@ export const ui = {
   /** Why the server wouldn't open one, for the banner. */
   playAgainRefused: '',
 
-  // What the server is pausing, for the name form.
+  // What the server says before the page is in a game, for the name form.
+
+  /**
+   * Whether the game in the address has started, and who is away from it:
+   * their seats are offered to a player who has come back without their own.
+   * Null until the server has said, and for a game it doesn't have.
+   */
+  seats: null as AwaySeats | null,
 
   /** Display hints only: every submission requests admission regardless of these. */
   creatingPaused: false,

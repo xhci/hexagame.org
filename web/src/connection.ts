@@ -8,7 +8,11 @@ import { GAME_IDLE, JOIN_TIMEOUT, TRY_AGAIN_LATER } from '../../shared/admission
 
 export type ConnectionIntent =
   | { kind: 'create'; message: { action: 'create'; name: string } }
-  | { kind: 'join'; message: { action: 'join'; gameId: string; name: string } }
+  // A new seat under a name, or the seat of a player who is away, chosen from the game's link.
+  | {
+      kind: 'join';
+      message: { action: 'join'; gameId: string; name: string } | { action: 'join'; gameId: string; returnAs: string };
+    }
   | {
       kind: 'return';
       message:

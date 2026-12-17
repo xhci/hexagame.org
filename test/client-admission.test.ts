@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { TRY_AGAIN_LATER, GAME_IDLE, JOIN_TIMEOUT, type LineStatus } from '../shared/admission.ts';
 import {
+  type AwaySeats,
   GAME_GONE,
+  GAME_STARTED,
   MAX_PLAYERS,
   NAME_TAKEN,
-  NOT_PLAYING,
   PLAYER_HERE,
   REJOIN_GONE,
   RESOURCES,
@@ -109,6 +110,10 @@ function browser(
   let queueHttpStatus = 200;
   /** What a refusal of a queue request says. */
   let queueError = 'Queue request refused.';
+  /** What the server says of the page's game when asked what it is pausing, if it says anything. */
+  let gameSeats: AwaySeats | undefined;
+  /** The HTTP status of the answer to that question. */
+  let statusHttpStatus = 200;
   /** Whether requests for a place in line go unanswered, as on a stalled connection. */
   let queueStalled = false;
   /** Every page drawn, in turn, for what showed only for a moment. */
@@ -221,7 +226,7 @@ function browser(
       requests.push(url);
       bodies.push(init?.body as string | undefined);
       const asksStatus = url === '/status' || url.startsWith('/status?');
-      const status = asksStatus ? 200 : queueHttpStatus;
+      const status = asksStatus ? statusHttpStatus : queueHttpStatus;
       if (!asksStatus && queueStalled) return new Promise(() => {});
       if (status === 0) throw new TypeError('Load failed'); // Safari's wording for an unreachable server
       // As the server does: only the answer to taking a ticket says the release.
@@ -231,7 +236,11 @@ function browser(
         ok: status === 200,
         status,
         json: async () =>
-          asksStatus ? { creating: true, joining: true } : status === 200 ? taken : { error: queueError },
+          status !== 200
+            ? { error: queueError }
+            : asksStatus
+              ? { creating: true, joining: true, ...(gameSeats && { game: gameSeats }) }
+              : taken,
       };
     },
   });
@@ -268,6 +277,21 @@ function browser(
     failQueue(status: number, error = 'Queue request refused.') {
       queueHttpStatus = status;
       queueError = error;
+    },
+    /**
+     * From here on the server says this of the page's game: whether it has
+     * started, and who is away from it. The page hears it when it next asks.
+     */
+    seats(started: boolean, ...away: string[]) {
+      gameSeats = { started, away: away.map((name, color) => ({ name, color })) };
+    },
+    /** Answers the question of what is paused, and about the page's game, with this HTTP status. */
+    answerStatus(status: number) {
+      statusHttpStatus = status;
+    },
+    /** Presses the button for one of the players who are away, to return as them. */
+    returnAs(name: string) {
+      return this.click('returnAs', { dataset: { act: 'returnAs', name }, disabled: false, textContent: name });
     },
     /** Leaves requests for a place in line unanswered from here on. */
     stallQueue() {
@@ -723,7 +747,10 @@ const adaSeat: [string, string][] = [
   ['hexagame:name:game', 'Ada'],
 ];
 
-test('a seat that another browser has taken back gives way to the form, which returns its player by name', async () => {
+/** The buttons the page shows for the players who are away, each as the name it would return as. */
+const awayButtons = (html: string) => [...html.matchAll(/data-act="returnAs" data-name="([^"]*)"/g)].map(m => m[1]);
+
+test('a seat that another browser has taken back gives way to the seats of the players who are away', async () => {
   const page = browser('return', '#g=game', { browser: adaSeat });
   await flush();
   page.sockets[0].open();
@@ -735,19 +762,27 @@ test('a seat that another browser has taken back gives way to the form, which re
   page.failQueue(410, SEAT_GONE);
   await page.step();
   assert.equal(page.storage.has('hexagame:token:game'), false, 'the token is no use, and is forgotten');
-  assert.match(page.app.innerHTML, /data-form="join"/, 'the form takes the game’s place');
-  assert.match(page.app.innerHTML, /no longer holds your seat/, 'with the server’s words');
-  assert.match(page.app.innerHTML, /name="name"[^>]* value="Ada"/, 'and the name the seat was played under');
-  assert.doesNotMatch(page.app.innerHTML, /Start a new game|Waiting for players/);
+  assert.equal(page.storage.has('hexagame:name:game'), false);
+  assert.match(page.app.innerHTML, /no longer holds your seat/, 'the server’s words are on the page');
+  assert.doesNotMatch(page.app.innerHTML, /Waiting for players/);
 
-  // The name brings the player back here, as it would from a browser that never held the seat.
+  // The game has started, and the other browser has since gone: Ada is away, and offered.
+  page.seats(true, 'Ada', 'Bo');
+  page.look('back');
+  await flush();
+  assert.match(page.app.innerHTML, /This game has already started/);
+  assert.match(page.app.innerHTML, /no longer holds your seat/, 'still said');
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Ada', 'Bo']);
+  assert.doesNotMatch(page.app.innerHTML, /data-form/, 'nobody new joins it, so there is no name to give');
+
   page.failQueue(200);
-  await page.submit('join');
-  assert.equal(page.requests.at(-1), ticketFor('join'));
+  await page.returnAs('Ada');
+  assert.equal(page.requests.at(-1), ticketFor('join'), 'the link alone is no proof of a seat: it waits as a join');
   page.sockets[1].open();
-  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', name: 'Ada' }]);
+  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', returnAs: 'Ada' }]);
   page.joined(page.sockets[1], 'new', 'Ada');
   assert.equal(page.storage.get('hexagame:token:game'), 'new');
+  assert.equal(page.storage.get('hexagame:name:game'), 'Ada');
   assert.match(page.app.innerHTML, /Waiting for players/);
 });
 
@@ -780,31 +815,145 @@ test('a page that comes back to a game that has expired says so, whatever it cam
   assert.equal(both.storage.has('hexagame:token:game'), false);
 });
 
-test('a name that a started game can’t seat leaves the form on the page for another, as a taken one does', async () => {
-  for (const [refusal, words] of [
-    [NOT_PLAYING, /already started. If you were playing in it, enter the name you played under/],
-    [PLAYER_HERE, /in the game right now/],
-    [NAME_TAKEN, /already has that name/],
-  ] as const) {
-    const page = browser('join');
-    assert.match(page.app.innerHTML, /Already playing\? Enter the name you played under/, 'the form says so up front');
-    await page.submit();
-    page.sockets[0].open();
-    assert.deepEqual(page.sockets[0].sent, [{ action: 'join', gameId: 'game', name: 'Ada' }]);
-    page.sockets[0].receive({ type: 'error', message: refusal });
-    assert.match(page.app.innerHTML, words);
-    assert.match(page.app.innerHTML, /data-form="join"/);
-    assert.match(page.app.innerHTML, />Join game</, 'the form can be sent again');
-    assert.doesNotMatch(page.app.innerHTML, /Start a new game/, 'the attempt is not at an end');
-    assert.equal(page.sockets[0].readyState, 3, 'no connection is held open for nothing');
-    // The name of a player who is away brings them back to their seat.
-    await page.submit();
-    page.sockets[1].open();
-    page.joined(page.sockets[1], 'back', 'Ada');
-    assert.equal(page.storage.get('hexagame:token:game'), 'back');
-    assert.equal(page.storage.get('hexagame:name:game'), 'Ada');
-    assert.doesNotMatch(page.app.innerHTML, /data-form/);
-  }
+test('the link of a game that has started offers the seats of the players who are away, and no name form', async () => {
+  const page = browser('join');
+  assert.match(page.app.innerHTML, />Join game</, 'until the server says, the page takes it for an invite');
+  page.seats(true, 'Bo', 'A<da');
+  page.look('back');
+  await flush();
+  assert.ok(page.requests.includes('/status?game=game'));
+  assert.match(page.app.innerHTML, /This game has already started/);
+  assert.match(page.app.innerHTML, /choose your player to return to your seat/);
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Bo', 'A&lt;da'], 'each name made safe for the page');
+  assert.doesNotMatch(page.app.innerHTML, /data-form|Join game/);
+  assert.match(page.app.innerHTML, /Start a new game/);
+
+  // While the choice is on its way no other can be made, and a wait can be given up.
+  page.waitInLine();
+  await page.returnAs('Bo');
+  assert.match(page.app.innerHTML, /number 1 in line to join this game/);
+  assert.match(page.app.innerHTML, /data-act="leaveLine">Leave the line</);
+  assert.equal(page.app.innerHTML.match(/data-act="returnAs"[^>]* disabled>/g)?.length, 2);
+  await page.returnAs('A<da');
+  assert.equal(page.requests.filter(url => url === ticketFor('join')).length, 1, 'a second press starts nothing');
+  // The page's next timer may be the one that asks who is away, which it does more often now.
+  await page.admit();
+  for (let i = 0; i < 5 && !page.sockets.length; i++) await page.step();
+  page.sockets[0].open();
+  assert.deepEqual(page.sockets[0].sent, [{ action: 'join', gameId: 'game', returnAs: 'Bo' }]);
+
+  // Bo came back elsewhere first: the page says so, and offers who is away now.
+  page.seats(true, 'A<da');
+  page.sockets[0].receive({ type: 'error', message: PLAYER_HERE });
+  await flush();
+  assert.match(page.app.innerHTML, /in the game right now/);
+  assert.equal(page.sockets[0].readyState, 3, 'no connection is held open for nothing');
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['A&lt;da']);
+  assert.doesNotMatch(page.app.innerHTML, /disabled/);
+
+  await page.returnAs('A<da');
+  page.sockets[1].open();
+  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', returnAs: 'A<da' }]);
+  page.joined(page.sockets[1], 'back', 'A<da');
+  assert.equal(page.storage.get('hexagame:token:game'), 'back');
+  assert.doesNotMatch(page.app.innerHTML, /returnAs/);
+
+  // With every player in the game, the page says why it offers nobody.
+  const full = browser('join');
+  full.seats(true);
+  full.look('back');
+  await flush();
+  assert.match(full.app.innerHTML, /Every player is in it right now/);
+  assert.deepEqual(awayButtons(full.app.innerHTML), []);
+  // The player may be closing the game where they left it open: the page soon asks again.
+  full.seats(true, 'Ada');
+  full.later(8000);
+  assert.equal(await full.step(), 8000, 'sooner than an invite asks what is paused');
+  assert.deepEqual(awayButtons(full.app.innerHTML), ['Ada']);
+});
+
+test('a question about its game turned away for asking too often leaves the page as it was until one gets through', async () => {
+  const page = browser('join');
+  page.seats(true, 'Ada', 'Bo');
+  page.look('back');
+  await flush();
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Ada', 'Bo']);
+  const shown = page.app.innerHTML;
+  const asked = () => page.requests.filter(url => url === '/status?game=game').length;
+  const before = asked();
+
+  // The network has asked too often: the answer is a refusal, which the page doesn't take for
+  // a game nobody is away from, or one that isn't there.
+  page.answerStatus(429);
+  page.seats(true, 'Bo');
+  page.later(8000);
+  await page.step();
+  assert.equal(asked(), before + 1, 'it asked again');
+  assert.equal(page.app.innerHTML, shown, 'and nothing on the page moved');
+
+  page.answerStatus(200);
+  page.later(8000);
+  await page.step();
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Bo'], 'the next answer that gets through is shown');
+});
+
+test('a join that finds its game started gives way to the seats of the players who are away', async () => {
+  // The page was out of view, so it never asked, or the game started while the name was typed.
+  const page = browser('join');
+  await page.submit();
+  page.sockets[0].open();
+  page.seats(true, 'Bo');
+  page.sockets[0].receive({ type: 'error', message: GAME_STARTED });
+  assert.match(page.app.innerHTML, /This game has already started/, 'at once, before the server says who is away');
+  assert.doesNotMatch(page.app.innerHTML, /data-form|class="notice"/, 'said once, and not as something gone wrong');
+  assert.equal(page.sockets[0].readyState, 3);
+  await flush();
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Bo']);
+});
+
+test('a lobby’s link offers the seats of its players who are away under the name form', async () => {
+  const page = browser('join');
+  page.seats(false);
+  page.look('back');
+  await flush();
+  assert.match(page.app.innerHTML, />Join game</);
+  assert.doesNotMatch(page.app.innerHTML, /returnAs|Already in this game/, 'nothing while nobody is away');
+
+  // A name that is taken is asked for again, as ever. It may be that of a player who is away,
+  // who is then offered: the page asks again each time it is refused.
+  await page.submit();
+  page.sockets[0].open();
+  page.seats(false, 'Ada');
+  page.sockets[0].receive({ type: 'error', message: NAME_TAKEN });
+  await flush();
+  assert.match(page.app.innerHTML, /already has that name/);
+  assert.match(page.app.innerHTML, /data-form="join"/);
+  assert.match(page.app.innerHTML, /Already in this game\? Return to your seat as:/);
+  assert.deepEqual(awayButtons(page.app.innerHTML), ['Ada']);
+
+  await page.returnAs('Ada');
+  assert.match(page.app.innerHTML, /Waiting…/, 'the form says how it is going');
+  page.sockets[1].open();
+  assert.deepEqual(page.sockets[1].sent, [{ action: 'join', gameId: 'game', returnAs: 'Ada' }]);
+  page.joined(page.sockets[1], 'back', 'Ada');
+  assert.equal(page.storage.get('hexagame:token:game'), 'back');
+  assert.match(page.app.innerHTML, /Waiting for players/);
+});
+
+test('a choice of player under way when the page reloaded for a release is carried on with', async () => {
+  const intent = { kind: 'join', message: { action: 'join', gameId: 'game', returnAs: 'Bo' } };
+  const page = browser('join', undefined, { tab: [['hexagame:resume', JSON.stringify({ at: Date.now(), intent })]] });
+  await flush();
+  assert.equal(page.requests[0], ticketFor('join'));
+  page.sockets[0].open();
+  assert.deepEqual(page.sockets[0].sent, [intent.message]);
+  // One for another game is not.
+  const other = { ...intent, message: { ...intent.message, gameId: 'another' } };
+  const stale = browser('join', undefined, {
+    tab: [['hexagame:resume', JSON.stringify({ at: Date.now(), intent: other })]],
+  });
+  await flush();
+  assert.equal(stale.sockets.length, 0);
 });
 
 test('a rejoin link from another browser returns through the line, then keeps the new token', async () => {

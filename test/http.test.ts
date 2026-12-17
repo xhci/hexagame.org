@@ -56,6 +56,7 @@ async function fixture(t: TestContext) {
     holdsSeat: (gameId, token) => gameId === 'game' && token === 'secret',
     canRejoin: (gameId, rejoin) => gameId === 'game' && rejoin === 'code',
     status: () => ({ creating: false, joining: true }),
+    awaySeats: gameId => (gameId === 'game' ? { started: true, away: [{ name: 'Bo', color: 1 }] } : null),
     onError: error => {
       errors.push(error);
     },
@@ -197,6 +198,42 @@ test('queue routes validate returns, poll and release tickets, and enforce origi
   assert.deepEqual(f.errors, []);
 });
 
+test('a question about a game counts against the address’s requests to the line, whatever the answer', async t => {
+  const f = await fixture(t);
+  const body = (response: { body: Buffer }) => JSON.parse(response.body.toString());
+  let taken = 0;
+  let allowed = true;
+  f.dependencies.queueRequests = { take: () => (taken++, allowed) };
+  let looked = 0;
+  const away = f.dependencies.awaySeats;
+  f.dependencies.awaySeats = gameId => (looked++, away(gameId));
+
+  // What is paused is asked about freely. So is anything by HEAD, which gets no answer to read.
+  assert.equal((await f.send('/status')).status, 200);
+  assert.equal((await f.send('/status?game=game', 'HEAD')).status, 200);
+  assert.deepEqual([taken, looked], [0, 0]);
+
+  // A game's link asks one each time, about a game there is or isn't: the cost tells nothing.
+  assert.equal('game' in body(await f.send('/status?game=game')), true);
+  assert.equal('game' in body(await f.send('/status?game=nope')), false);
+  assert.deepEqual([taken, looked], [2, 2]);
+
+  // Past the limit the question is turned away, before the game is read, and what is paused
+  // is still answered for the asking.
+  allowed = false;
+  const refused = await f.send('/status?game=nope');
+  assert.equal(refused.status, 429);
+  assert.match(body(refused).error, /Too many requests from your network/);
+  assert.equal(refused.headers['cache-control'], 'no-store');
+  assert.equal(looked, 2);
+  assert.deepEqual(body(await f.send('/status')), { creating: false, joining: true });
+
+  // A game another process holds isn't read here, so it costs nothing here either.
+  f.dependencies.elsewhere = gameId => gameId === 'theirs';
+  assert.equal((await f.send('/status?game=theirs')).status, 200);
+  assert.deepEqual([taken, looked], [3, 2]);
+});
+
 test('HTTP failures are contained for both synchronous routes and awaited queue requests', async t => {
   const f = await fixture(t);
   f.dependencies.status = () => {
@@ -244,6 +281,12 @@ test("a request that names its game is answered as one that doesn't: this server
   const f = await fixture(t);
   const body = (response: { body: Buffer }) => JSON.parse(response.body.toString());
   assert.deepEqual(body(await f.send('/status?game=k7m2p9xwtz')), body(await f.send('/status')));
+  // Of a game it has, it also says whether it has started and who is away, for its link to offer their seats.
+  assert.deepEqual(body(await f.send('/status?game=game')), {
+    creating: false,
+    joining: true,
+    game: { started: true, away: [{ name: 'Bo', color: 1 }] },
+  });
   const joined = await f.send('/queue?kind=join&game=k7m2p9xwtz', 'POST');
   assert.equal(joined.status, 200);
   assert.deepEqual(f.entered.at(-1), ['join', '127.0.0.1', undefined]);
@@ -332,6 +375,10 @@ test("a request about another process's game is told to try again or to reload, 
   // A join that names no game can't be told apart, and a new game is for no game yet.
   assert.equal((await post('/queue?kind=join')).status, 200);
   assert.equal((await post(`/queue?kind=create&game=${theirs}`)).status, 200);
-  // /status is advice about this process, whoever asks.
-  assert.equal((await f.send(`/status?game=${theirs}`)).status, 200);
+  // /status is advice about this process, whoever asks, and says nothing of a game that isn't its own.
+  f.dependencies.awaySeats = () => ({ started: true, away: [] });
+  const advice = await f.send(`/status?game=${theirs}`);
+  assert.equal(advice.status, 200);
+  assert.equal('game' in JSON.parse(advice.body.toString()), false);
+  assert.equal('game' in JSON.parse((await f.send(`/status?game=${ours}`)).body.toString()), true);
 });

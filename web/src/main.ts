@@ -29,11 +29,13 @@
 // links.ts, html.ts, palette.ts and storage.ts.
 
 import {
+  type AwaySeats,
   type GameView,
   type Hand,
   type NumberLayout,
   type Resource,
   GAME_GONE,
+  GAME_STARTED,
   NAME_TAKEN,
   NOT_PLAYING,
   PLAYER_HERE,
@@ -176,6 +178,12 @@ function justNow(at: number): boolean {
 const GAIN_SHOWN_MS = 10_000;
 const STATUS_POLL_MS = 30_000;
 /**
+ * How often the link of a game that has started asks who is away from it:
+ * the player looking at it may be waiting for their own seat to come free,
+ * as they close the game where they left it open.
+ */
+const AWAY_POLL_MS = 8_000;
+/**
  * How long a create or join that a reload interrupted is still worth carrying
  * on with. A reload takes a second or two.
  */
@@ -186,12 +194,12 @@ const COVERED_NEWS_ORDER = ['.selection-panel', '.notice', '.trade-prompt', '.se
 const SCROLLERS = ['.trade-prompt', '.sidebars', '.public-sidebar', '.personal-sidebar', '.log'];
 
 /**
- * The refusals of a join that leave its form on the page, for another name:
- * one that is taken in a lobby, and in a game that has started, where a name
- * returns its player to their seat, one that nobody plays under or whose
- * player is there.
+ * The refusals of a join that leave the page at the game's link, for another
+ * try: a name that is taken, a game that has started, where the page offers
+ * the seats of the players who are away, and one of those seats whose player
+ * is back, or isn't in the game.
  */
-const ASKS_ANOTHER_NAME = [NAME_TAKEN, NOT_PLAYING, PLAYER_HERE];
+const TRY_AGAIN_AT_THE_LINK = [NAME_TAKEN, GAME_STARTED, NOT_PLAYING, PLAYER_HERE];
 
 /** What the server sends over the socket (backend/service.ts). Any of it may carry the server's time. */
 type ServerMessage = { now?: number } & (
@@ -502,13 +510,11 @@ function attemptFailed(intent: ConnectionIntent, error: Error): void {
     if (gone && error.message === GAME_GONE) return gameGone();
     if (gone && 'token' in intent.message) {
       // The game is there, and the seat is another browser's now: its player
-      // came back there. The form takes the page's place, with the server's
-      // words under it, and the player's name brings them back here.
-      const store = seatStore();
-      const name = load(nameKey(intent.message.gameId), store);
-      forget(tokenKey(intent.message.gameId), store);
-      forget(nameKey(intent.message.gameId), store);
-      if (name) save(formNameKey, name, store);
+      // came back there. What the game's link shows takes the page's place,
+      // with the server's words: the seats of the players who are away,
+      // this one among them once that browser has gone.
+      forget(tokenKey(intent.message.gameId), seatStore());
+      forget(nameKey(intent.message.gameId), seatStore());
       ui.view = null;
       pollStatus();
       render();
@@ -641,8 +647,10 @@ function refused(reason: string): boolean {
     return true;
   }
   if (reason === REJOIN_GONE) refuseRejoin();
-  // A name the game can't seat is put right on the join form; anything else before we have a game ends the attempt.
-  if (!ui.view && !ASKS_ANOTHER_NAME.includes(reason)) ui.fatal = reason;
+  // What can be put right at the game's link leaves the page there; anything else before we have a game ends the attempt.
+  if (!ui.view && !TRY_AGAIN_AT_THE_LINK.includes(reason)) ui.fatal = reason;
+  // The page says a game has started in its own words, over the seats it offers.
+  else if (!ui.view && reason === GAME_STARTED) ui.seats = { started: true, away: ui.seats?.away ?? [] };
   else ui.notice = reason;
   // A create or join refused before we have a game (a dead link, a full
   // lobby): don't hold a connection open for nothing.
@@ -743,13 +751,17 @@ function resumeIntent(): ConnectionIntent | null {
     const { at, intent } = JSON.parse(saved);
     const message = intent?.message;
     const stale = typeof at !== 'number' || Math.abs(Date.now() - at) > RESUME_MS;
-    if (stale || typeof message?.name !== 'string') return null;
+    if (stale) return null;
+    const forThisGame = intent.kind === 'join' && gameId && message?.gameId === gameId;
+    // A seat chosen from those of the players who are away.
+    if (forThisGame && typeof message.returnAs === 'string') {
+      return { kind: 'join', message: { action: 'join', gameId, returnAs: message.returnAs } };
+    }
+    if (typeof message?.name !== 'string') return null;
     if (intent.kind === 'create' && !gameId) {
       return { kind: 'create', message: { action: 'create', name: message.name } };
     }
-    if (intent.kind === 'join' && gameId && message.gameId === gameId) {
-      return { kind: 'join', message: { action: 'join', gameId, name: message.name } };
-    }
+    if (forThisGame) return { kind: 'join', message: { action: 'join', gameId, name: message.name } };
   } catch {
     /* not ours, or cut short: there is nothing to carry on with */
   }
@@ -796,6 +808,7 @@ function joinNextGame(): void {
   save(formNameKey, name, seatStore());
   ui.gameId = next.id;
   ui.rejoinCode = '';
+  ui.seats = null;
   ui.view = null;
   ui.seq = null;
   ui.selected = null;
@@ -820,25 +833,40 @@ function showingNameForm(): boolean {
   return !ui.view && !ui.fatal && !returnIntent();
 }
 
-/** Asks the server what it is pausing, for the name form. */
+/** Asks the server what it is pausing, for the name form, and of a game's link, who is away from the game. */
 async function refreshStatus(): Promise<void> {
   try {
     // An invite link asks about its own game, so that a server made of several
     // processes answers for the one that holds it.
-    const url = ui.gameId ? `/status?game=${encodeURIComponent(ui.gameId)}` : '/status';
+    const { gameId } = ui;
+    const url = gameId ? `/status?game=${encodeURIComponent(gameId)}` : '/status';
     const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) return;
-    const { creating, joining } = await response.json();
-    if (ui.creatingPaused === !creating && ui.joiningPaused === !joining) return;
+    const { creating, joining, game } = await response.json();
+    // The answer says of its game whether it has started and who is away from it.
+    const seats: AwaySeats | null =
+      gameId === ui.gameId && game && Array.isArray(game.away) ? { started: !!game.started, away: game.away } : null;
+    const same =
+      ui.creatingPaused === !creating &&
+      ui.joiningPaused === !joining &&
+      JSON.stringify(seats) === JSON.stringify(ui.seats);
+    if (same) return;
     ui.creatingPaused = !creating;
     ui.joiningPaused = !joining;
+    const started = !!ui.seats?.started;
+    ui.seats = seats;
+    // A game that has started is asked about more often, from now on.
+    if (started !== !!seats?.started) pollStatus();
     render();
   } catch {
     // Unreachable: offer the form anyway, and the socket's retries will show it.
   }
 }
 
-/** Keeps the name form's view of /status current, so Create or Join comes back on its own. */
+/**
+ * Keeps the name form's view of /status current, so Create or Join comes back
+ * on its own, and the seats of the players who are away follow who is.
+ */
 function pollStatus(): void {
   clearTimeout(ui.statusTimer);
   if (!showingNameForm()) return;
@@ -847,7 +875,8 @@ function pollStatus(): void {
     ui.statusAskedAt = Date.now();
     void refreshStatus();
   }
-  ui.statusTimer = window.setTimeout(pollStatus, STATUS_POLL_MS * (0.75 + Math.random() / 2));
+  const every = ui.seats?.started ? AWAY_POLL_MS : STATUS_POLL_MS;
+  ui.statusTimer = window.setTimeout(pollStatus, every * (0.75 + Math.random() / 2));
 }
 
 // --------------------------------------------- the cover on a shared device ---
@@ -1370,6 +1399,15 @@ function press(button: HTMLButtonElement): void {
       const intent = ui.idleReturn;
       ui.idleReturn = null;
       if (intent && connection.phase === 'idle') connection.start(intent);
+      render();
+      return;
+    }
+    case 'returnAs': {
+      // At the game's link, in a browser with no seat: the player chose themselves from those who are away.
+      const returnAs = button.dataset.name;
+      if (!returnAs || !ui.gameId || connection.phase !== 'idle') return;
+      ui.notice = '';
+      connection.start({ kind: 'join', message: { action: 'join', gameId: ui.gameId, returnAs } });
       render();
       return;
     }
