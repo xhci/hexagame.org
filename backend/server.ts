@@ -31,7 +31,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { type IncomingMessage, createServer } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type WebSocket, WebSocketServer } from 'ws';
 import { type LineKind, TOO_MANY_MESSAGES } from '../shared/admission.ts';
 import {
@@ -47,11 +47,13 @@ import {
   upgradeHandler,
 } from './connections.ts';
 import { diceFor } from './dice.ts';
+import { DiskGate, freeSpace } from './disk.ts';
 import { createHttpHandler } from './http.ts';
 import {
   CREATE_BURST_PER_ADDRESS,
   CREATE_LIMIT,
   CREATE_RESUME,
+  CREATES_PER_DAY,
   CREATES_PER_MINUTE,
   JOIN_LIMIT,
   JOIN_RESUME,
@@ -65,6 +67,7 @@ import {
   MAX_TICKETS_PER_ADDRESS,
   MESSAGE_BURST,
   MESSAGES_PER_SECOND,
+  MIN_FREE_DISK_MB,
   QUEUE_REQUEST_BURST,
   QUEUE_REQUESTS_PER_SECOND,
   TICKET_BURST,
@@ -127,8 +130,9 @@ reclaim();
 const sockets = new Map<string, WebSocket>();
 /** The client address (see clientAddress) of each admitted connection. */
 const connectionAddresses = new Map<string, string>();
-/** How many new games each address may still start. */
+/** How many new games each address may still start: for now, and over a day. */
 const createBudgets = new AddressRateLimit(CREATES_PER_MINUTE / 60, CREATE_BURST_PER_ADDRESS);
+const dailyCreateBudgets = new AddressRateLimit(CREATES_PER_DAY / (24 * 60 * 60), CREATES_PER_DAY);
 /**
  * How many requests to the line each address may still make, and how many of
  * those may take a ticket.
@@ -137,6 +141,10 @@ const queueRequests = new AddressRateLimit(QUEUE_REQUESTS_PER_SECOND, QUEUE_REQU
 const ticketRequests = new AddressRateLimit(TICKETS_PER_MINUTE / 60, TICKET_BURST);
 const creating = new LoadGate(CREATE_LIMIT, CREATE_RESUME);
 const joining = new LoadGate(JOIN_LIMIT, JOIN_RESUME);
+const disk = new DiskGate(MIN_FREE_DISK_MB * 2 ** 20, () => freeSpace(dirname(DATABASE_PATH)));
+
+/** Whether new games are open to everyone: few enough connections, enough disk, and nobody in line for one. */
+const createsOpen = () => creating.open && disk.open && queue.hasPriority('create');
 
 function countConnections(): void {
   creating.update(sockets.size);
@@ -153,16 +161,19 @@ const service = new GameService(
   {
     hasCreateBudget: id => {
       const address = connectionAddresses.get(id);
-      return address !== undefined && createBudgets.has(address);
+      return address !== undefined && createBudgets.has(address) && dailyCreateBudgets.has(address);
     },
     spendCreateBudget: id => {
       const address = connectionAddresses.get(id);
-      if (address !== undefined) createBudgets.take(address);
+      if (address === undefined) return;
+      createBudgets.take(address);
+      dailyCreateBudgets.take(address);
     },
-    canCreate: id => usePass(id, 'create'),
+    // The disk may have filled since the line let it in.
+    canCreate: id => disk.open && usePass(id, 'create'),
     // Play again: the connection is already open, so it needs no room of its
     // own, only that new games aren't paused and nobody is in line for one.
-    canCreateFromGame: () => creating.open && queue.hasPriority('create'),
+    canCreateFromGame: createsOpen,
     canTakeNewSeat: id => usePass(id, 'join'),
     processes,
     close: (id, code, reason) => {
@@ -191,17 +202,13 @@ const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_MESSAGE_BYTES 
 const addresses = new AddressCounts();
 const queue = new AdmissionQueue({
   // While a kind is paused, the line lets it in only below its resume level,
-  // the same level at which it opens again to everyone.
-  limit: kind =>
-    kind === 'create'
-      ? creating.open
-        ? CREATE_LIMIT
-        : CREATE_RESUME
-      : kind === 'join'
-        ? joining.open
-          ? JOIN_LIMIT
-          : JOIN_RESUME
-        : MAX_CONNECTIONS,
+  // the same level at which it opens again to everyone. Without the disk for
+  // new games it lets none in, however few connections there are.
+  limit: kind => {
+    if (kind === 'create') return !disk.open ? 0 : creating.open ? CREATE_LIMIT : CREATE_RESUME;
+    if (kind === 'join') return joining.open ? JOIN_LIMIT : JOIN_RESUME;
+    return MAX_CONNECTIONS;
+  },
   connections: () => sockets.size,
   connectionsFrom: address => addresses.get(address),
   maxPerAddress: MAX_CONNECTIONS_PER_ADDRESS,
@@ -220,7 +227,7 @@ const http = createServer(
     canRejoin: (gameId, rejoin) => service.canRejoin(gameId, rejoin, now()),
     elsewhere: gameId => elsewhere(processes, gameId),
     status: () => ({
-      creating: creating.open && queue.hasPriority('create'),
+      creating: createsOpen(),
       joining: joining.open && queue.hasPriority('join'),
     }),
     awaySeats: gameId => service.awaySeats(gameId, now()),
@@ -275,7 +282,9 @@ wss.on('connection', (socket, request) => {
       if (socket.readyState === socket.OPEN) socket.close(TOO_MANY_MESSAGES, 'Too many messages');
       return;
     }
-    if (isBinary) return;
+    // Nothing more is taken from a socket the server is closing, or a client
+    // could go on asking on one that was closed for what it asked.
+    if (isBinary || socket.readyState !== socket.OPEN) return;
     guard(() => service.handleMessage(id, data.toString(), now()));
   });
   socket.on('close', () => {
@@ -308,8 +317,10 @@ const heartbeat = setInterval(() => {
   dueGroup = (dueGroup + 1) % HEARTBEAT_GROUPS;
 }, HEARTBEAT_MS / HEARTBEAT_GROUPS);
 
+guard(() => disk.check());
 const sweep = setInterval(() => {
   guard(() => service.gamesDeleted(store.deleteExpired(now())));
+  guard(() => disk.check());
   // Lets go of the sockets at games nobody has changed for a while.
   guard(() => service.closeIdle(now()));
 }, SWEEP_MS);

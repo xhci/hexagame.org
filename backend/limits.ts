@@ -41,11 +41,13 @@
 //   MESSAGE_BURST                and how many at once (default 40)
 //   CREATES_PER_MINUTE           new games one client address may start (default 10)
 //   CREATE_BURST_PER_ADDRESS     and how many at once (default 30)
+//   CREATES_PER_DAY              and how many over a day (default 200)
 //   LINE_MAX_LENGTH     tickets allowed in line at once (default 10000)
 //   RESERVATION_MS      how long a ticket has to connect once it is in (default 20000)
 //   STALE_TICKET_MS     how long a waiting ticket lasts with nobody asking about it (default 180000)
 //   MAX_REQUEST_BODY_BYTES    the biggest request body taken (default 1024)
 //   DATABASE_BUSY_TIMEOUT_MS  how long a database write waits for another (default 5000)
+//   MIN_FREE_DISK_MB    new games are paused with less than this left on the database's disk (default 500)
 
 /** Reads a positive whole number from the environment, or returns `fallback` if unset. */
 export function envLimit(name: string, fallback: number): number {
@@ -215,7 +217,8 @@ export const MAX_RATE_LIMITED_ADDRESSES = envLimit('MAX_RATE_LIMITED_ADDRESSES',
  * seconds at the soonest. 10 a second with bursts of 100 leaves room for
  * everyone arriving at once and still stops a flood. It also keeps anyone
  * from testing made-up game IDs faster than that: an answer about a game
- * says whether it exists.
+ * says whether it exists. A WebSocket that asks to join a game that doesn't
+ * is closed, so testing them that way takes a ticket each.
  *
  * Taking a ticket: as many at once as the address may have connections, so
  * all of them can come back after a restart, then one every 3 seconds. A
@@ -239,9 +242,14 @@ export const MESSAGE_BURST = envLimit('MESSAGE_BURST', 40);
  * New games one address may start. Each is kept for two days (IDLE_TTL_SECONDS),
  * so without this one socket could fill the disk. A burst of 30 covers a
  * classroom starting at once; after that, one every 6 seconds.
+ *
+ * Kept up for two days, that alone would be some 29,000 games, about 280 MB,
+ * so an address also gets only so many over a day: 200 to start with, and
+ * one more every 7 minutes. That leaves it some 600 games stored, 6 MB.
  */
 export const CREATES_PER_MINUTE = envLimit('CREATES_PER_MINUTE', 10);
 export const CREATE_BURST_PER_ADDRESS = envLimit('CREATE_BURST_PER_ADDRESS', 30);
+export const CREATES_PER_DAY = envLimit('CREATES_PER_DAY', 200);
 
 // ------------------------------------------------------------------ line ---
 
@@ -278,3 +286,9 @@ export const MAX_REQUEST_BODY_BYTES = envLimit('MAX_REQUEST_BODY_BYTES', 1024);
 export const MAX_CACHED_LAYOUTS = envLimit('MAX_CACHED_LAYOUTS', derived.cachedLayouts);
 /** How long a database write waits for another to finish before it fails. */
 export const DATABASE_BUSY_TIMEOUT_MS = envLimit('DATABASE_BUSY_TIMEOUT_MS', 5000);
+/**
+ * New games are paused while the database's disk has less than this left, in
+ * MB (backend/disk.ts). What is left is for the games under way, which can't
+ * save a move on a full disk.
+ */
+export const MIN_FREE_DISK_MB = envLimit('MIN_FREE_DISK_MB', 500);

@@ -26,6 +26,7 @@ import {
   newGame,
   nextOfferExpiry,
   OFFER_TTL_MS,
+  OFFERS_KEPT,
   piecesLeft,
   points,
   POST_RESOURCES,
@@ -1536,6 +1537,56 @@ test('the active player can reject everyone, and the log says so only if someone
     assert.equal(s.players[a].hand.rock, 1);
     assert.equal(/without trading/.test(s.log.at(-1)!), accepts);
   }
+});
+
+test('of the offers a player makes in one turn only the last few are remembered, and each other player’s stay', () => {
+  const s = actionState();
+  grant(s, 0, { clay: 1 });
+  grant(s, 1, { timber: 1 });
+  const offer = (p: number, give: Partial<Hand>) =>
+    applyAction(s, p, { action: 'offer', give, want: { rock: 1 } }, seeded(), 0);
+  offer(1, { timber: 1 });
+  for (let i = 0; i < 20 * OFFERS_KEPT; i++) offer(0, { clay: 1 });
+  const remembered = (p: number) => s.recentOffers!.filter(o => o.from === p).map(o => o.id);
+  const last = s.nextOfferId - 1;
+  assert.deepEqual(remembered(1), [1]);
+  assert.deepEqual(
+    remembered(0),
+    Array.from({ length: OFFERS_KEPT }, (_, i) => last - OFFERS_KEPT + 1 + i),
+  );
+
+  // The open offer is always among them, so a trade is still marked on it.
+  grant(s, 1, { rock: 1 });
+  applyAction(s, 1, { action: 'accept', offer: last }, seeded(), 0);
+  applyAction(s, 0, { action: 'trade', offer: last, player: 1 }, seeded(), 0);
+  assert.deepEqual(
+    s.recentOffers!.filter(o => o.traded).map(o => o.id),
+    [last],
+  );
+});
+
+test('the next offer shortens a list of offers saved before there was a limit, and drops those older than a round', () => {
+  const s = actionState();
+  s.turnNumber = 10;
+  grant(s, 0, { clay: 1 });
+  const saved = (id: number, turn: number, from: number) => ({
+    id,
+    turn,
+    from,
+    to: [0, 1, 2].filter(p => p !== from),
+    give: { clay: 1 },
+    want: { rock: 1 },
+  });
+  // Turn 7 is a round ago at a table of three; 8 and 10 are not.
+  s.recentOffers = [7, 8, 10].flatMap((turn, t) =>
+    Array.from({ length: 1000 }, (_, i) => saved(1000 * t + i + 1, turn, turn === 10 ? 0 : 1)),
+  );
+  s.nextOfferId = 3001;
+  applyAction(s, 0, { action: 'offer', give: { clay: 1 }, want: { rock: 1 } }, seeded(), 0);
+  const ids = (turn: number) => s.recentOffers!.filter(o => o.turn === turn).map(o => o.id);
+  assert.deepEqual(ids(7), []);
+  assert.deepEqual(ids(8), [1996, 1997, 1998, 1999, 2000]);
+  assert.deepEqual(ids(10), [2997, 2998, 2999, 3000, 3001]);
 });
 
 test('running out of time rejects for those who have not answered, and withdraws an offer nobody accepted', () => {

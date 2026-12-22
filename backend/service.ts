@@ -130,7 +130,8 @@ export interface Limits {
   /**
    * Closes a connection with a WebSocket close code, after any message
    * already sent to it. Called once the connection has no seat left, or none
-   * worth holding open (closeIdle). Defaults to doing nothing.
+   * worth holding open (closeIdle), or asks to join a game that doesn't
+   * exist. Defaults to doing nothing.
    */
   close?: (connectionId: string, code: number, reason: string) => void;
 }
@@ -286,6 +287,10 @@ export class GameService {
         return;
       }
       this.send(connectionId, { type: 'error', message: error.message });
+      // It asked to join a game that isn't there. Our page hangs up when told
+      // so. Anyone testing made-up IDs would stay and ask for the next, so
+      // each ID costs them a connection, and with it a ticket from the line.
+      if (error.message === GAME_GONE) this.close(connectionId, JOIN_TIMEOUT, 'No such game');
     }
   }
 

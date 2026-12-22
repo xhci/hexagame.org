@@ -344,6 +344,31 @@ test('a connection that loses its seat is closed after it is told why', () => {
   assert.equal(net.closed.length, 2);
 });
 
+test('a connection that asks to join a game that does not exist is told so and closed, whether it has a seat or not', () => {
+  const net = harness();
+  net.say('c1', { action: 'create', name: 'Ada' });
+  const { gameId } = net.last('c1', 'joined');
+  for (const [connection, message] of [
+    ['c2', { action: 'join', gameId: 'made up', name: 'Eve' }],
+    ['c3', { action: 'join', gameId: 'made up', token: 'a token' }],
+    ['c4', { action: 'join', gameId: 'made up', rejoin: 'a code' }],
+    ['c5', { action: 'join', gameId: 'made up', returnAs: 'Ada' }],
+    ['c1', { action: 'join', gameId: 'made up', name: 'Ada' }],
+  ] as const) {
+    net.say(connection, message);
+    assert.equal(net.last(connection, 'error').message, GAME_GONE, JSON.stringify(message));
+    assert.deepEqual(net.closed.at(-1), { connection, code: JOIN_TIMEOUT, after: 'error' }, JSON.stringify(message));
+  }
+  assert.equal(net.closed.length, 5);
+
+  // A join refused for another reason can be put right on the same connection.
+  net.say('c6', { action: 'join', gameId, name: 'Ada' });
+  assert.equal(net.last('c6', 'error').message, NAME_TAKEN);
+  net.say('c6', { action: 'join', gameId, name: 'Bo' });
+  assert.equal(net.view('c6').you, 1);
+  assert.equal(net.closed.length, 5);
+});
+
 test('acting in an expired game unseats everyone at it before the sweep runs', () => {
   const net = harness();
   net.say('c1', { action: 'create', name: 'Ada' });

@@ -41,7 +41,7 @@
 // from the database the next time it is loaded.
 
 import { hash } from 'node:crypto';
-import { existsSync, mkdirSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DatabaseSync, type StatementSync } from 'node:sqlite';
 import { LRUCache } from 'lru-cache';
@@ -276,7 +276,15 @@ export class SqliteStore implements Store {
    */
   constructor(path: string, maxLayouts = MAX_CACHED_LAYOUTS) {
     this.recent = new LRUCache({ max: maxLayouts });
-    if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+    if (path !== ':memory:') {
+      // The file holds the token of every seat, so only the user the server
+      // runs as may read it. SQLite gives the files it keeps beside it the
+      // same permissions. A directory or a file already there keeps its own.
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      // Never opened if it exists: closing it again here would drop the locks
+      // SQLite holds on it, had this process opened it before.
+      if (!existsSync(path)) closeSync(openSync(path, 'wx', 0o600));
+    }
     this.db = new DatabaseSync(path);
     this.db.exec(`
       PRAGMA auto_vacuum = INCREMENTAL;

@@ -40,7 +40,9 @@ export function pageHeaders(host: string | undefined): Record<string, string> {
     'x-content-type-options': 'nosniff',
     // For browsers that predate frame-ancestors.
     'x-frame-options': 'DENY',
-    // The game ID is in the URL fragment, which is never sent; this keeps the rest to ourselves too.
+    // A page's address has its game's ID in the fragment, which a Referer never holds; this keeps
+    // the rest of the address to ourselves too. The page's own requests to /status and /queue do
+    // carry the ID, so a proxy's logs may hold it (README.md).
     'referrer-policy': 'no-referrer',
   };
 }
