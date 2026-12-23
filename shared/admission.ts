@@ -10,9 +10,9 @@
 /** Admission is required: missing, waiting, expired, or spent ticket (standard "Try Again Later"). */
 export const TRY_AGAIN_LATER = 1013;
 /**
- * The socket holds no seat: it didn't create or join a game in time, or it
- * lost its seat because its game is gone or another tab took it. Don't retry
- * until the player acts.
+ * The socket holds no seat: it didn't create or join a game in time, it asked
+ * to join one that doesn't exist, or it lost its seat because its game is gone
+ * or another tab took it. Don't retry until the player acts.
  */
 export const JOIN_TIMEOUT = 4001;
 /**
@@ -31,8 +31,8 @@ export const TOO_MANY_MESSAGES = 1008;
  * Sent when `create` or Play again is refused because this network has
  * started too many games lately.
  */
-export const CREATING_TOO_FAST = 'Too many new games from your network. Wait a minute and try again.';
-/** Sent when `create` or Play again is refused because the server is busy. */
+export const CREATING_TOO_FAST = 'Too many new games from your network. Try again in a few minutes.';
+/** Sent when `create` or Play again is refused because the server is busy, or its disk nearly full. */
 export const CREATING_PAUSED = 'New games are paused while the server is busy. Try again in a few minutes.';
 /** Sent when a `join` that needs a new seat is refused because the server is busy. */
 export const JOINING_PAUSED =

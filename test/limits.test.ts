@@ -146,11 +146,13 @@ test('a server started with nothing set has every other default the file says it
     MESSAGE_BURST: 40,
     CREATES_PER_MINUTE: 10,
     CREATE_BURST_PER_ADDRESS: 30,
+    CREATES_PER_DAY: 200,
     LINE_MAX_LENGTH: 10_000,
     RESERVATION_MS: 20_000,
     STALE_TICKET_MS: 180_000,
     MAX_REQUEST_BODY_BYTES: 1024,
     DATABASE_BUSY_TIMEOUT_MS: 5000,
+    MIN_FREE_DISK_MB: 500,
   });
 });
 

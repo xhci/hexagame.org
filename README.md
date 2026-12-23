@@ -80,6 +80,7 @@ Browser ── HTTP ───────> ┌ backend/server.ts ┐
 | `backend/sqlite-store.ts`                    | Storage, with Node's built-in `node:sqlite`.                                                                                                           |
 | `backend/queue.ts`, `backend/connections.ts` | The waiting line, WebSocket admission and rate limits.                                                                                                 |
 | `backend/limits.ts`                          | Every limit the server keeps, each with its default and the environment variable that sets it.                                                         |
+| `backend/disk.ts`                            | Pauses new games while the disk is nearly full.                                                                                                        |
 | `backend/process.ts`                         | Which of a machine's game processes this is, when it runs several.                                                                                     |
 | `web/`                                       | The page: TypeScript, no framework, an SVG board.                                                                                                      |
 | `web/src/main.ts`                            | Where the page starts. It keeps `web/src/state.ts` in step with the server and draws the page from it; its first lines say which file draws each part. |
@@ -126,6 +127,22 @@ it. The WebSocket is at `/ws` on the same origin, and the proxy must pass
 upgrade requests through and leave `Host` unchanged. `GET /healthz` answers
 `ok`.
 
+Three things are up to the proxy:
+
+- Run it on the same machine as the server, and have it add the address it
+  was called from to `X-Forwarded-For`. The server limits what each address
+  may do, and believes that header only on connections from its own machine.
+  With the proxy anywhere else, all players count as one address and share
+  its 50 connections.
+- Limit how many requests one address may make. The server has limits of its
+  own for the line and for WebSockets, but none for the page's files: turning
+  a request away costs it about as much as answering. Opening a game's link
+  takes about eight requests, and up to 50 players may share an address, so 20
+  a second with bursts of 400 gets in nobody's way.
+- Leave query strings out of its logs. Requests to `/status` and `/queue`
+  carry game IDs, and whoever has a game's ID can take the seat of a player
+  who is away.
+
 | Variable                                   | Default              | Meaning                                                                                                                                             |
 | ------------------------------------------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PORT`                                     | `8787`               | Port to listen on.                                                                                                                                  |
@@ -142,6 +159,15 @@ Every other limit can be set the same way. `backend/limits.ts` lists them.
 Run exactly one server process for each database file. To back up a live
 database use `sqlite3 tilemonger.db ".backup copy.db"`, not a copy of the
 file.
+
+The database holds every seat's token, so the server makes a new one readable
+only by the user it runs as. One made by an earlier release keeps the
+permissions it has: `chmod 600` it once. Take backups as that user or as root,
+and keep them as private.
+
+New games are paused, and the log says so, while the database's disk has less
+than 500 MB left (`MIN_FREE_DISK_MB`), so that games under way can still be
+saved.
 
 ## Contributing
 

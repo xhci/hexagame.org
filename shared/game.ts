@@ -78,6 +78,12 @@ export const COLOR_COUNT = MAX_PLAYERS;
 
 /** A player trade offer is withdrawn automatically this long after it is posted. */
 export const OFFER_TTL_MS = 60_000;
+/**
+ * How many of the offers a player makes in one turn are remembered, the
+ * latest. A turn can last as long as its player likes, and every offer is sent
+ * to the whole table and saved with all those remembered.
+ */
+export const OFFERS_KEPT = 5;
 /** A game is deleted this long after its last move... */
 export const IDLE_TTL_SECONDS = 48 * 60 * 60;
 /** ...or this long after someone wins. */
@@ -678,8 +684,9 @@ export interface GameState extends Board {
   pathways?: number[];
   /**
    * The offers made in the last round, oldest first, so that a player can see
-   * what was asked already and of whom. Ones
-   * older than a round go when the next offer is made. Absent until the first.
+   * what was asked already and of whom. Ones older than a round go when the
+   * next offer is made, and so do all but a player's last OFFERS_KEPT of a
+   * turn. Absent until the first.
    */
   recentOffers?: OfferRecord[];
   /** `moves` when this turn began, so that the moves of a turn can be counted. Absent in older saved games. */
@@ -1879,6 +1886,20 @@ function tradeWithSupply(state: GameState, player: number, { give, get }: Action
   log(state, `${me.name} traded ${rate} ${give} to the supply for 1 ${get}.`);
 }
 
+/** The offers still remembered: those made after turn `round`, and of each player's in one turn the last OFFERS_KEPT. */
+function keptOffers(offers: OfferRecord[], round: number): OfferRecord[] {
+  const newer = new Map<string, number>();
+  const kept: OfferRecord[] = [];
+  for (const offer of [...offers].reverse()) {
+    if (offer.turn <= round) continue;
+    const key = `${offer.turn} ${offer.from}`;
+    const after = newer.get(key) ?? 0;
+    newer.set(key, after + 1);
+    if (after < OFFERS_KEPT) kept.push(offer);
+  }
+  return kept.reverse();
+}
+
 /** Posts an offer to the other players, in place of any the player had open. */
 function makeOffer(state: GameState, player: number, action: ActionOf<'offer'>, now: number): void {
   requireActionPhase(state);
@@ -1892,11 +1913,8 @@ function makeOffer(state: GameState, player: number, action: ActionOf<'offer'>, 
   const offer: Offer = { id: state.nextOfferId++, from: player, give, want, expiresAt: now + OFFER_TTL_MS };
   state.offers.push(offer);
   const to = state.players.map((_, i) => i).filter(i => offerOpenTo(state, offer, i));
-  const round = state.turnNumber - state.players.length;
-  state.recentOffers = [
-    ...(state.recentOffers ?? []).filter(o => o.turn > round),
-    { id: offer.id, turn: state.turnNumber, from: player, to, give, want },
-  ];
+  const record: OfferRecord = { id: offer.id, turn: state.turnNumber, from: player, to, give, want };
+  state.recentOffers = keptOffers([...(state.recentOffers ?? []), record], state.turnNumber - state.players.length);
 }
 
 function cancelOffer(state: GameState, player: number): void {

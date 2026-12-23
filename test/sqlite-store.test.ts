@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -18,6 +18,28 @@ test('persists only the last 100 history entries, including legacy history', () 
   assert.equal(saved.log[0], 'Event 100');
   assert.equal(saved.log[99], 'Event 199');
   assert.deepEqual(saved.logRecipients, { 0: 1, 99: 2 });
+});
+
+test('a new database is readable only by its own user, and one already there keeps its permissions', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'hexagame-'));
+  const mode = (...path: string[]) => (statSync(join(directory, ...path)).mode & 0o777).toString(8);
+  try {
+    const store = new SqliteStore(join(directory, 'data', 'games.db'));
+    store.insertGame(newGame('game'), 1000);
+    assert.deepEqual(
+      ['.', 'games.db', 'games.db-wal', 'games.db-shm'].map(name => mode('data', name)),
+      ['700', '600', '600', '600'],
+    );
+    store.close();
+
+    chmodSync(join(directory, 'data', 'games.db'), 0o640);
+    const again = new SqliteStore(join(directory, 'data', 'games.db'));
+    assert.ok(again.getGame('game', 0), 'with the games it had');
+    assert.equal(mode('data', 'games.db'), '640');
+    again.close();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('an existing game is never overwritten by an insert', () => {
