@@ -22,19 +22,19 @@
   },
   "dependencies": {
     "lru-cache": "^11.6.0",
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@types/node": "^24.19.5",
     "@types/ws": "^8.5.13",
     "esbuild": "^0.28.2",
-    "eslint": "10.16.0",
+    "eslint": "10.17.0",
     "eslint-config-prettier": "10.2.0",
     "globals": "17.15.0",
     "playwright": "1.66.0",
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "typescript": "^5.7.2",
-    "typescript-eslint": "8.75.0"
+    "typescript-eslint": "8.76.0"
   }
 }
