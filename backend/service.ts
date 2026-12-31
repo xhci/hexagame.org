@@ -80,6 +80,12 @@ const CREATE_ATTEMPTS = 6;
  * three of these.
  */
 export const BOT_MOVE_MS = 1_000;
+/**
+ * The longest a bot waits to move while the game keeps changing. Each change
+ * starts its pause again, so a player who kept making offers could otherwise
+ * keep a bot from ever moving.
+ */
+export const BOT_PATIENCE_MS = 5 * BOT_MOVE_MS;
 /** How soon a bot that is waiting for answers to its own offer looks again. */
 const BOT_WAIT_MS = 2_000;
 export {
@@ -228,6 +234,12 @@ export class GameService {
    * when a player comes back to it or makes a move.
    */
   private readonly botsDue = new Map<string, number>();
+  /**
+   * Since when each game's bots have been waiting to move, for the games in
+   * `botsDue` that a change put there: the pause starts again with each
+   * change, but not past BOT_PATIENCE_MS from this.
+   */
+  private readonly botsWaiting = new Map<string, number>();
 
   private readonly store: Store;
   private readonly send: Send;
@@ -517,6 +529,7 @@ export class GameService {
       this.offerDeadlines.delete(gameId);
       this.lastPlayed.delete(gameId);
       this.botsDue.delete(gameId);
+      this.botsWaiting.delete(gameId);
     }
   }
 
@@ -575,6 +588,7 @@ export class GameService {
     for (const [gameId, due] of [...this.botsDue]) {
       if (due > ms) continue;
       this.botsDue.delete(gameId);
+      this.botsWaiting.delete(gameId);
       // One game's trouble must not stop the bots of the others.
       try {
         this.playBot(gameId, now);
@@ -599,11 +613,19 @@ export class GameService {
    * Puts a game on the bots' clock if one of its bots may have a move to
    * make, or takes it off. Each change starts the pause again, so a bot
    * moves a whole BOT_MOVE_MS after the last thing that happened: it never
-   * answers an offer a moment after it appears.
+   * answers an offer a moment after it appears. Changes that keep coming
+   * hold it up for BOT_PATIENCE_MS at most, and then it moves between them.
    */
   private wakeBots(state: GameState): void {
-    if (!this.botsOf(state).length) this.botsDue.delete(state.id);
-    else this.botsDue.set(state.id, this.clock() + BOT_MOVE_MS);
+    if (!this.botsOf(state).length) {
+      this.botsDue.delete(state.id);
+      this.botsWaiting.delete(state.id);
+      return;
+    }
+    const ms = this.clock();
+    const since = this.botsWaiting.get(state.id) ?? ms;
+    this.botsWaiting.set(state.id, since);
+    this.botsDue.set(state.id, Math.min(ms + BOT_MOVE_MS, since + BOT_PATIENCE_MS));
   }
 
   /** Makes the first move one of the game's bots has, and if none has one, decides when to ask again. */

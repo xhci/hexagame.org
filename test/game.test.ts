@@ -1882,6 +1882,32 @@ test('the last setup turn waits for its player too, and a game saved mid-turn by
   );
 });
 
+test('a position sent as null is no position: nothing is picked up, placed or counted', () => {
+  // With nothing placed yet, `setupCorner` and `setupLink` are null themselves.
+  for (const round of [1, 2]) {
+    const s = started();
+    while (s.setupStep < (round === 1 ? 0 : s.players.length)) {
+      const { p } = placing(s, true);
+      applyAction(s, p, { action: 'end' }, seeded());
+    }
+    const p = setupPlayer(s);
+    const before = structuredClone(s);
+    for (const action of [
+      { action: 'pickup', corner: null },
+      { action: 'pickup', link: null },
+      { action: 'place', corner: null },
+      { action: 'link', link: null },
+    ]) {
+      assert.throws(
+        () => applyAction(s, p, action as unknown as Action, seeded()),
+        (error: unknown) => error instanceof GameError && /valid board position/.test(error.message),
+        JSON.stringify(action),
+      );
+    }
+    assert.deepEqual(s, before);
+  }
+});
+
 test('picking up a piece in play returns its cost, and is refused while another piece depends on it', () => {
   const { s, run, at } = builder({ clay: 4, timber: 4, fiber: 1, grain: 3, rock: 3 });
   const clean = withoutHistory(s);

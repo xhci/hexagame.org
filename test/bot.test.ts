@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { botMove, botsToAsk, fallbackMove } from '../backend/bot.ts';
 import { seededDice } from '../backend/dice.ts';
-import { BOT_MOVE_MS, GameService } from '../backend/service.ts';
+import { BOT_MOVE_MS, BOT_PATIENCE_MS, GameService } from '../backend/service.ts';
 import { SqliteStore } from '../backend/sqlite-store.ts';
 import {
   type Action,
@@ -518,7 +518,7 @@ test('a bot chooses its move on a late-game board in well under a millisecond', 
         offers: [],
         actionPlayed: false,
         freePaths: 0,
-        turnStartMoves: s.moves,
+        botMoves: 0,
       });
       give(s, p, { timber: 1, fiber: 5, grain: 2 });
       const view = viewFor(s, p);
@@ -718,6 +718,22 @@ test('a bot spends what it holds rather than save for a Town some rolls off, and
   assert.deepEqual(botMove(viewFor(near, 1), 0), { action: 'offer', give: { fiber: 1 }, want: { rock: 1 } });
 });
 
+test('a person’s moves in a bot’s turn don’t run it out; the bots’ own do, until the turn ends', () => {
+  // The bot's turn after the roll, holding what a Progress Card costs.
+  const game = trading({ fiber: 1, grain: 1, rock: 2 });
+  game.turn = 1;
+  // A person may take back an offer they never made, as often as they like.
+  for (let i = 0; i < 100; i++) applyAction(game, 0, { action: 'cancelOffer' }, seededDice(0), 0);
+  assert.equal(game.botMoves ?? 0, 0);
+  assert.deepEqual(botMove(viewFor(game, 1), 0), { action: 'buyProgress' });
+  // Bots that went on answering one another would never end the turn: after 60 moves of theirs it ends.
+  for (let i = 0; i < 60; i++) applyAction(game, 2, { action: 'cancelOffer' }, seededDice(0), 0);
+  assert.equal(game.botMoves, 60);
+  assert.deepEqual(botMove(viewFor(game, 1), 0), { action: 'end' });
+  applyAction(game, 1, { action: 'end' }, seededDice(0), 0);
+  assert.equal(game.botMoves, 0);
+});
+
 // ------------------------------------------------------- in the service ---
 
 /** The service with a fake network and clock, as in service.test.ts, and the bots' own seed. */
@@ -815,6 +831,38 @@ test('one person and two bots play a whole game through the service, each bot mo
     }
   }
   assert.equal(net.service.gamesWithBotsDue(), 0, 'a finished game is off the bots’ clock');
+});
+
+test('a player who keeps the game changing holds a bot up for its patience at most, and its turn still ends', () => {
+  const net = harness();
+  net.say('ada', { action: 'create', name: 'Ada' });
+  net.say('ada', { action: 'addBot' });
+  net.say('ada', { action: 'addBot' });
+  net.say('ada', { action: 'start' });
+  // Play on until a bot has rolled on its own turn.
+  for (let step = 0; ; step++) {
+    assert.ok(step < 20_000);
+    const v = net.view('ada');
+    if (v.phase === 'play' && v.turn !== 0 && tradingOpen(v)) break;
+    const action = personMove(v, true);
+    if (action) net.say('ada', action);
+    net.tick(250);
+  }
+  const turn = net.view('ada').turnNumber;
+  const rolled = net.heard.filter(h => h.player > 0).at(-1)!.ms;
+  const from = net.heard.length;
+  // Four times a second Ada takes back an offer she never made, which the rules allow, or
+  // turns down one made to her. Each is a change, and starts the bot's pause again.
+  for (let i = 0; net.view('ada').turnNumber === turn; i++) {
+    assert.ok(i < 240, 'the bot ends its turn within a minute');
+    const v = net.view('ada');
+    const asked = v.offers.find(o => awaitsAnswer(v, o, 0));
+    net.say('ada', asked ? { action: 'reject', offer: asked.id } : { action: 'cancelOffer' });
+    assert.deepEqual(net.errors, []);
+    net.tick(250);
+  }
+  const next = net.heard.slice(from).find(h => h.player > 0)!;
+  assert.equal(next.ms - rolled, BOT_PATIENCE_MS, 'its next move comes when its patience runs out');
 });
 
 test('removing a bot moves the seats after it up, and their pages are given their whole view again', () => {

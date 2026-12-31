@@ -89,6 +89,15 @@ async function readJson(
 }
 
 /**
+ * The string a request body holds under `key`, or '' if it holds none there.
+ * Not `String(...)`: that throws on some values JSON can carry.
+ */
+function text(body: Record<string, unknown> | null, key: string): string {
+  const value = body?.[key];
+  return typeof value === 'string' ? value : '';
+}
+
+/**
  * The line (see backend/queue.ts):
  *   POST   /queue?kind=create|join|return   take a ticket; a return sends {gameId, token} for the
  *                                            seat it holds, or {gameId, rejoin} from a rejoin link.
@@ -129,7 +138,7 @@ async function handleQueue(
     // before requests named their game sends none.
     const named = kind === 'create' ? null : url.searchParams.get('game');
     const body = kind === 'return' ? await readJson(request) : null;
-    const gameId = String(body?.gameId ?? '');
+    const gameId = text(body, 'gameId');
     if ((named !== null && elsewhere(named)) || (gameId && elsewhere(gameId))) {
       // The game is in another process, and a ticket from this one is no use
       // for it. A request that named its game was sent here because that
@@ -142,8 +151,8 @@ async function handleQueue(
       return json(response, 409, { error: PAGE_OUT_OF_DATE });
     }
     if (kind === 'return') {
-      const token = String(body?.token ?? '');
-      const rejoin = String(body?.rejoin ?? '');
+      const token = text(body, 'token');
+      const rejoin = text(body, 'rejoin');
       if (token ? !holdsSeat(gameId, token) : !canRejoin(gameId, rejoin)) {
         ticketRequests.take(address);
         // 410, not 403: a client forgets its seat only when it is really gone.

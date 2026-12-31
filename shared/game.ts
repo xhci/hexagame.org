@@ -689,8 +689,12 @@ export interface GameState extends Board {
    * turn. Absent until the first.
    */
   recentOffers?: OfferRecord[];
-  /** `moves` when this turn began, so that the moves of a turn can be counted. Absent in older saved games. */
-  turnStartMoves?: number;
+  /**
+   * How many moves the bots have made this turn. One that sees too many ends
+   * its turn (backend/bot.ts). A person's moves are left out, so nobody can
+   * run a bot's turn out for it. Absent until a bot moves, and in older saved games.
+   */
+  botMoves?: number;
   /** For each line of the log that only one player may read, by its index: that player. */
   logRecipients?: Record<number, number>;
   /**
@@ -1350,14 +1354,23 @@ const KEEPS_BUILDS: Action['action'][] = [
  * copy (`cloneGame`), and keep the copy only if this returns.
  */
 export function applyAction(state: GameState, player: number, action: Action, rng: Rng, now = Date.now()): void {
+  // Read first: a bot taken out of the lobby moves the seats after it.
+  const bot = !!state.players[player]?.bot;
   act(state, player, action, rng, now);
   if (!KEEPS_BUILDS.includes(action.action)) settleBuilds(state);
   state.moves = (state.moves ?? 0) + 1;
-  if (action.action === 'end' && state.phase === 'play') state.turnStartMoves = state.moves;
+  if (action.action === 'end' && state.phase === 'play') state.botMoves = 0;
+  else if (bot) state.botMoves = (state.botMoves ?? 0) + 1;
 }
 
-/** The board position or card an action names, or null if it names none. */
-function positionIn(action: Action): number | null {
+/** Not null: a client can send that for a position, and it is no position. */
+const NO_POSITION = Symbol('no position');
+
+/**
+ * The board position or card an action names, as it was sent: anything at
+ * all, until it is checked. NO_POSITION if the action names none.
+ */
+function positionIn(action: Action): unknown {
   switch (action.action) {
     case 'place':
     case 'build':
@@ -1372,13 +1385,13 @@ function positionIn(action: Action): number | null {
     case 'playCard':
       return action.card;
     default:
-      return null;
+      return NO_POSITION;
   }
 }
 
 function act(state: GameState, player: number, action: Action, rng: Rng, now: number): void {
   const position = positionIn(action);
-  if (position !== null && (!Number.isInteger(position) || position < 0)) {
+  if (position !== NO_POSITION && (!Number.isInteger(position) || (position as number) < 0)) {
     fail('Choose a valid board position or card.');
   }
   if (!state.players[player]) fail('You are not in this game.');

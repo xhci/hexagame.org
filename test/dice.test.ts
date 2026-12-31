@@ -41,7 +41,8 @@ test('a production server refuses a seed', () => {
 });
 
 test('a seed that is not a whole number in range is refused', () => {
-  for (const seed of ['dice', '1.5', '-1', String(2 ** 32)]) {
+  // A blank is a number to `Number`, and so are these other spellings: a seed is digits and nothing else.
+  for (const seed of ['dice', '1.5', '-1', String(2 ** 32), ' ', '\t', ' 7 ', '0x10', '1e3']) {
     assert.throws(() => diceFor({ DICE_SEED: seed }), /DICE_SEED must be a whole number/);
   }
 });

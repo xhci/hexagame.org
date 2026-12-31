@@ -15,8 +15,8 @@
 //
 // A move depends on the view, the time and the style it is given, and on
 // nothing else: a bot keeps nothing between moves. What it has done this turn
-// is read from the game: its offers from `recentOffers`, its moves from
-// `turnStartMoves`. Every choice is the same for the same view, so a game
+// is read from the game: its offers from `recentOffers`, the bots' moves from
+// `botMoves`. Every choice is the same for the same view, so a game
 // with a fixed seed (DICE_SEED) plays the same way every time.
 
 import {
@@ -129,7 +129,11 @@ export const BOT_OFFER_PATIENCE_MS = 20_000;
 const OFFERS_PER_TURN = 1;
 /** Offers the bots together make a person on that person's turn. */
 const ASKS_OF_A_PERSON = 2;
-/** A bot that has seen this many moves in one turn ends it. No sensible turn comes near. */
+/**
+ * A bot that has seen the bots make this many moves in one turn ends it. No
+ * sensible turn comes near. What people do in the turn isn't counted: a
+ * person could otherwise end every bot's turn for it by making offers.
+ */
 const MOVES_PER_TURN = 60;
 /**
  * A player who may have this many Points, counting every hidden card as an
@@ -1003,7 +1007,7 @@ export function botMove(v: GameView, now: number, style: BotStyle = BOT_STYLE): 
   if (v.mustRaid) return v.discards.some(Boolean) ? null : raid(t);
   if (!v.rolled) return cardToPlay(t, plan, paths, false) ?? { action: 'roll' };
   if (!open) return null;
-  if (v.turnStartMoves !== undefined && (v.moves ?? 0) - v.turnStartMoves >= MOVES_PER_TURN) return { action: 'end' };
+  if ((v.botMoves ?? 0) >= MOVES_PER_TURN) return { action: 'end' };
 
   const card = cardToPlay(t, plan, paths, true);
   if (card) return card;
