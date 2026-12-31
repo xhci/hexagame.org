@@ -112,8 +112,12 @@ function browser(
   let queueError = 'Queue request refused.';
   /** What the server says of the page's game when asked what it is pausing, if it says anything. */
   let gameSeats: AwaySeats | undefined;
+  /** Whether the server says it no longer has the page's game. */
+  let gameIsGone = false;
   /** The HTTP status of the answer to that question. */
   let statusHttpStatus = 200;
+  /** What is in the name form's box when it is sent. */
+  let typed = 'Ada';
   /** Whether requests for a place in line go unanswered, as on a stalled connection. */
   let queueStalled = false;
   /** Every page drawn, in turn, for what showed only for a moment. */
@@ -203,7 +207,7 @@ function browser(
     },
     FormData: class {
       get() {
-        return 'Ada';
+        return typed;
       }
     },
     // Anything else the page asks about its window, such as whether to move less, is not so.
@@ -239,7 +243,12 @@ function browser(
           status !== 200
             ? { error: queueError }
             : asksStatus
-              ? { creating: true, joining: true, ...(gameSeats && { game: gameSeats }) }
+              ? {
+                  creating: true,
+                  joining: true,
+                  ...(gameSeats && { game: gameSeats }),
+                  ...(gameIsGone && { gone: true }),
+                }
               : taken,
       };
     },
@@ -284,6 +293,19 @@ function browser(
      */
     seats(started: boolean, ...away: string[]) {
       gameSeats = { started, away: away.map((name, color) => ({ name, color })) };
+    },
+    /** From here on the server says it has no such game as the page's. The page hears it when it next asks. */
+    gone() {
+      gameSeats = undefined;
+      gameIsGone = true;
+    },
+    /** Puts this in the name form's box, for the next time the form is sent. */
+    type(name: string) {
+      typed = name;
+    },
+    /** The part of the address after its `#` changes under the page, as when a link is pasted over it. */
+    pasteLink() {
+      listeners.get('hashchange')!({});
     },
     /** Answers the question of what is paused, and about the page's game, with this HTTP status. */
     answerStatus(status: number) {
@@ -635,6 +657,37 @@ test('an ambiguous disconnect ends the attempt without duplicating a create', as
   assert.equal(page.sockets.length, 2, 'the player can explicitly try again');
 });
 
+test('a name the server would keep nothing of is refused at the form, before any wait in line', async () => {
+  // Spaces pass the form's own check, and the server takes these other characters out of a name.
+  for (const kind of ['create', 'join'] as const) {
+    for (const name of [' ', '<>', '\u200b \u202e']) {
+      const page = browser(kind);
+      page.type(name);
+      await page.submit();
+      assert.match(page.app.innerHTML, /class="notice">Choose a name first\.</, JSON.stringify(name));
+      assert.match(page.app.innerHTML, new RegExp(`data-form="${kind}"`), 'the form is still there to fill in');
+      assert.equal(page.requests.length, 0, 'nothing is asked of the server');
+      assert.equal(page.sockets.length, 0);
+
+      page.type('Ada');
+      await page.submit();
+      assert.ok(page.requests.includes(ticketFor(kind)));
+      assert.doesNotMatch(page.app.innerHTML, /Choose a name first/);
+    }
+  }
+});
+
+test('a link pasted over the address of an open page starts the page again from the link', async () => {
+  // Only the part after the `#` changes, so the browser loads nothing by itself.
+  for (const kind of ['create', 'join', 'return'] as const) {
+    const page = browser(kind);
+    await flush();
+    assert.equal(page.reloads, 0);
+    page.pasteLink();
+    assert.equal(page.reloads, 1, kind);
+  }
+});
+
 test('non-admission errors still end the attempt', async () => {
   const page = browser('join');
   await page.submit();
@@ -813,6 +866,30 @@ test('a page that comes back to a game that has expired says so, whatever it cam
   assert.match(both.app.innerHTML, /This game has expired/);
   assert.doesNotMatch(both.app.innerHTML, /returnHere/);
   assert.equal(both.storage.has('hexagame:token:game'), false);
+});
+
+test('the link of a game the server no longer has says so, in place of a form to join it by', async () => {
+  const page = browser('join');
+  assert.match(page.app.innerHTML, />Join game</, 'until the server says, the page takes it for an invite');
+  page.gone();
+  page.look('back');
+  await flush();
+  assert.ok(page.requests.includes('/status?game=game'));
+  assert.match(page.app.innerHTML, /This game no longer exists/);
+  assert.match(page.app.innerHTML, /Start a new game/);
+  assert.doesNotMatch(page.app.innerHTML, /data-form|Join game/);
+  assert.equal(page.sockets.length, 0);
+
+  // An attempt to join that is under way hears it from the server itself, where it is going.
+  const waiting = browser('join');
+  waiting.waitInLine();
+  await waiting.submit();
+  waiting.gone();
+  waiting.look('back');
+  await flush();
+  assert.ok(waiting.requests.includes('/status?game=game'));
+  assert.match(waiting.app.innerHTML, /number 1 in line/);
+  assert.doesNotMatch(waiting.app.innerHTML, /This game no longer exists/);
 });
 
 test('the link of a game that has started offers the seats of the players who are away, and no name form', async () => {
@@ -3268,6 +3345,70 @@ test('a move with no answer in ten seconds makes the page connect again, and the
   assert.match(html(), /data-act="buyProgress">Draw card/, 'the button is back');
   await press('buyProgress');
   assert.deepEqual(moves(again), ['buyProgress']);
+});
+
+test('a whole view asked for that hasn’t come in ten seconds makes the page connect again, as an unanswered move does', async () => {
+  const game = adasTurn();
+  const table = await tablePage();
+  const { page, socket } = table;
+  const press = pressOn(page);
+  const moves = (on: { sent: { action: string }[] }) =>
+    on.sent.map(m => m.action).filter(a => !['create', 'join', 'sync'].includes(a));
+  table.show(game);
+
+  // An update is missed, with no move on its way to time the wait for the view asked for.
+  socket.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
+  assert.deepEqual(socket.sent.at(-1), { action: 'sync' });
+  await press('buyProgress');
+  assert.deepEqual(moves(socket), [], 'no move goes out before the view is in');
+  let waited = 0;
+  for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
+  assert.equal(waited, 10_000);
+  page.later(waited);
+  assert.equal(socket.readyState, 3, 'the page lets go of the connection');
+
+  await page.retry();
+  const again = page.sockets[1];
+  again.open();
+  assert.deepEqual(again.sent, [{ action: 'join', gameId: 'game', token: 'secret' }], 'it takes its seat back');
+  again.receive({ type: 'joined', gameId: 'game', token: 'secret' });
+  again.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+  await press('buyProgress');
+  assert.deepEqual(moves(again), ['buyProgress'], 'and its buttons work again');
+  // A view that came in time ends the wait: the page keeps its connection.
+  again.receive({ type: 'update', seq: 99, event: { player: 1, action: 'reject' } });
+  applyAction(game, 0, { action: 'buyProgress' }, () => 0.5);
+  again.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+  await page.runFor(15_000);
+  assert.notEqual(again.readyState, 3);
+  assert.equal(page.sockets.length, 2);
+});
+
+test('a Play again with no answer in ten seconds makes the page connect again, and its button is back', async () => {
+  const game = adasTurn();
+  Object.assign(game, { phase: 'over', winner: 0 });
+  const table = await tablePage();
+  const { page, socket } = table;
+  const html = () => page.app.innerHTML;
+  table.show(game);
+
+  await page.click('playAgain');
+  assert.deepEqual(socket.sent.at(-1), { action: 'playAgain' });
+  assert.match(html(), /data-act="playAgain" disabled>Opening a lobby…</);
+  let waited = 0;
+  for (let i = 0; i < 10 && socket.readyState !== 3; i++) waited += await page.step();
+  assert.equal(waited, 10_000);
+  assert.equal(socket.readyState, 3, 'the page lets go of the connection, which may still hold what it asked');
+
+  await page.retry();
+  const again = page.sockets[1];
+  again.open();
+  again.receive({ type: 'joined', gameId: 'game', token: 'secret' });
+  // The lobby was not opened: the button is there to ask again.
+  again.receive({ type: 'state', seq: 0, state: viewFor(game, 0) });
+  assert.match(html(), /data-act="playAgain" >Play again</);
+  await page.click('playAgain');
+  assert.deepEqual(again.sent.at(-1), { action: 'playAgain' });
 });
 
 test('a move on its way when the connection drops waits no longer, and none is sent while there is no connection', async () => {

@@ -229,7 +229,11 @@ async function serve(
     // The page keeps what it last heard until a later question gets through.
     if (asked && !dependencies.queueRequests.take(clientAddress(request))) return tooMany(response);
     const game = asked ? dependencies.awaySeats(asked) : null;
-    const body = JSON.stringify(game ? { ...dependencies.status(), game } : dependencies.status());
+    // `gone` for a game this process would hold and doesn't: its link then
+    // says so, in place of a form to join it by. Never for a game that may
+    // be in another process.
+    const about = game ? { game } : asked ? { gone: true } : {};
+    const body = JSON.stringify({ ...dependencies.status(), ...about });
     response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     response.end(request.method === 'HEAD' ? undefined : body);
     return;

@@ -247,7 +247,9 @@ test('a question about a game counts against the address’s requests to the lin
 
   // A game another process holds isn't read here, so it costs nothing here either.
   f.dependencies.elsewhere = gameId => gameId === 'theirs';
-  assert.equal((await f.send('/status?game=theirs')).status, 200);
+  const theirs = await f.send('/status?game=theirs');
+  assert.equal(theirs.status, 200);
+  assert.deepEqual(body(theirs), { creating: false, joining: true }, 'nor is it called gone: it may be there');
   assert.deepEqual([taken, looked], [3, 2]);
 });
 
@@ -294,10 +296,11 @@ test('the server reads its release from the index.html it serves', t => {
   assert.equal(siteRelease(loadSite(directory)), undefined);
 });
 
-test("a request that names its game is answered as one that doesn't: this server has every game", async t => {
+test('a request that names its game is answered by this server, which has every game', async t => {
   const f = await fixture(t);
   const body = (response: { body: Buffer }) => JSON.parse(response.body.toString());
-  assert.deepEqual(body(await f.send('/status?game=k7m2p9xwtz')), body(await f.send('/status')));
+  // A game it doesn't have is gone, since no other process could have it: its link says so.
+  assert.deepEqual(body(await f.send('/status?game=k7m2p9xwtz')), { ...body(await f.send('/status')), gone: true });
   // Of a game it has, it also says whether it has started and who is away, for its link to offer their seats.
   assert.deepEqual(body(await f.send('/status?game=game')), {
     creating: false,
