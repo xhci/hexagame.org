@@ -227,11 +227,20 @@ export class AdmissionQueue {
    * the reservation counted against every limit until now.
    */
   redeem(id: string): LineKind | null {
-    this.settle(false);
-    const ticket = this.find(id);
-    if (!ticket || (ticket.state.phase !== 'held' && ticket.state.phase !== 'reserved')) return null;
+    if (!this.admitted(id)) return null;
+    const ticket = this.find(id)!;
     this.drop(ticket);
     return ticket.kind;
+  }
+
+  /**
+   * Whether a ticket has been let in, so that redeem would spend it. Asking
+   * spends nothing, and doesn't count as the holder asking where it stands.
+   */
+  admitted(id: string): boolean {
+    this.settle(false);
+    const phase = this.find(id)?.state.phase;
+    return phase === 'held' || phase === 'reserved';
   }
 
   /**

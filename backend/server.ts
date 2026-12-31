@@ -39,6 +39,7 @@ import {
   AddressRateLimit,
   LoadGate,
   RateLimit,
+  UnadmittedSockets,
   clientAddress,
   closeFirmly,
   requestUrl,
@@ -65,6 +66,8 @@ import {
   MAX_CONNECTIONS_PER_ADDRESS,
   MAX_MESSAGE_BYTES,
   MAX_TICKETS_PER_ADDRESS,
+  MAX_UNADMITTED,
+  MAX_UNADMITTED_PER_ADDRESS,
   MESSAGE_BURST,
   MESSAGES_PER_SECOND,
   MIN_FREE_DISK_MB,
@@ -248,15 +251,27 @@ function usePass(id: string, kind: LineKind): boolean {
   return true;
 }
 
+/** The ticket an upgrade request carries, or an empty one, which the line doesn't know. */
+const ticketOf = (request: IncomingMessage) => requestUrl(request.url)?.searchParams.get('ticket') ?? '';
+
 // Every connection spends a ticket; the queue owns all capacity decisions.
+// A socket without one is told so and closed, and only so many of those are
+// open at once.
 http.on(
   'upgrade',
-  upgradeHandler(wss, '/ws', request => {
-    const ticket = requestUrl(request.url)?.searchParams.get('ticket');
-    const kind = ticket ? queue.redeem(ticket) : null;
-    if (kind) ticketKinds.set(request, kind);
-    return kind !== null;
-  }),
+  upgradeHandler(
+    wss,
+    '/ws',
+    {
+      admitted: request => queue.admitted(ticketOf(request)),
+      redeem: request => {
+        const kind = queue.redeem(ticketOf(request));
+        if (kind) ticketKinds.set(request, kind);
+        return kind !== null;
+      },
+    },
+    new UnadmittedSockets(MAX_UNADMITTED_PER_ADDRESS, MAX_UNADMITTED),
+  ),
 );
 
 wss.on('connection', (socket, request) => {

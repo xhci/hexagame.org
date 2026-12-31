@@ -235,6 +235,34 @@ test('a ticket let in but never checked again is dropped once stale', () => {
   assert.equal(queue.check(gone), null);
 });
 
+test('asking whether a ticket has been let in spends nothing and keeps nothing alive', () => {
+  const { queue, world, tick } = line();
+  const first = ticket(queue.enter('create', 'a'));
+  assert.equal(queue.admitted(first), true);
+  assert.equal(queue.admitted(first), true, 'asking twice is still yes');
+  assert.equal(queue.admitted('nope'), false);
+  assert.equal(queue.admitted(''), false);
+
+  world.connections = 2; // at the create limit
+  const waiting = ticket(queue.enter('create', 'b'));
+  assert.equal(queue.admitted(waiting), false, 'still in line');
+  world.connections = 0;
+  tick();
+  assert.equal(queue.admitted(waiting), true, 'let in, though its holder has not heard');
+
+  assert.equal(queue.redeem(first), 'create');
+  assert.equal(queue.admitted(first), false, 'spent');
+
+  // Only the holder's own checks keep a ticket: without one it goes stale.
+  for (let waited = 0; waited < 90_000; waited += 600) {
+    tick();
+    queue.admitted(waiting);
+  }
+  tick();
+  assert.equal(queue.admitted(waiting), false);
+  assert.equal(queue.check(waiting), null);
+});
+
 test('leaving gives up the place', () => {
   const { queue, world, tick } = line();
   world.connections = 2;

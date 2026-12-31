@@ -462,6 +462,21 @@ for (const kind of ['create', 'join'] as const) {
     assert.match(page.app.innerHTML, /Waiting for players/);
   });
 
+  test(`${kind} retakes admission and resends after a handshake the server refused`, async () => {
+    const page = browser(kind);
+    await page.submit();
+    // A browser is told nothing of a refused handshake but that the socket closed without opening.
+    page.sockets[0].close(1006);
+    assert.deepEqual(page.sockets[0].sent, [], 'nothing was sent on it');
+    assert.doesNotMatch(page.app.innerHTML, /full|closed before your seat/, 'not a full server, and not a failure');
+    assert.equal(await page.retry(), 500, 'the reconnect delay, as after a lapsed ticket');
+    assert.equal(page.requests.filter(url => url === ticketFor(kind)).length, 2);
+    page.sockets[1].open();
+    assert.equal(page.sockets[1].sent[0].action, kind);
+    page.joined(page.sockets[1]);
+    assert.match(page.app.innerHTML, /Waiting for players/);
+  });
+
   for (const [status, text] of [
     [429, /too many connections from your network/],
     [503, /The server is full right now/],

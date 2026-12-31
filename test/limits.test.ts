@@ -132,6 +132,8 @@ test('a server started with nothing set has every other default the file says it
   assert.deepEqual(Object.fromEntries(Object.entries(started).filter(([name]) => !(name in levels(started)))), {
     JOIN_TIMEOUT_MS: 30_000,
     TURN_AWAY_TIMEOUT_MS: 5000,
+    MAX_UNADMITTED_PER_ADDRESS: 10,
+    MAX_UNADMITTED: 200,
     MAX_MESSAGE_BYTES: 16_384,
     MAX_BUFFERED_BYTES: 65_536,
     LISTEN_BACKLOG: 4096,
