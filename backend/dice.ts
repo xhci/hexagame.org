@@ -40,8 +40,9 @@ export function diceFor(env: Record<string, string | undefined>): { rng: Rng; se
       'DICE_SEED makes every roll predictable, so a server with NODE_ENV=production does not start with it. Unset it.',
     );
   }
-  const seed = Number(raw);
-  if (!Number.isInteger(seed) || seed < 0 || seed >= 2 ** 32) {
+  // Digits only. `Number` alone takes a blank for 0, which would fix the dice of a server set one by mistake.
+  const seed = /^\d+$/.test(raw) ? Number(raw) : NaN;
+  if (!Number.isInteger(seed) || seed >= 2 ** 32) {
     throw new Error(`DICE_SEED must be a whole number from 0 to ${2 ** 32 - 1}, not "${raw}".`);
   }
   return { rng: seededDice(seed), seed };

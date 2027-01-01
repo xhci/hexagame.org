@@ -42,6 +42,7 @@ import {
   REJOIN_GONE,
   RESOURCES,
   SEAT_MOVED,
+  cleanName,
   emptyHand,
 } from '../../shared/game.ts';
 import { type Patch, applyPatch } from '../../shared/patch.ts';
@@ -234,6 +235,13 @@ if (ui.gameId && address.get('tab') === 'new') {
   history.replaceState(null, '', `#g=${ui.gameId}`);
 }
 if (ui.gameId && load(tabKey(ui.gameId), tabStore)) ui.ownTab = true;
+// The address is read once, as the page starts (state.ts). A link pasted over
+// the address of a page that is open changes only what follows its `#`, which
+// loads nothing: the page would go on as it was, and its form would open a
+// game of its own in place of the one the link is to. So the page starts
+// again from the link. What the page writes to its own address
+// (history.replaceState) doesn't come here.
+window.addEventListener('hashchange', () => location.reload());
 // A shared tab is covered as it loads too. It may load out of view, reloaded
 // for a new release, or in view, when a browser that discarded it loads it
 // again as someone switches to it. A page that turns out to need no cover
@@ -253,6 +261,28 @@ let answerTimer = 0;
  * this player's seat, so `ui.seq` alone doesn't say the wait is over.
  */
 let syncsAsked = 0;
+
+/**
+ * The wait for what the page has asked of the server that is not a move: a
+ * whole view, or a lobby to play again in.
+ */
+let askTimer = 0;
+
+/**
+ * Starts the wait for the answer to something asked that is not a move. A
+ * move has a wait of its own (sendMove); without one here, a connection that
+ * stalled under either would leave the page holding every button for good.
+ */
+function awaitAsked(): void {
+  clearTimeout(askTimer);
+  askTimer = window.setTimeout(notAnswered, ANSWER_WAIT_MS);
+}
+
+/** Nothing has come for what was asked: as for a move (noAnswer), the page connects again. */
+function notAnswered(): void {
+  if (!syncsAsked && !ui.playAgainAsked) return;
+  if (connection.phase === 'connected') connection.restart();
+}
 
 /**
  * Whether the page can send a move now: none is on its way, it has a
@@ -572,6 +602,7 @@ function applyUpdate(update: Extract<ServerMessage, { type: 'update' }>): boolea
     ui.seq = null;
     syncsAsked++;
     say({ action: 'sync' });
+    awaitAsked();
     return false;
   }
   ui.seq = update.seq;
@@ -819,6 +850,16 @@ function joinNextGame(): void {
   render();
 }
 
+/** Why the server would take nothing of this name (shared/game.ts, cleanName), in its words, or '' if it would. */
+function nameProblem(name: string): string {
+  try {
+    cleanName(name);
+    return '';
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 /** Saves the seat's player's name (storage.ts, nameKey). */
 function rememberName(next: GameView): void {
   const name = next.players[next.you].name;
@@ -842,7 +883,11 @@ async function refreshStatus(): Promise<void> {
     const url = gameId ? `/status?game=${encodeURIComponent(gameId)}` : '/status';
     const response = await fetch(url, { cache: 'no-store' });
     if (!response.ok) return;
-    const { creating, joining, game } = await response.json();
+    const { creating, joining, game, gone } = await response.json();
+    // The link is to a game the server no longer has. Said now, in place of a
+    // form whose player would wait in line to hear it. An attempt under way
+    // hears it from the server itself.
+    if (gone === true && gameId === ui.gameId && showingNameForm() && connection.phase === 'idle') return gameGone();
     // The answer says of its game whether it has started and who is away from it.
     const seats: AwaySeats | null =
       gameId === ui.gameId && game && Array.isArray(game.away) ? { started: !!game.started, away: game.away } : null;
@@ -1269,6 +1314,15 @@ app.addEventListener('submit', event => {
   const name = (new FormData(form).get('name') as string).trim();
   save(formNameKey, name, seatStore());
   if (connection.phase !== 'idle') return;
+  // The form's own check passes a name of spaces, and the server keeps
+  // nothing of some others. Refused there, such a name ends the attempt, after
+  // a wait in line for it: so it is refused here, with the form still up.
+  const unusable = nameProblem(name);
+  if (unusable) {
+    ui.notice = unusable;
+    render();
+    return;
+  }
   const intent: ConnectionIntent =
     form.dataset.form === 'join'
       ? { kind: 'join', message: { action: 'join', gameId: ui.gameId, name } }
@@ -1604,6 +1658,7 @@ function press(button: HTMLButtonElement): void {
       ui.playAgainAsked = true;
       ui.playAgainRefused = '';
       say({ action: 'playAgain' });
+      awaitAsked();
       render();
       return;
     case 'joinNext':
