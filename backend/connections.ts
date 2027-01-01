@@ -46,7 +46,7 @@ export function sameOrigin(request: IncomingMessage): boolean {
 }
 
 /** Answers an upgrade request with a plain HTTP status and closes the socket. */
-function refuse(socket: Duplex, status: 400 | 403, reason: string): void {
+function refuse(socket: Duplex, status: 400 | 403 | 429 | 503, reason: string): void {
   // Node takes its own 'error' listener off the socket before it emits
   // 'upgrade'. If the client has reset the connection, the write below fails,
   // and an 'error' with no listener takes the whole process down.
@@ -78,25 +78,61 @@ export function closeFirmly(ws: WebSocket, code: number, reason: string): void {
   setTimeout(() => ws.terminate(), TURN_AWAY_TIMEOUT_MS).unref();
 }
 
+/** What the line says about the ticket an upgrade request carries. */
+export interface Tickets {
+  /**
+   * Whether the request carries a ticket the line has let in. Asked before
+   * the handshake, and spends nothing.
+   */
+  admitted: (request: IncomingMessage) => boolean;
+  /** Spends that ticket. False if it can no longer be spent. */
+  redeem: (request: IncomingMessage) => boolean;
+}
+
 /**
- * Accepts WebSockets at `path` only if `redeem` spends an admitted ticket for
- * the request. The queue has already checked capacity and address limits and
- * reserved the slot. Without one, the socket closes with TRY_AGAIN_LATER after
- * the handshake, so even older clients that connect directly know to request
- * admission.
+ * Accepts WebSockets at `path` only if the request carries a ticket the line
+ * has let in, and spends it. The queue has already checked capacity and
+ * address limits and reserved the slot. Without one, the socket closes with
+ * TRY_AGAIN_LATER after the handshake, so even older clients that connect
+ * directly know to request admission.
+ *
+ * A socket closed that way is counted in `unadmitted` until it has gone, and
+ * while its address, or the server, has as many of those as it may, the
+ * handshake is refused instead. A browser can't read the status of a refused
+ * handshake, but our page has sent nothing on a socket that never opened, and
+ * asks for admission again as it does after TRY_AGAIN_LATER.
  */
-export function upgradeHandler(wss: WebSocketServer, path: string, redeem: (request: IncomingMessage) => boolean) {
+export function upgradeHandler(wss: WebSocketServer, path: string, tickets: Tickets, unadmitted: UnadmittedSockets) {
   return (request: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const pathname = (request.url ?? '/').split('?')[0];
     // Same answer ws gives for a path it does not serve.
     if (pathname !== path) return refuse(socket, 400, 'Bad Request');
     // A plain refusal, not a close code: another site's page is owed no explanation.
     if (!sameOrigin(request)) return refuse(socket, 403, 'Forbidden');
+    const address = clientAddress(request);
+    // Asked before the handshake, so that a socket there is no room to turn
+    // away never becomes a WebSocket. One with a good ticket is not counted
+    // here: the line has counted it already.
+    const ticketed = tickets.admitted(request);
+    if (!ticketed) {
+      const full = unadmitted.full(address);
+      if (full === 'address') return refuse(socket, 429, 'Too Many Requests');
+      if (full === 'server') return refuse(socket, 503, 'Service Unavailable');
+      // From here, not from the handshake: one that fails holds the socket too.
+      unadmitted.hold(address, socket);
+    }
     wss.handleUpgrade(request, socket, head, ws => {
       // Only once the handshake has succeeded: a ticket spent on one that
       // fails would lose its holder their place in line.
-      if (!redeem(request)) return turnAway(ws, TRY_AGAIN_LATER, 'Admission ticket required');
-      wss.emit('connection', ws, request);
+      if (ticketed && tickets.redeem(request)) {
+        wss.emit('connection', ws, request);
+        return;
+      }
+      // A ticket can lapse between the two questions. Its socket is counted
+      // even past the limits: it has opened, so only the close code tells its
+      // page what happened, and there are no more of these than tickets.
+      if (ticketed) unadmitted.hold(address, socket);
+      turnAway(ws, TRY_AGAIN_LATER, 'Admission ticket required');
     });
   };
 }
@@ -150,7 +186,7 @@ export function addressKey(address: string): string {
     .join(':')}::/48`;
 }
 
-/** How many admitted connections each client address has. */
+/** How many connections each client address has. */
 export class AddressCounts {
   private readonly counts = new Map<string, number>();
 
@@ -166,6 +202,53 @@ export class AddressCounts {
 
   get(address: string): number {
     return this.counts.get(address) ?? 0;
+  }
+}
+
+/**
+ * The sockets being turned away: those that came without a ticket the line
+ * had let in, each from its handshake until it has closed. No other limit
+ * counts them, so only so many may be open from one client address, and only
+ * so many in all (MAX_UNADMITTED_PER_ADDRESS and MAX_UNADMITTED in limits.ts).
+ */
+export class UnadmittedSockets {
+  private readonly addresses = new AddressCounts();
+  private readonly maxPerAddress: number;
+  private readonly max: number;
+  private open = 0;
+
+  constructor(maxPerAddress: number, max: number) {
+    this.maxPerAddress = maxPerAddress;
+    this.max = max;
+  }
+
+  /**
+   * Whose limit another socket from `address` would pass: the address's own,
+   * or the server's. Null if there is room for it.
+   */
+  full(address: string): 'address' | 'server' | null {
+    if (this.addresses.get(address) >= this.maxPerAddress) return 'address';
+    return this.open >= this.max ? 'server' : null;
+  }
+
+  /** Counts `socket` against `address` until the socket has closed. */
+  hold(address: string, socket: Duplex): void {
+    this.addresses.add(address);
+    this.open++;
+    socket.once('close', () => {
+      this.addresses.remove(address);
+      this.open--;
+    });
+  }
+
+  /** How many are open, from every address. */
+  get total(): number {
+    return this.open;
+  }
+
+  /** How many are open from a client address. */
+  from(address: string): number {
+    return this.addresses.get(address);
   }
 }
 

@@ -4,10 +4,11 @@
 
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { type Socket, connect as open } from 'node:net';
 import { type TestContext, test } from 'node:test';
 import { WebSocket } from 'ws';
 import { testServer, until } from '../../scripts/test-server.mjs';
-import { CREATING_TOO_FAST, JOIN_TIMEOUT } from '../../shared/admission.ts';
+import { CREATING_TOO_FAST, JOIN_TIMEOUT, TRY_AGAIN_LATER } from '../../shared/admission.ts';
 import { GAME_GONE } from '../../shared/game.ts';
 
 interface Client {
@@ -43,7 +44,7 @@ async function serve(t: TestContext, env: Record<string, string> = {}) {
       },
     };
   };
-  return { get, connect };
+  return { get, connect, server };
 }
 
 test('a socket closed for asking for a game that does not exist is not listened to any more', async t => {
@@ -90,4 +91,50 @@ test('with too little disk left new games wait in line, and players can still jo
   assert.equal(waiting.go, undefined);
   assert.equal(waiting.position, 1);
   assert.equal((await get('/queue?kind=join', 'POST')).go, true);
+});
+
+test('sockets without a ticket are held only so many at once, and players come in all the while', async t => {
+  const { connect, server } = await serve(t, { MAX_UNADMITTED_PER_ADDRESS: '2', MAX_UNADMITTED: '3' });
+  const { port } = new URL(server.origin);
+  const held: Socket[] = [];
+  t.after(() => held.forEach(raw => raw.destroy()));
+  /**
+   * A handshake with no ticket from a client that then reads nothing more, so
+   * it never answers the server's close: the status the server answers with.
+   * The server believes X-Forwarded-For because the test connects from its
+   * own machine, as a proxy does.
+   */
+  const stalled = async (address: string): Promise<number> => {
+    const raw = open(Number(port), '127.0.0.1');
+    held.push(raw);
+    await once(raw, 'connect');
+    raw.write(
+      'GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+        `X-Forwarded-For: ${address}\r\n` +
+        'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n',
+    );
+    const [reply] = await once(raw, 'data');
+    raw.pause();
+    return Number(String(reply).slice('HTTP/1.1 '.length).slice(0, 3));
+  };
+
+  const statuses: number[] = [];
+  for (let i = 0; i < 12; i++) statuses.push(await stalled('203.0.113.1'));
+  assert.deepEqual(statuses.slice(0, 2), [101, 101]);
+  assert.deepEqual([...new Set(statuses.slice(2))], [429], 'past its limit the address is refused the handshake');
+  assert.equal(await stalled('203.0.113.2'), 101, 'another address has room of its own');
+  assert.equal(await stalled('203.0.113.3'), 503, 'until the server holds as many as it may');
+
+  // A player, here at the test's own address, is let in and seated meanwhile.
+  const ada = await connect('create');
+  ada.say({ action: 'create', name: 'Ada' });
+  await ada.hears('joined');
+
+  // Once they have gone there is room again, and a socket is told why it is closed.
+  held.forEach(raw => raw.destroy());
+  await until(async () => (await stalled('203.0.113.1')) === 101, 5000, 'room for a socket without a ticket');
+  held.forEach(raw => raw.destroy());
+  const told = new WebSocket(server.wsUrl);
+  assert.equal((await once(told, 'close'))[0], TRY_AGAIN_LATER);
+  assert.equal(ada.socket.readyState, WebSocket.OPEN);
 });

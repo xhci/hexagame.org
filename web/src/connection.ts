@@ -246,7 +246,11 @@ export class ConnectionClient {
         return;
       }
       // TRY_AGAIN_LATER means the ticket was missing or had lapsed, before the
-      // server read anything, so the submission is safe to send again.
+      // server read anything, so the submission is safe to send again. A
+      // socket that never opened sent nothing, so that is safe too. A
+      // handshake the server refused looks like that from here: it refuses
+      // one without a good ticket while it is already turning away as many
+      // sockets as it may.
       if (event.code === TRY_AGAIN_LATER || intent.kind === 'return' || state.phase === 'connecting') {
         this.retry(intent, '');
       } else {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { type IncomingMessage, type Server, createServer } from 'node:http';
-import { type AddressInfo, connect } from 'node:net';
+import { type AddressInfo, type Socket, connect } from 'node:net';
 import { Duplex } from 'node:stream';
 import { test } from 'node:test';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -13,6 +13,8 @@ import {
   RateLimit,
   JOIN_TIMEOUT,
   TRY_AGAIN_LATER,
+  type Tickets,
+  UnadmittedSockets,
   addressKey,
   clientAddress,
   requestUrl,
@@ -24,9 +26,16 @@ import {
 
 /**
  * A real HTTP server that lets WebSockets in at /ws the way backend/server.ts
- * does, counting admitted connections the same way.
+ * does, counting admitted connections the same way. `unadmitted` holds the
+ * limits on sockets without a ticket; `tickets` stands in for the line's
+ * answers about one.
  */
-async function serve(maxConnections: number, maxPerAddress = 1000) {
+async function serve(
+  maxConnections: number,
+  maxPerAddress = 1000,
+  unadmitted = new UnadmittedSockets(100, 100),
+  tickets?: Tickets,
+) {
   const http = createServer((_, response) => response.writeHead(404).end());
   const wss = new WebSocketServer({ noServer: true });
   const admitted = new Set<WebSocket>();
@@ -48,12 +57,17 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
       addresses.remove(address);
     });
   });
+  const ticketOf = (request: IncomingMessage) => requestUrl(request.url)?.searchParams.get('ticket') ?? '';
   http.on(
     'upgrade',
     upgradeHandler(
       wss,
       '/ws',
-      request => queue.redeem(requestUrl(request.url)?.searchParams.get('ticket') ?? '') !== null,
+      tickets ?? {
+        admitted: request => queue.admitted(ticketOf(request)),
+        redeem: request => queue.redeem(ticketOf(request)) !== null,
+      },
+      unadmitted,
     ),
   );
   http.listen(0, '127.0.0.1');
@@ -71,7 +85,7 @@ async function serve(maxConnections: number, maxPerAddress = 1000) {
   };
   // Most transport tests need a single admitted socket.
   const url = ticketUrl();
-  return { http, wss, url, bareUrl, ticketUrl, reserve, queue, admitted };
+  return { http, wss, port, url, bareUrl, ticketUrl, reserve, queue, admitted, unadmitted };
 }
 
 async function stop(http: Server, wss: WebSocketServer): Promise<void> {
@@ -93,6 +107,34 @@ function dial(url: string, forwardedFor?: string): Promise<WebSocket | number> {
     });
     socket.once('error', reject);
   });
+}
+
+/**
+ * A client that sends a handshake with no ticket and then reads nothing more,
+ * so it never answers the server's close. Resolves with its socket and the
+ * status the server answered the handshake with. `key` false leaves out the
+ * header without which the handshake fails.
+ */
+async function stalled(port: number, forwardedFor?: string, key = true): Promise<{ raw: Socket; status: number }> {
+  const raw = connect(port, '127.0.0.1');
+  await once(raw, 'connect');
+  raw.write(
+    'GET /ws HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n' +
+      (forwardedFor ? `X-Forwarded-For: ${forwardedFor}\r\n` : '') +
+      (key ? 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n' : '') +
+      'Sec-WebSocket-Version: 13\r\n\r\n',
+  );
+  const [reply] = await once(raw, 'data');
+  raw.pause();
+  return { raw, status: Number(String(reply).slice('HTTP/1.1 '.length).slice(0, 3)) };
+}
+
+/** Resolves once `done` is true, checking every few milliseconds, or fails after a second. */
+async function eventually(done: () => boolean, what: string): Promise<void> {
+  for (let waited = 0; !done(); waited += 5) {
+    assert.ok(waited < 1000, `timed out waiting until ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
 }
 
 /**
@@ -169,7 +211,12 @@ test('a bad frame from a turned-away client does not take the server down', asyn
 
 test('a refused upgrade whose client has already gone does not take the server down', async () => {
   const wss = new WebSocketServer({ noServer: true });
-  const handler = upgradeHandler(wss, '/ws', () => false);
+  const handler = upgradeHandler(
+    wss,
+    '/ws',
+    { admitted: () => false, redeem: () => false },
+    new UnadmittedSockets(1, 1),
+  );
   // Node takes its own 'error' listener off a socket before handing it to
   // 'upgrade', so a failed write here is an uncaught exception unless the
   // refusal listens for it. The client resetting the connection fails the write.
@@ -192,6 +239,160 @@ test('a refused upgrade whose client has already gone does not take the server d
     }
   } finally {
     wss.close();
+  }
+});
+
+test('an address gets only so many sockets without a ticket, and its admitted players are not held up', async () => {
+  const { http, wss, port, url, bareUrl, ticketUrl, admitted, unadmitted } = await serve(
+    10,
+    1000,
+    new UnadmittedSockets(3, 100),
+  );
+  const held: Socket[] = [];
+  try {
+    // Each is told to go and never answers, so the server keeps it a while.
+    const statuses: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      const { raw, status } = await stalled(port);
+      held.push(raw);
+      statuses.push(status);
+    }
+    assert.deepEqual(statuses.slice(0, 3), [101, 101, 101], 'up to the limit the handshake is accepted');
+    assert.deepEqual([...new Set(statuses.slice(3))], [429], 'past it every handshake is refused');
+    assert.equal(unadmitted.from('127.0.0.1'), 3);
+    assert.equal(unadmitted.total, 3);
+    assert.equal(wss.clients.size, 3, 'a refused handshake made no WebSocket');
+    assert.equal(await dial(bareUrl), 429, 'our own client is refused the same way');
+    assert.equal(await dial(`${bareUrl}?ticket=bad`), 429, 'and so is a ticket the line does not know');
+
+    // Players at the same address who came through the line get in meanwhile.
+    const player = await dial(url);
+    assert.ok(player instanceof WebSocket);
+    const second = await dial(ticketUrl());
+    assert.ok(second instanceof WebSocket);
+    assert.equal(await closedWith(player), null);
+    assert.equal(admitted.size, 2);
+    assert.equal(unadmitted.total, 3, 'and are not counted with the others');
+
+    // Another address has a share of its own.
+    const other = await stalled(port, '203.0.113.2');
+    held.push(other.raw);
+    assert.equal(other.status, 101);
+    assert.equal(unadmitted.from('203.0.113.2'), 1);
+
+    for (const raw of held) raw.destroy();
+    await eventually(() => unadmitted.total === 0, 'the closed sockets are no longer counted');
+    assert.equal(unadmitted.from('127.0.0.1'), 0);
+    assert.equal(unadmitted.from('203.0.113.2'), 0);
+    const again = await dial(bareUrl);
+    assert.ok(again instanceof WebSocket, 'the address is told why again, now that there is room');
+    assert.equal(await closedWith(again), TRY_AGAIN_LATER);
+    await eventually(() => unadmitted.total === 0, 'a socket that answered the close is no longer counted');
+    assert.equal(player.readyState, WebSocket.OPEN);
+    assert.equal(admitted.size, 2);
+  } finally {
+    for (const raw of held) raw.destroy();
+    await stop(http, wss);
+  }
+});
+
+test('the server holds only so many sockets without a ticket, whatever addresses they come from', async () => {
+  const { http, wss, port, ticketUrl, admitted, unadmitted } = await serve(10, 1000, new UnadmittedSockets(2, 5));
+  const held: Socket[] = [];
+  const from = async (address: string) => {
+    const { raw, status } = await stalled(port, address);
+    held.push(raw);
+    return status;
+  };
+  try {
+    assert.deepEqual(
+      [await from('203.0.113.1'), await from('203.0.113.1'), await from('203.0.113.1')],
+      [101, 101, 429],
+      'an address at its own limit',
+    );
+    assert.deepEqual(
+      [await from('203.0.113.2'), await from('203.0.113.2'), await from('203.0.113.3')],
+      [101, 101, 101],
+    );
+    assert.equal(unadmitted.total, 5);
+    assert.equal(await from('203.0.113.3'), 503, 'an address with room of its own, once the server has none');
+    assert.equal(await from('203.0.113.4'), 503);
+    assert.equal(await from('203.0.113.1'), 429, 'an address at its own limit is still told so');
+    assert.equal(unadmitted.total, 5);
+
+    const player = await dial(ticketUrl('203.0.113.4'), '203.0.113.4');
+    assert.ok(player instanceof WebSocket, 'a player who came through the line still gets in');
+    assert.equal(await closedWith(player), null);
+    assert.equal(admitted.size, 1);
+
+    // One leaves, and there is room for one more.
+    held[0].destroy();
+    await eventually(() => unadmitted.total === 4, 'the closed socket is no longer counted');
+    assert.equal(await from('203.0.113.4'), 101);
+    for (const raw of held) raw.destroy();
+    await eventually(() => unadmitted.total === 0, 'none is counted once all have closed');
+    for (const address of ['203.0.113.1', '203.0.113.2', '203.0.113.3', '203.0.113.4']) {
+      assert.equal(unadmitted.from(address), 0);
+    }
+  } finally {
+    for (const raw of held) raw.destroy();
+    await stop(http, wss);
+  }
+});
+
+test('a socket without a ticket is counted until it has gone, however it goes', async () => {
+  const { http, wss, port, unadmitted } = await serve(10, 1000, new UnadmittedSockets(1, 1));
+  const held: Socket[] = [];
+  try {
+    // A handshake that fails holds its socket until the answer is written.
+    const failed = await stalled(port, undefined, false);
+    held.push(failed.raw);
+    assert.equal(failed.status, 400);
+    await eventually(() => unadmitted.total === 0, 'a failed handshake is no longer counted');
+
+    // One the server cuts off, as it does a client that never answers the close.
+    const silent = await stalled(port);
+    held.push(silent.raw);
+    assert.equal(silent.status, 101);
+    assert.equal(unadmitted.total, 1);
+    const refused = await stalled(port);
+    held.push(refused.raw);
+    assert.equal(refused.status, 429);
+    for (const socket of wss.clients) socket.terminate();
+    await eventually(() => unadmitted.total === 0, 'a socket that was cut off is no longer counted');
+    assert.equal(unadmitted.from('127.0.0.1'), 0);
+  } finally {
+    for (const raw of held) raw.destroy();
+    await stop(http, wss);
+  }
+});
+
+test('a ticket that lapses during the handshake is told so by close code, and its socket is counted', async () => {
+  // Let in when the handshake starts, and gone when it is to be spent.
+  const tickets: Tickets = { admitted: request => request.url!.includes('ticket='), redeem: () => false };
+  const { http, wss, port, bareUrl, admitted, unadmitted } = await serve(
+    10,
+    1000,
+    new UnadmittedSockets(1, 1),
+    tickets,
+  );
+  const held: Socket[] = [];
+  try {
+    const silent = await stalled(port);
+    held.push(silent.raw);
+    assert.equal(unadmitted.total, 1, 'no room for another without a ticket');
+    assert.equal(await dial(bareUrl), 429);
+
+    // Its page has sent its request by now, and only the close code says it may send it again.
+    const lapsed = await dial(`${bareUrl}?ticket=lapsed`);
+    assert.ok(lapsed instanceof WebSocket);
+    assert.equal(unadmitted.total, 2, 'counted, though past the limit');
+    assert.equal(await closedWith(lapsed), TRY_AGAIN_LATER);
+    assert.equal(admitted.size, 0);
+    await eventually(() => unadmitted.total === 1, 'it is no longer counted once closed');
+  } finally {
+    for (const raw of held) raw.destroy();
+    await stop(http, wss);
   }
 });
 

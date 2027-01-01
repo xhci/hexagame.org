@@ -26,6 +26,9 @@
 //                       (default one for every two of MAX_CONNECTIONS, at least 2000)
 //   JOIN_TIMEOUT_MS     how long a socket has to create or join a game (default 30000)
 //   TURN_AWAY_TIMEOUT_MS  how long a turned-away client has to close (default 5000)
+//   MAX_UNADMITTED_PER_ADDRESS   WebSockets being turned away for want of a ticket, from one
+//                                client address at once (default 10)
+//   MAX_UNADMITTED      and from every address together (default 200)
 //   MAX_MESSAGE_BYTES   the biggest message a client may send (default 16384)
 //   MAX_BUFFERED_BYTES  unsent bytes a socket may hold before it is dropped (default 65536)
 //   LISTEN_BACKLOG      connections the kernel holds until the server accepts them (default 4096)
@@ -178,6 +181,27 @@ if (!(CREATE_LIMIT <= JOIN_LIMIT && JOIN_LIMIT <= MAX_CONNECTIONS)) {
 export const JOIN_TIMEOUT_MS = envLimit('JOIN_TIMEOUT_MS', 30_000);
 /** A turned-away client that doesn't finish the closing handshake is cut off after this. */
 export const TURN_AWAY_TIMEOUT_MS = envLimit('TURN_AWAY_TIMEOUT_MS', 5000);
+/**
+ * WebSockets that may be open at once without having been let in: from one
+ * address (an IPv6 /48), and from every address together. A handshake with
+ * no ticket, or with one the line hasn't let in, is accepted only so that
+ * the browser can be told why it is closed (TRY_AGAIN_LATER). Such a socket
+ * is none of the connections the other limits count, and a client that never
+ * answers the close keeps it for TURN_AWAY_TIMEOUT_MS, so without these one
+ * address could hold thousands open for as long as it kept asking.
+ *
+ * Past either number the handshake is refused with a plain HTTP status,
+ * before there is a WebSocket. Our page takes that as it takes the close
+ * code: it asks the line for a new ticket and tries again.
+ *
+ * Our page comes without a good ticket only when its ticket lapsed, or the
+ * server restarted, between being let in and connecting, and its socket is
+ * then gone as soon as the browser answers the close. So 10 from one address
+ * is more than a classroom needs, and 200 in all, at some 10 to 20 KB and a
+ * file descriptor each (and another in the proxy), cost a few megabytes.
+ */
+export const MAX_UNADMITTED_PER_ADDRESS = envLimit('MAX_UNADMITTED_PER_ADDRESS', 10);
+export const MAX_UNADMITTED = envLimit('MAX_UNADMITTED', 200);
 
 // ----------------------------------------------------------- per address ---
 
